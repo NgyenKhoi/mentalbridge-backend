@@ -1,5 +1,14 @@
 # Contract source of truth
 
+MB-854 adds the default-OFF internal
+[Voice speech-unit contract](openapi/journal-ai-voice-speech-units-v1.json).
+Its handlers are implemented behind matching Journal/Agent measurement opt-ins;
+the independent-unit publication policy still requires explicit source/policy
+review and a separate live window. Agent is the sole consumer. No main Journal
+public API, memberPR299 migration or frontend sync is changed. See
+[the policy difference](../docs/policies/companion-voice-speech-unit-v1.md),
+especially irreversible early audio and conservative TTS reservations.
+
 All language-neutral integration contracts live under this directory. Service-local contract copies are not allowed because they drift from consumers and review tooling.
 
 | Contract | Canonical location |
@@ -100,6 +109,15 @@ to `1.16.0`: display-only quota-aware duration previews and exact admitted
 room/Agent connection bindings. The [Web handoff](../docs/story-mb-782-voice-web-prerequisite.md)
 defines official `lk.agent.state` hints and consumer fallback. Existing Voice
 policy, worker control envelope and business lifecycle versions remain unchanged.
+
+MB-820 advances the active Journal OpenAPI to `1.20.0` and the approved Voice
+target to `1.2.0` with optional `VoiceReply.expression`, closed to `neutral` and
+`comfort`. Journal adds it only when the turn request sends
+`X-MentalBridge-Voice-Capabilities: expression`; otherwise the reply is unchanged.
+`warm` and `encourage` wait for a Care-owned trusted safety source. Worker
+commands and the policy schema are unchanged. The [ADR amendment](../docs/adr/0046-ai-voice-companion-contract.md#mb-820-per-reply-expression-amendment--2026-11-09)
+defines the paired LiveKit attribute and clearing rule. Web regenerates its
+consumer after the backend provider lands.
 
 MB-755 freezes the accepted [AI Voice target](proposals/companion-voice-v1.openapi.json)
 under [ADR 0046](../docs/adr/0046-ai-voice-companion-contract.md). Journal/AI voice,

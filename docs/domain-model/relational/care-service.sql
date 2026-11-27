@@ -760,7 +760,7 @@ CREATE TABLE care.support_plan_activity_occurrence (
     timezone varchar(64) NOT NULL,
     scheduled_at timestamptz NOT NULL,
     state varchar(16) NOT NULL,
-    state_reason varchar(32), -- cancellation reason includes SCHEDULE_CHANGED
+    state_reason varchar(32), -- cancellation reasons include SCHEDULE_CHANGED and REVIEW_DUE
     source_plan_version bigint NOT NULL,
     source_slot_key varchar(64),
     source_resource_id uuid, -- external -> content.resource.id; v2 branch only
@@ -855,6 +855,11 @@ CREATE TABLE care.support_plan_activity_occurrence (
                 AND length(btrim(evidence_id)) BETWEEN 1 AND 255
                 AND (evidence_revision IS NULL OR length(btrim(evidence_revision)) BETWEEN 1 AND 128)
                 AND evidence_occurred_at IS NOT NULL AND evidence_verified_at IS NOT NULL)
+            OR (source_action_type = 'REASSESSMENT_SCREENING' AND evidence_owner = 'CARE'
+                AND evidence_kind = 'OWNER_REVIEW_DECISION' AND evidence_id IS NOT NULL
+                AND length(btrim(evidence_id)) BETWEEN 1 AND 255
+                AND evidence_revision IS NULL
+                AND evidence_occurred_at IS NOT NULL AND evidence_verified_at IS NOT NULL)
         ))) IS TRUE
         AND (evidence_verified_at IS NULL OR evidence_verified_at >= evidence_occurred_at)
     )
@@ -910,7 +915,7 @@ CREATE TABLE care.reassessment_summary (
     idempotency_key varchar(128) NOT NULL,
     request_hash char(64) NOT NULL,
     summary_version varchar(64) NOT NULL,
-    journal_job_id uuid, -- canonical v2 external -> journal-ai longitudinal job
+    journal_job_id uuid, -- canonical v2 external -> journal-ai longitudinal job; null when composed without L2 consent
     journal_analysis_id uuid, -- v1 reference or resolved v2 analysis when available
     previous_period_start timestamptz NOT NULL,
     previous_period_end timestamptz NOT NULL,
@@ -924,7 +929,8 @@ CREATE TABLE care.reassessment_summary (
     CHECK (
         (summary_version = 'reassessment-summary-v1'
             AND journal_analysis_id IS NOT NULL AND journal_job_id IS NULL)
-        OR (summary_version = 'reassessment-summary-v2' AND journal_job_id IS NOT NULL)
+        OR (summary_version = 'reassessment-summary-v2'
+            AND (journal_job_id IS NOT NULL OR journal_analysis_id IS NULL))
     ),
     CHECK (
         previous_period_start < previous_period_end

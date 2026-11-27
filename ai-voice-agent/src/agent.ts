@@ -35,7 +35,9 @@ export default defineAgent({
         Date.now,
         undefined,
         diagnostic,
-        configuration.finalAggregationMs ?? 1500,
+        configuration.finalAggregationMs ?? 750,
+        // MB-846d: speech units are always on (no feature flag).
+        true,
       );
       const active = worker;
       context.addShutdownCallback(() => active.stop("AGENT_FAILURE"));

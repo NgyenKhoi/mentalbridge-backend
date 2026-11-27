@@ -62,7 +62,8 @@ disable the feature for rollback and retain the compatible schema until those
 rows expire through the normal reconciler.
 
 Deploy the owner migration and coordinated Care/Journal contracts before Web.
-`JOURNAL_AI_VOICE_TEXT_HANDOFF_ENABLED=false` is the default. Enabling it does
+Since MB-846d (owner decision 2026-11-23) the handoff is always available and
+`JOURNAL_AI_VOICE_TEXT_HANDOFF_ENABLED` is removed. It does
 not enable Voice admission, providers or agents. Old Voice v1 clients must
 refresh to obtain and accept the v2 disclosure. Web sends only the selected ID,
 then the opaque ticket; it never supplies a summary or message array. An unknown
@@ -73,3 +74,19 @@ voice-only action. Session `contextMode` confirms preparation, not model use.
 This decision authorizes implementation, not a new live campaign, staging or
 merge. Recording, transcript persistence, content logging and exports remain
 off. Provider routing, quota ceilings and safety decisions are unchanged.
+
+## Voice write-back amendment (owner decision 2026-11-25)
+
+Amends the "transcript persistence remains off" clause above for handed-off
+calls only. When a Voice session that consumed a Text handoff ends (user end,
+expiry, failure or revocation), Journal appends the pairs spoken in that call,
+in order, to the same owner's unexpired source conversation. Each user
+transcript and Mầm reply becomes a normal encrypted Text message (same envelope
+and AAD) marked `channel: VOICE`; the handed-off Text pairs are not copied
+again. A safety response is written as spoken, like Text. The append is
+fenced once per `voiceSessionId`, respects the 400-message bound and never
+crosses owners. Voice-only calls persist nothing. Voice metadata collections,
+logs, replay snapshots and events still carry no transcript. The source
+conversation reference stays in process RAM; a restart before the call ends
+loses the RAM pairs, so nothing is written (no database content fallback).
+Migration 024 adds the optional `channel` and `voiceSessionId` message fields.

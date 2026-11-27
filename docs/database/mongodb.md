@@ -1,5 +1,13 @@
 # MongoDB Collection Definitions
 
+MB-862 adds optional Journal/AI `ai_voice_measurement_campaigns` through
+append-only migration 020. Its complete field/index/retention dictionary is
+[Voice measurement campaign](voice-measurement-campaign.md). It stores only
+irreversible operational reservations, not product quota or financial credits.
+Source design is approved in MB-862 #10461; activation and shared migration
+execution require separate authority. Merge after PR #299 and retain both
+independent Mongo additions when synchronizing the shared files.
+
 Start with the [canonical MongoDB logical model](../domain-model/document/mongodb-logical-model.md) for active/proposed status, ownership, and relationships. This document supplies detailed field and index rationale. MongoDB stores variable, write-heavy content where document access follows an aggregate. PostgreSQL remains authoritative for identity, Care consent, scoring, safety/support policy, appointments, and relational audit. Journal/AI uses MongoDB as its only operational database, including durable analysis jobs and benchmark metadata. MongoDB-owning Node.js services use the official MongoDB driver and apply collection validation, indexes, and controlled data changes through append-only `migrate-mongo` migrations; application startup must not mutate schemas implicitly.
 
 All collections require MongoDB JSON Schema validation in deployment migrations. Examples omit ciphertext details for readability.
@@ -140,6 +148,31 @@ current and longest streaks, then decrypts only the bounded current 30-day
 window to count self-reported labels. It persists no derived counter and
 returns no note. No reminder projection or Kafka event exists in v1.
 
+## `companion_states`
+
+One Journal/AI-owned document per owner (ADR 0053):
+`{ _id (UUID), ownerAccountId (UUID, unique), revision (int ≥ 1),
+encryptedPayload, iv, tag (binData), keyId (string), updatedAt (date) }`, where
+`keyId` records the `JOURNAL_ENCRYPTION_KEY_ID` used. The strict validator
+allows no other field. Migration `026_companion_states.cjs` is the executable
+validator and index source: unique `companion_states_owner_unique_idx` on
+`ownerAccountId`. Its down migration refuses to drop a non-empty collection.
+
+The whole state is one AES-256-GCM payload under `JOURNAL_ENCRYPTION_KEY` with
+AAD `${owner}:${revision}:companion-state`, so focus, chapters, commitments and
+UI keys are never plaintext or indexed. The decrypted payload is
+`{ focus, chapters[≤12], commitments[≤30], ui: { guide (≤6,144 chars, opaque
+client state), seen[≤300] } }`, validated strictly on read; an undecryptable or
+invalid payload is 503, never a silent reset. Enum values and limits are in the
+`CompanionState` OpenAPI schema (Journal/AI 1.23.0).
+
+Writes read the document, apply the change, re-encrypt under `revision + 1`
+and replace it only if the stored revision is unchanged (the first write
+inserts; a duplicate-key race counts as a conflict). One retry, then 409
+`CONFLICT`. No TTL: the state is retained until an account-erasure consumer
+exists (named follow-up shared with companion conversations). No Kafka event
+or AI projection reads it.
+
 ## AI Companion conversation and quota collections
 
 Migration `010_ai_companion_chat_quotas.cjs` owns the executable validators and
@@ -160,6 +193,18 @@ indexes for four Journal/AI collections:
   `:suggestion`.
   Migration `018_companion_conversation_title.cjs` adds optional `encryptedTitle`
   using the same envelope and key with AAD `${owner}:${conversationId}:title`.
+  Migration `023_companion_memory_note.cjs` (MB-846c) adds optional
+  `memoryNote` (same envelope and key, AAD
+  `${owner}:${conversationId}:memory-note`), `memoryNoteUpdatedAt` and
+  `memoryNoteVersion`; they are written only with effective L2, never from pairs that used
+  personal context, and unset for the owner on a TEXT send without L2. There
+  is no account-erasure consumer here; notes go with owner delete or TTL.
+  Migration `024_companion_voice_message_channel.cjs` adds optional message
+  fields `channel` (`VOICE`; absent means Text) and `voiceSessionId`. When a
+  Voice session started from a Text handoff ends, its spoken pairs are appended
+  once to the source conversation with the same envelope/AAD as Text turns;
+  the update is fenced on owner, unexpired conversation, absent
+  `messages.voiceSessionId` and the 400-message bound.
   New explicit-create, automatic and manual titles are encrypted; required
   `title` remains the neutral `Cuộc trò chuyện mới` on every new title write.
   Absence of the envelope alone allows an old document's plaintext `title`
@@ -334,15 +379,15 @@ One document per server-generated `voiceSessionId`, also used as `_id`. Its
 idempotency keys are not stored. Exact accepted retries reuse the same session
 and reservation.
 
-| Fields | Purpose |
-| --- | --- |
-| `state`, `policyVersion`, `terminalReason`, `settledAt` | Closed lifecycle, approved policy, and idempotent terminal outcome. |
-| `entitlement` | Frozen admission-time Consultation package, source, version, checked time, and validity snapshot; renewal never rewrites provenance or authorizes a future turn from this snapshot alone. |
-| `quotaDay`, `admittedSeconds`, `authorizedAt`, `hardStopAt` | Frozen server-derived Vietnam quota day and wall-clock admission deadline. |
-| `authorityExpiresAt`, `dispatchState`, `capacityGeneration`, `attemptId`, `leaseId`, `leaseExpiresAt`, `lastSequence` | Short authority lease, possibly issued media boundary, and stale/reordered attempt fencing. |
-| `deliveredSession`, `chargedSeconds`, `activeMilliseconds`, `openActiveSince`, `lastActivityAt`, `connectDeadline`, `reconnectDeadline` | Content-free first-publication and interval accounting with idle, connection, and reconnect cuts. |
-| `createdAt`, `updatedAt`, `expiresAt` | Metadata lifecycle; `expiresAt` is exactly creation plus 30 days and is never extended by activity or settlement. |
-| `contextHandoffHash` (optional) | Migration 016: 43-character HMAC of an owner-bound Text-context ticket. Unique across sessions, including terminal rows; never contains the ticket, conversation ID, content or summary. Absent on voice-only sessions. |
+| Fields                                                                                                                                  | Purpose                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`, `policyVersion`, `terminalReason`, `settledAt`                                                                                 | Closed lifecycle, approved policy, and idempotent terminal outcome.                                                                                                                                                     |
+| `entitlement`                                                                                                                           | Frozen admission-time Consultation package, source, version, checked time, and validity snapshot; renewal never rewrites provenance or authorizes a future turn from this snapshot alone.                               |
+| `quotaDay`, `admittedSeconds`, `authorizedAt`, `hardStopAt`                                                                             | Frozen server-derived Vietnam quota day and wall-clock admission deadline.                                                                                                                                              |
+| `authorityExpiresAt`, `dispatchState`, `capacityGeneration`, `attemptId`, `leaseId`, `leaseExpiresAt`, `lastSequence`                   | Short authority lease, possibly issued media boundary, and stale/reordered attempt fencing.                                                                                                                             |
+| `deliveredSession`, `chargedSeconds`, `activeMilliseconds`, `openActiveSince`, `lastActivityAt`, `connectDeadline`, `reconnectDeadline` | Content-free first-publication and interval accounting with idle, connection, and reconnect cuts.                                                                                                                       |
+| `createdAt`, `updatedAt`, `expiresAt`                                                                                                   | Metadata lifecycle; `expiresAt` is exactly creation plus 30 days and is never extended by activity or settlement.                                                                                                       |
+| `contextHandoffHash` (optional)                                                                                                         | Migration 016: 43-character HMAC of an owner-bound Text-context ticket. Unique across sessions, including terminal rows; never contains the ticket, conversation ID, content or summary. Absent on voice-only sessions. |
 
 Indexes are `uq_ai_voice_owner_key` (unique owner/key),
 `idx_ai_voice_retention_sweep` (`expiresAt`), and
@@ -386,9 +431,11 @@ expired. Empty pending arrays are excluded from that index.
 the reconciliation sweep also removes expired usage explicitly. It never
 releases capacity through this TTL.
 
-FREE has no voice allowance. PLUS admits at most two delivered sessions per day,
-300 seconds per session, and 600 seconds per day; PREMIUM admits three,
-600 seconds, and 1,800 seconds. Admission reserves one session and the lesser of
+FREE has no voice allowance. PLUS admits up to ten delivered sessions per day (the
+fair-use start cap), 600 seconds per session and 600 seconds per day; PREMIUM ten,
+1,800 seconds and 1,800 seconds (minutes are the budget since migration 025). Stored
+maxima: `usedSessions` 10, `reservedSeconds` and session `admittedSeconds`/`chargedSeconds` 1,800.
+Admission reserves one session and the lesser of
 the package session maximum and remaining daily seconds. Current package
 upgrades raise the daily ceiling without resetting used or reserved counters or
 extending an existing session's deadline. Voice counters are independent of
@@ -646,18 +693,18 @@ reproducible.
   "servicePlan": "PLUS",
   "provider": "OPENAI",
   "model": "model-name",
-  "promptVersion": "longitudinal-v1",
+  "promptVersion": "longitudinal-v2",
   "schemaVersion": 1,
   "result": {
-    "contextSignals": ["WORK_STRESS"],
-    "emotionIndicators": ["ANXIETY"],
-    "recurringThemes": ["ACADEMIC_WORKLOAD"],
+    "contextSignals": ["Áp lực công việc"],
+    "emotionIndicators": ["Hay lo lắng"],
+    "recurringThemes": ["Bài vở dồn dập"],
     "changesComparedWithPreviousPeriod": [
-      { "signal": "SLEEP_DIFFICULTY", "direction": "LESS_FREQUENT" }
+      { "signal": "Giấc ngủ khó", "direction": "LESS_FREQUENT" }
     ],
-    "preferences": ["SHORT_GUIDED_ACTIVITY"],
-    "barriers": ["BREATHING_DISCOMFORT"],
-    "helpfulPatterns": ["GROUNDING"]
+    "preferences": ["Bài tập ngắn có hướng dẫn"],
+    "barriers": ["Khó chịu khi tập thở"],
+    "helpfulPatterns": ["Đi dạo buổi tối"]
   },
   "createdAt": "ISODate"
 }
@@ -679,6 +726,11 @@ db.journal_longitudinal_analysis_results.createIndex({
   "currentPeriod.endAt": -1,
 });
 ```
+
+`promptVersion` is `longitudinal-v1` (stored rows, stable uppercase signal
+keys) or `longitudinal-v2` (new rows, short Vietnamese user-facing phrases of at
+most 40 characters); migration `022_longitudinal_prompt_v2.cjs` accepts both.
+Stored v1 results are never rewritten.
 
 Direction is exactly `MORE_FREQUENT`, `LESS_FREQUENT`, `SIMILAR`, or
 `INSUFFICIENT_DATA`. A missing mention is not resolution evidence. Sparse or
@@ -767,6 +819,27 @@ Use cursor pagination. A deletion replaces display content with a tombstone whil
 
 `bodyCiphertext`, `bodyIv`, and `bodyTag` are the AES-256-GCM envelope persisted by Realtime; plaintext is returned only after current authorization. `keyVersion` resolves against the configured decryption keyring so a controlled key rotation preserves history. Operators deploy old and new keys together before selecting a new active key and retain every version still referenced by stored messages. `commandFingerprint` is a keyed digest over the logical conversation, type, and content so a repeated sender-scoped `clientMessageId` can distinguish a safe retry from conflicting content without storing a raw plaintext hash. Migration `realtime-service/migrations/001_realtime_message_foundation.cjs` is the executable validator and index baseline.
 
+## Appointment message moderation collections
+
+Migration `realtime-service/migrations/002_appointment_message_moderation.cjs`
+activates three bounded Realtime-owned collections:
+
+- `appointment_message_reports` binds one reporter and target message, stores a
+  stable reason plus optional AES-256-GCM encrypted context, and records only
+  the bounded `OPEN`/`RESOLVED` review lifecycle;
+- `appointment_moderation_commands` fences delete, report, and resolution
+  retries by actor plus idempotency key and rejects a conflicting fingerprint;
+- `appointment_moderation_audit` records actor, role, action, target, safe
+  reason, outcome, correlation ID, and timestamp without message content.
+
+Report list responses omit reporter identity and message content. Only an
+authorized `ADMIN` detail read may decrypt the retained target content and
+report context. Participant delete/report commands reauthorize the exact
+appointment through Consultation and fail closed for cross-appointment,
+non-owner, missing, or already deleted targets. A tombstone retains the
+encrypted body for the approved moderation/retention path while every normal
+history response exposes `content: null` and server-owned `DELETED` state.
+
 ## `message_receipts` — PROPOSED
 
 No Realtime migration currently creates this collection. Receipt persistence
@@ -798,11 +871,13 @@ One high-water mark per participant is preferable to one receipt per message for
 ## `benchmark_datasets`, `benchmark_runs`, and `benchmark_case_results`
 
 MB-369 uses one committed, project-authored synthetic Vietnamese dataset and
-does not reuse production journals. `benchmark_datasets` stores immutable
-metadata only: dataset/version identity, workload, language, source, license,
-SHA-256 content digest, case count, and registration time. The raw synthetic
-cases remain version-controlled input rather than copied into operational
-MongoDB.
+does not reuse production journals. MB-697 adds governed administrator-created
+versions. `benchmark_datasets` stores immutable dataset/version identity,
+workload, language, synthetic source, license, description, bounded synthetic
+cases, SHA-256 content digest, case count, creator, lineage, archive time, and
+registration time. Legacy CLI-registered datasets remain metadata-only;
+governed versions carry their approved cases so an exact historical version can
+be inspected and rerun without production data.
 
 `benchmark_runs` binds the exact dataset digest, prompt/schema version, one to
 three pinned provider/model candidates, lifecycle, and aggregate quality, safety,
@@ -833,6 +908,15 @@ Changing dataset content without a new version is rejected by its stored
 digest. Running the paid benchmark requires an explicit enable flag and at
 least one complete candidate with its credential, pinned model, and explicit
 cost configuration; test and CI environments reject the enable flag.
+
+Migration `019_benchmark_dataset_governance.cjs` adds the optional governed
+dataset fields and `benchmark_admin_commands`. The command collection uniquely
+indexes `{ actorId, operation, key }`, stores a SHA-256 intent fingerprint, and
+persists only a bounded response receipt. Exact completed retries replay;
+changed, pending, or failed command reuse is rejected. Archive is a timestamp,
+not deletion: historical runs and exports remain available, while selection for
+a new run is blocked. Aggregate exports exclude cases, normalized outputs,
+provider errors that contain payloads, credentials, journals, and personal data.
 
 ## Retention and encryption
 

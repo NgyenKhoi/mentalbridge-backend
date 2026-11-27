@@ -1,5 +1,12 @@
 # MongoDB canonical logical model
 
+MB-862 adds optional `ai_voice_measurement_campaigns`, owned by Journal/AI,
+through migration 020. The canonical aggregate, relationships, reservation
+lifecycle and privacy boundaries are defined in
+[Voice measurement campaign](voice-measurement-campaign.md). Source design
+approval does not authorize provisioning or activation. Merge after PR #299
+and preserve its separate benchmark-governance model.
+
 This document is the canonical domain-level index for MongoDB-owned data. The
 executable source of truth remains each owner's `migrate-mongo` history and
 collection validators. Detailed field examples and index rationale remain in
@@ -86,6 +93,11 @@ provenance, execution metrics, and creation time. Raw source/provider text,
 hidden reasoning, combined scores, and clinical-improvement conclusions are not
 fields.
 
+Migration `022_longitudinal_prompt_v2.cjs` lets job route and result
+`promptVersion` be `longitudinal-v1` (stored rows, unchanged) or
+`longitudinal-v2` (new rows whose signal labels are short Vietnamese
+user-facing phrases). The result shape is unchanged.
+
 ### Emotion Check-In — ACTIVE
 
 Collection: `emotion_check_ins`
@@ -94,13 +106,26 @@ Key fields: owner/local date/timezone, optimistic revision, encrypted bounded
 revisions containing required emotion/intensity plus optional factor codes and
 private note, idempotent command records, deletion tombstone, and purge time.
 
+### Mầm Companion State — ACTIVE
+
+Collection: `companion_states` (ADR 0053, migration 026)
+
+Key fields: one document per owner (unique owner ID, external Identity
+reference), optimistic revision, update time, and one AES-256-GCM payload
+holding the 14-day focus, up to 12 chặng records keyed by local start date,
+up to 30 commitments (at most three OPEN; OPEN resolves once) and the client
+guide string plus seen-moment keys. Payload values are enums, dates and UI
+keys only; no journal or chat text and no AI processing.
+
 ### Benchmark Dataset — ACTIVE
 
 Collection: `benchmark_datasets`
 
 Key fields: dataset/version, workload, language, synthetic source, license,
-content digest, case count, and registration time. Raw cases remain governed
-version-controlled input.
+description, bounded synthetic cases, content digest, case count, creator,
+lineage, archive time, and registration time. Admin-created versions are
+immutable; a change creates a new lineage version. Archived versions remain
+auditable but cannot be selected for a new run.
 
 ### Benchmark Run — ACTIVE
 
@@ -122,6 +147,17 @@ benchmark, and AI Companion provenance with `BEDROCK` while retaining existing
 provider values. Benchmark runs may contain up to three pinned candidates; raw
 provider output and credentials remain excluded from every collection.
 
+### Benchmark Administration Command — ACTIVE
+
+Collection: `benchmark_admin_commands`
+
+Key fields: admin/operation/key identity, intent fingerprint, lifecycle, and
+bounded completed response. The unique identity reserves a command before a
+dataset or run mutation; a changed intent fails closed. It stores no dataset
+case text, provider credential, raw output, journal, or personal-health data.
+Migration `019_benchmark_dataset_governance.cjs` owns this collection and the
+optional governed fields added to legacy benchmark dataset metadata.
+
 ### AI Companion Conversation — ACTIVE
 
 Collection: `ai_companion_conversations`
@@ -135,7 +171,12 @@ output, and hidden reasoning are not fields. Migration
 `012_ai_companion_conversation_context.cjs` backfills the default context before
 enforcing the strict validator. Migration `017_companion_message_suggestion.cjs`
 adds an optional encrypted `suggestion` on assistant messages (destination,
-Resource ID and title; ADR 0049). Under [ADR 0050](../../adr/0050-two-level-ai-consent.md),
+Resource ID and title; ADR 0049). Migration `023_companion_memory_note.cjs` adds an optional encrypted
+`memoryNote` with its summarised-update time and version (MB-846c, L2 only).
+Migration `024_companion_voice_message_channel.cjs` adds optional message
+`channel` (`VOICE`) and `voiceSessionId` for Voice pairs written back once to
+the Text conversation a handed-off Voice session came from.
+Under [ADR 0050](../../adr/0050-two-level-ai-consent.md),
 MB-806 changes no persisted shape or validator and needs no Mongo migration. New
 conversations select no sources; stored selections remain preferences and require
 effective L2 plus fresh source authorization. All four existing context kinds are
@@ -217,7 +258,9 @@ Authority renewal uses current owner decisions without rewriting admission
 provenance. The first trusted connected-owner publication consumes one session;
 settlement rounds summed ACTIVE time once and refunds unused reservations. An
 undelivered session consumes no quota. Midnight or upgrade never extends a live
-session.
+session. Migration 025 (2026-11-27, minutes are the budget) raises the stored
+`admittedSeconds`/`chargedSeconds` ceiling to 1,800 so one call may use a whole
+PREMIUM day.
 
 Relationships:
 
@@ -249,7 +292,9 @@ the matching expiry fence, so stale work cannot reserve or release a replacement
 claim. Failed cleanup releases the identity without refunding the attempt count,
 so later denied-key retries are counted again. Package upgrades raise ceilings
 without resetting use. This ledger is independent of text Companion quotas. Its
-TTL removes metadata only and never releases capacity.
+TTL removes metadata only and never releases capacity. Since migration 025 the
+stored ceilings are 10 used sessions (the fair-use start cap) and 1,800 reserved
+seconds: a day allows short calls without forfeiting the remaining minutes.
 
 ### AI Companion Voice Capacity — ACTIVE
 
@@ -338,13 +383,21 @@ Key fields: message/conversation/sender/client IDs, type, AES-256-GCM envelope,
 key version, command fingerprint, lifecycle timestamps, moderation hold, and
 schema version.
 
+### Appointment Message Report — ACTIVE
+
+Collection: `appointment_message_reports`
+
+Key fields: report/conversation/message/reporter IDs, bounded reason, optional
+encrypted context, review state/resolution, resolver, timestamps, and schema
+version. `appointment_moderation_commands` owns actor-scoped retry fences and
+`appointment_moderation_audit` owns content-free action evidence.
+
 ## Proposed model
 
-| Entity              | Status   | Evidence and boundary                                                                             |
-| ------------------- | -------- | ------------------------------------------------------------------------------------------------- |
-| Message Receipt     | PROPOSED | Realtime module documentation defers high-water delivered/read persistence; no collection exists. |
-| Message Attachment  | PROPOSED | Deferred until object-storage, authorization, and retention contracts are accepted.               |
-| Moderation evidence | PROPOSED | No owner migration exists; `moderationHold` on Message is not a moderation-case aggregate.        |
+| Entity             | Status   | Evidence and boundary                                                                             |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------- |
+| Message Receipt    | PROPOSED | Realtime module documentation defers high-water delivered/read persistence; no collection exists. |
+| Message Attachment | PROPOSED | Deferred until object-storage, authorization, and retention contracts are accepted.               |
 
 Do not create SQL tables for these document models. Do not mark a proposed
 collection active until an owner migration, validator, implementation, and

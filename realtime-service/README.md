@@ -16,6 +16,8 @@ MB-749 adds the Identity-authenticated native Community ticket exchange at
 `POST /api/v1/community/socket-credentials`; the existing BFF exchange remains
 unchanged. See [ADR 0043](../docs/adr/0043-native-community-credential-exchange.md)
 and the native handoff in [COMMUNITY.md](COMMUNITY.md#native-mobile-exchange-mb-749).
+The service `.env.example` lists active Community settings without the retired
+`REALTIME_COMMUNITY_ENABLED` switch.
 
 - Socket.IO `/realtime` namespace with one-use, 30-second browser credentials bound to Identity-issued RS256 JWTs
 - strict versioned command, acknowledgement, error and server-event envelopes
@@ -23,24 +25,26 @@ and the native handoff in [COMMUNITY.md](COMMUNITY.md#native-mobile-exchange-mb-
 - encrypted MongoDB message persistence before acknowledgement
 - sender-scoped `clientMessageId` idempotency
 - implemented, owner-authorized cursor-based REST message history
+- idempotent owner-only message tombstones, participant-scoped reporting, and ADMIN-only report review
+- encrypted report context and content-free durable moderation audit records
 - liveness, readiness, Prometheus metrics, safe structured logs and correlation IDs
 - disposable MongoDB/Redis chat regression and Content HTTP/PostgreSQL/Kafka/Redis notification integration tests
 
-Consultation is authoritative for appointment participants, status and server-time chat windows. Realtime checks its eligibility projection for every subscribe, send and history operation and fails closed when Consultation is unavailable. Sending is restricted to confirmed `IN_APP_CHAT` appointments in `[scheduledStartAt, scheduledEndAt)`; the ten-minute waiting window is subscribe-only, and terminal history is read-only. Cross-instance Redis fan-out, Kafka publication, receipts, moderation, attachments, and tombstone policy remain outside the appointment chat baseline.
+Consultation is authoritative for appointment participants, status and server-time chat windows. Realtime checks its eligibility projection for every subscribe, send, history, delete, and report operation and fails closed when Consultation is unavailable. Sending is restricted to confirmed `IN_APP_CHAT` appointments in `[scheduledStartAt, scheduledEndAt)`; the ten-minute waiting window is subscribe-only, and terminal history is read-only. MB-694 adds owner-only tombstones, participant reports, and ADMIN-only report review without granting transcript access to participant report commands. Cross-instance Redis fan-out, Kafka publication, receipts, attachments, and physical ciphertext retention remain outside this story.
 
 The browser exchanges its server-owned Identity session through a same-origin BFF for a random one-use ticket. Realtime stores a hashed ticket key and AES-GCM encrypted bearer in Redis, atomically consumes it with `GETDEL`, then retains the bearer only in socket memory through the original JWT expiry boundary. The gateway rejects commands at or after expiry, emits `AUTHENTICATION_EXPIRED`, and disconnects the socket. Revocation before expiry is deferred to a separately contracted Identity integration.
 
 Message acknowledgements use `liveDelivery: not_applicable` because this baseline cannot prove recipient delivery. An idempotent duplicate returns the original message acknowledgement without emitting another `message.created` event.
 
-## Specialist inbox signals (MB-800)
+## Appointment inbox signals (MB-800, MB-891)
 
-`REALTIME_SPECIALIST_LIVE_ENABLED=false` independently controls specialist
+`REALTIME_SPECIALIST_LIVE_ENABLED=false` independently controls appointment
 notification delivery on the existing authenticated `/realtime` namespace. When
 enabled, one shared Kafka consumer group reads Content's committed
 `mentalbridge.content.notification-created.v1` pointers and publishes minimized
 routing metadata on Redis channel
 `mentalbridge:realtime:specialist-notifications:v1`. Every replica checks its
-local SPECIALIST sockets against Content's current
+local USER or SPECIALIST sockets against Content's current
 `GET /internal/v1/notifications/{notificationId}/live-eligibility`, forwarding
 the socket's existing Identity bearer. It checks account, role, connection and
 the original credential expiry again after the owner request.
@@ -72,7 +76,7 @@ specialist remain unsupported and are never inferred or replayed.
 
 - REST: `../contracts/openapi/realtime-service-v1.yaml`
 - WebSocket: `../contracts/websocket/realtime/`
-- MongoDB migration: `migrations/001_realtime_message_foundation.cjs`
+- MongoDB migrations: `migrations/001_realtime_message_foundation.cjs`, `migrations/002_appointment_message_moderation.cjs`
 
 MongoDB is durable truth. Redis contains only expiring socket routing and presence metadata. Message bodies are encrypted with AES-256-GCM and are never written to logs, metrics, Redis or cross-service events.
 

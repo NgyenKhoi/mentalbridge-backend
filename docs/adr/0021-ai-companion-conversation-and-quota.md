@@ -44,8 +44,8 @@ request and daily token guards. The quota policy is `companion-quota-v1`.
 A command first creates an HMAC-protected idempotency record and atomically
 reserves one daily answer slot. Provider or context failure releases that slot;
 only a persisted assistant response increments the successful-answer count.
-Conversation append, quota consumption, and command completion share one Mongo
-transaction. Exact replay returns the original response and conflicting reuse
+Conversation append, successful-answer count, and command completion share one
+Mongo transaction. Exact replay returns the original response and conflicting reuse
 is rejected. The stable reset instant is derived from the configured IANA
 timezone, not a browser claim.
 
@@ -71,6 +71,22 @@ mutation, reminder scheduling, or third-party contact. No chain-of-thought,
 raw provider response, bearer token, API key, or assembled prompt is persisted
 or logged. Care-owned safety and the deterministic “Cần trợ giúp ngay” entry
 remain available when AI fails.
+
+## MB-829 synchronous TEXT reliability amendment — owner decision 2026-11-11
+
+For synchronous TEXT companion sends only, at most two calls to the same pinned
+provider/model are permitted. The second call may retry HTTP 429, provider 5xx,
+or transport/timeout, or repair output that fails parsing, schema, or existing
+message validation. These share one extra attempt; no rule is relaxed and no
+cross-provider fallback occurs. Each call is capped at 10,000 ms and the whole
+send at 24,000 ms; the second call is skipped when less than 3,000 ms remain.
+Before each call, Journal/AI atomically reserves its input token estimate against
+the daily budget and settles the difference after the attempt. Attempted token
+use is charged to the daily ledger as reported by the provider. When no object
+response body is parsed, only the attempted input estimate is charged; a parsed
+object without usage is charged estimated input and output, including rejected
+output. Only a committed assistant reply consumes an answer slot. Voice and
+analysis are unchanged.
 
 ## Consequences
 
@@ -142,6 +158,43 @@ ngocquyen (`phanthi.ngquyen`) runs `npm run contracts:sync` against this backend
 worktree while parallel, then merged `dev`, and preserves operation ordering or
 refetches after overlapping send/rename results. Contract-ready details are
 recorded in `.artifacts/mb-810-contract-ready.md` for the implementation PR.
+
+## MB-846c companion cross-conversation memory — 2026-11-22 (owner to approve wording)
+
+A Mầm TEXT conversation may carry one optional encrypted `memoryNote` (at most
+400 characters, third person: what the user shared, what Mầm suggested, how
+they seemed at the end), with `memoryNoteUpdatedAt` (the conversation
+`updatedAt` it summarises) and `memoryNoteVersion`. It uses the message
+AES-256-GCM key with AAD `${owner}:${conversationId}:memory-note` and never
+appears in the public API.
+
+On a Mầm TEXT turn with effective L2 that is not a `SAFETY` turn, Journal/AI
+reads the owner's three newest other unexpired conversations that have at least
+one reply and were updated in the last 30 days. It generates a missing or stale
+note with one provider call per conversation on the FREE/PLUS route. The input
+is bounded to the last 20 messages within 8,000 bytes, and every pair that used
+any personal context (Journal, SupportPlan, reassessment or resources) is
+dropped, so a note holds only what was said in the conversation. Up to three
+notes (date, title, note) reach the provider as `previous_conversations`,
+before the current history. A `SAFETY` turn reads, generates and injects no
+notes.
+
+Generation shares about 6 seconds and leaves the reply about 12 seconds of the
+24-second deadline. Each call is reserved and settled against the owner's
+daily token budget on the same command, but only below the reply's own
+headroom (its estimate plus the output cap and room for the notes), so notes
+are skipped before the reply could hit `CHAT_TOKEN_BUDGET_EXHAUSTED`. Any
+failure, timeout, unsafe or over-long note, or exhausted headroom leaves that
+note out without failing the turn. Within one process, parallel turns share
+one generation per conversation state; two processes may still generate the
+same note once each (the last write wins).
+
+The note lives in the conversation document, so the owner's conversation
+delete and the retention TTL remove it. Journal/AI has no account-deletion or
+erasure consumer for companion conversations: notes, like messages, stay until
+owner delete or TTL (named follow-up). Migration
+`023_companion_memory_note.cjs` adds the optional fields to the strict
+validator. It must run before this backend deploys.
 
 ## Rejected alternatives
 

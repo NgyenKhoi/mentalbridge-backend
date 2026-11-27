@@ -1,5 +1,6 @@
 # MentalBridge ADR register
 
+- [0053 — Mầm companion state and daily decisions](0053-mam-companion-state-and-daily-decisions.md) (`MB-MAM-COMPANION-STATE-001`), accepted for the owner's Mầm v3 request on 2026-11-27.
 - [0052 — Private Community sharing groups](0052-private-community-sharing-groups.md), owner-approved 2026-11-07.
 
 Use ADR **filename + Decision ID**, not numeric prefix alone, when a reference could be ambiguous.
@@ -43,10 +44,11 @@ still planned. Native-only credential ingress is the scoped
 | [0043-plan-scoped-resource-progress.md](0043-plan-scoped-resource-progress.md) | `MB-PLAN-RESOURCE-PROGRESS-001` | Accepted for MB-670 implementation | Care-owned minimized plan resources, Content-owned plan-scoped Bingo and exact-version completion facts, and bounded Care occurrence reconciliation |
 | [0044-secure-native-push-delivery.md](0044-secure-native-push-delivery.md) | `MB-NATIVE-PUSH-DELIVERY-001` | Accepted for MB-675 implementation | Content-owned encrypted device registrations, Expo adapter, privacy-minimized payloads, and bounded delivery evidence |
 | [0045-home-next-step-read.md](0045-home-next-step-read.md) | `MB-HOME-NEXT-STEP-001` | Accepted for MB-672 implementation | Care-owned Home read embedding the unchanged journey with ordered current-plan focus and bounded completed-plan context |
-| [0046-ai-voice-companion-contract.md](0046-ai-voice-companion-contract.md) | `MB-AI-VOICE-COMPANION-001` | Accepted target for MB-755; runtime not implemented | AI Companion voice, independent finite quotas, Care dual consent, ephemeral content, isolated LiveKit agents and planned owner/worker contracts |
+| [0046-ai-voice-companion-contract.md](0046-ai-voice-companion-contract.md) | `MB-AI-VOICE-COMPANION-001`; prospective MB-871 amendment 2026-11-18 | Accepted target; MB-871 source amendment, no live window approval | AI Companion voice, independent finite quotas, Care dual consent, ephemeral content, isolated LiveKit agents and a bounded plain speech-unit demo pilot |
 | [0047-payos-active-gateway-momo-dormant.md](0047-payos-active-gateway-momo-dormant.md) | `MB-PAYOS-PAYIN-001`; `MB-PAYOS-PAYOUT-001` and `MB-STAGING-DEMO-PAYOUT-001` amendments 2026-11-04 | Accepted by owner | PayOS staging-only collect and separately gated bank payout; exact manual admin confirmation and authenticated reconciliation; explicit verified-funded demo exception; legacy synthetic earnings non-redeemable and production blocked |
 | [0049-ai-companion-friend-voice-and-suggestions.md](0049-ai-companion-friend-voice-and-suggestions.md) | `MB-AI-COMPANION-FRIEND-001` | Accepted for MB-791 implementation; flag off until owner sign-off | TEXT friend voice, same-conversation memory, non-personal Resource catalogue, closed-enum server-resolved suggestion with encrypted persistence, per-plan token budget |
 | [0050-two-level-ai-consent.md](0050-two-level-ai-consent.md) | `MB-TWO-LEVEL-AI-CONSENT-001` | Accepted by owner for MB-806, 2026-11-06 | Existing current AI_PROCESSING grants become L1 only; independent dependent L2 gates personal sources, analysis and accompaniment, without backfill |
+| [0053-mam-companion-state-and-daily-decisions.md](0053-mam-companion-state-and-daily-decisions.md) | `MB-MAM-COMPANION-STATE-001` | Accepted for Mầm v3, 2026-11-27 | Mầm objective and deterministic daily decision table; Journal/AI-owned encrypted companion state (focus, chặng answers, commitments, guide UI) with no AI processing |
 
 For clauses explicitly amended by ADR 0022, ADR 0024, ADR 0034, or [0043-plan-scoped-resource-progress.md](0043-plan-scoped-resource-progress.md), the relevant
 latest amendment is the current prospective authority. Historical records keep

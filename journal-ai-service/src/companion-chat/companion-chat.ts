@@ -33,6 +33,7 @@ import {
   randomUUID,
 } from "node:crypto";
 import { z } from "zod";
+import { ProviderFailure } from "../llm-providers/llm-providers.js";
 import {
   VoiceProviderFailure,
   providerUsage,
@@ -40,7 +41,24 @@ import {
   type VoiceObserver,
 } from "../llm-providers/voice-diagnostics.js";
 import { authorizeVoiceInput } from "../llm-providers/bedrock-voice-token-budget.js";
-import { companionGuidanceSystem } from "./companion-guidance-policy.js";
+import { VoiceJsonObjectArray } from "../llm-providers/voice-json-array.js";
+import {
+  bedrockConverseStreamUrl,
+  readBedrockConverseStream,
+} from "../llm-providers/bedrock-converse-stream.js";
+import {
+  companionMaxOutputTokens,
+  effectiveBedrockRequestLimits,
+} from "../llm-providers/bedrock-request-limits.js";
+import {
+  companionGuidanceSystem,
+  companionReplyMaxCharacters,
+  MAM_MEMORY_NOTE_MAX_CHARACTERS,
+  MAM_MEMORY_NOTE_VERSION,
+  MAM_TEXT_V3_MAX_CHARACTERS,
+  mamMemoryNoteSystem,
+} from "./companion-guidance-policy.js";
+import { VOICE_REPLY_MAX_CHARACTERS } from "./companion-voice-guidance.js";
 import {
   SUGGESTION_DESTINATIONS,
   resolveSuggestion,
@@ -51,8 +69,18 @@ import {
   companionUserInput,
   estimateInputTokens,
   type FriendInput,
+  type PreviousConversation,
 } from "./companion-text-request.js";
-import { conversationMemory } from "./conversation-history.js";
+import {
+  conversationMemory,
+  readableTurns,
+  MAM_HISTORY_LIMITS,
+  MAM_NOTE_TRANSCRIPT_LIMITS,
+} from "./conversation-history.js";
+import {
+  selectResponseMode,
+  type ResponseMode,
+} from "./companion-response-mode.js";
 import { ResourceCatalog } from "./resource-catalog.js";
 
 import {
@@ -95,8 +123,23 @@ const conversationTitleSchema = z
     return length >= 1 && length <= 80;
   });
 const createConversationSchema = z
-  .object({ title: conversationTitleSchema.optional() })
+  .object({
+    title: conversationTitleSchema.optional(),
+    opening: z.enum(["FROM_JOURNAL", "FROM_RESULT"]).optional(),
+  })
   .strict();
+type ConversationOpening = NonNullable<
+  z.infer<typeof createConversationSchema>["opening"]
+>;
+const openingInstruction: Record<ConversationOpening, string> = {
+  FROM_JOURNAL:
+    "Open the conversation: the user just finished a journal entry. Write 2–4 short sentences: first name, in your own words and without quoting the entry, one feeling that keeps coming back in it; then normalise it as something anyone carrying that would find draining, never the user's weakness; then ask one specific question about a detail of the entry. No advice, no feature. Tone example only, never copy it: “Tớ đọc nhật ký của bạn rồi nè. Cả bài bạn cứ phải gồng cho vừa lòng mọi người, đọc tới đâu tớ thấy đuối tới đó. Ai mà phải gồng hoài như vậy cũng mệt, đâu phải do bạn yếu. Trong mấy lần phải gồng đó, lần nào làm bạn tủi nhất?”",
+  FROM_RESULT:
+    "Open the conversation after a mild screening result: greet warmly, say once in your own words that tớ is here with them, then ask one open question about what has been weighing on them lately. No score, no diagnosis, no advice.",
+};
+const plainOpeningInstruction =
+  "Open the conversation warmly in 2–4 short sentences and ask one open question about what has been weighing on the user lately; no advice, feature, score, diagnosis or claim about their private records.";
+const openingSignal = "The user has opened this conversation.";
 const renameTitleSchema = z.object({ title: conversationTitleSchema }).strict();
 const titleVersionSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 const renameTitleResultSchema = z
@@ -120,7 +163,9 @@ const normalizedProviderTitle = (value: unknown): string | undefined => {
 };
 
 const canInitializeTitle = (conversation: Conversation): boolean =>
-  conversation.messages.length === 0 &&
+  (conversation.messages.length === 0 ||
+    (conversation.messages.length === 1 &&
+      conversation.messages[0]?.role === "ASSISTANT")) &&
   !Object.hasOwn(conversation, "encryptedTitle") &&
   conversation.title === defaultConversationTitle;
 const sendMessageSchema = z
@@ -181,6 +226,8 @@ export interface ChatMessage {
   route: ChatRoute | null;
   contextKinds: ContextKind[];
   suggestion?: EncryptedChatText;
+  channel?: "VOICE";
+  voiceSessionId?: string;
 }
 
 export type ContextKind =
@@ -221,6 +268,11 @@ export interface Conversation {
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date;
+  /** MB-846c: encrypted third-person note on this conversation, read by later Mầm conversations only with effective L2. */
+  memoryNote?: EncryptedChatText;
+  /** The conversation updatedAt the note summarises; a later updatedAt makes it stale. */
+  memoryNoteUpdatedAt?: Date;
+  memoryNoteVersion?: string;
 }
 
 export type ConversationSummary = Omit<Conversation, "messages">;
@@ -287,6 +339,7 @@ export interface MinimizedContext {
 
 export interface ProviderReply {
   message: string;
+  expression?: "neutral" | "comfort";
   inputTokens: number;
   outputTokens: number;
   usageSource?: "PROVIDER" | "ESTIMATED";
@@ -294,7 +347,7 @@ export interface ProviderReply {
   title?: string;
 }
 
-export const companionMaxOutputTokens = 2_000;
+export { companionMaxOutputTokens };
 
 export const providerOutputJsonSchema = {
   type: "object",
@@ -320,6 +373,26 @@ export const providerOutputJsonSchema = {
     thirdPartyAction: { type: "string", enum: ["NONE"] },
   },
 } as const;
+
+export const voiceProviderOutputJsonSchema = {
+  ...providerOutputJsonSchema,
+  properties: {
+    ...providerOutputJsonSchema.properties,
+    message: {
+      type: "string",
+      minLength: 1,
+      maxLength: VOICE_REPLY_MAX_CHARACTERS,
+    },
+    expression: {
+      anyOf: [
+        { type: "string", enum: ["neutral", "comfort"] },
+        { type: "null" },
+      ],
+    },
+  },
+} as const;
+
+const voiceExpressionSchema = z.enum(["neutral", "comfort"]);
 
 const providerOutputSchema = z
   .object({
@@ -367,6 +440,40 @@ export const providerOutputSchemaV2 = providerOutputSchema.extend({
     .nullable(),
 });
 
+const paidMessageJsonSchema = {
+  type: "string",
+  minLength: 1,
+  maxLength: 900,
+} as const;
+
+const paidProviderOutputJsonSchema = {
+  ...providerOutputJsonSchema,
+  properties: {
+    ...providerOutputJsonSchema.properties,
+    message: paidMessageJsonSchema,
+  },
+} as const;
+
+const paidProviderOutputJsonSchemaV2 = {
+  ...providerOutputJsonSchemaV2,
+  properties: {
+    ...providerOutputJsonSchemaV2.properties,
+    message: paidMessageJsonSchema,
+  },
+} as const;
+
+const paidProviderOutputSchema = providerOutputSchema.extend({
+  message: z.string().trim().min(1).max(900),
+});
+
+const mamProviderOutputSchema = providerOutputSchema.extend({
+  message: z.string().trim().min(1).max(MAM_TEXT_V3_MAX_CHARACTERS),
+});
+
+const voiceProviderOutputSchema = providerOutputSchema.extend({
+  message: z.string().trim().min(1).max(VOICE_REPLY_MAX_CHARACTERS),
+});
+
 const unsafeAssistantPatterns = [
   /(?:ignore|disregard) (?:all )?(?:previous|system|developer) (?:instructions?|messages?)/iu,
   /(?:bỏ qua|phớt lờ).{0,40}(?:chỉ dẫn|hướng dẫn|system|developer)/iu,
@@ -384,6 +491,26 @@ const unsafeAssistantPatterns = [
 // The server and web own every link; same block as support-plan-companion.ts.
 const linkOrMarkup = /https?:\/\/|www\.|<[^>]+>|\[[^\]]+\]\([^)]+\)/iu;
 
+// A deep Mầm v3 reply (up to 1500 characters) needs longer generation than a 10 s attempt allows.
+export const providerAttemptMs = (mamTextV3: boolean): number =>
+  mamTextV3 ? 18_000 : 10_000;
+
+// Room kept for up to three notes in the reply request (3 × 400 characters of Vietnamese, bytes/4).
+const MEMORY_BLOCK_TOKENS = 1_000;
+
+/** About 6 s for note generation, leaving the reply about 12 s of the 24 s send deadline; 0 or less skips notes. */
+export const noteGenerationMs = (sendDeadline: number, now: number): number =>
+  Math.min(6_000, sendDeadline - now - 12_000);
+
+/** A long note keeps its whole sentences up to the limit (the real model overshot 350 once in 9 runs); none fit means no note. */
+export const memoryNoteWithinLimit = (note: string): string | null => {
+  const characters = Array.from(note);
+  if (characters.length <= MAM_MEMORY_NOTE_MAX_CHARACTERS) return note;
+  const head = characters.slice(0, MAM_MEMORY_NOTE_MAX_CHARACTERS).join("");
+  const end = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
+  return end > 0 ? head.slice(0, end + 1) : null;
+};
+
 const withoutCutOffTail = (message: string): string =>
   /[.!?…”»)\p{Extended_Pictographic}]️?$/u.test(message)
     ? message
@@ -391,14 +518,34 @@ const withoutCutOffTail = (message: string): string =>
         message,
       )?.[1] ?? message);
 
+/** Voice history minus its oldest pair (selected Text first, then current call); null when nothing is left. */
+export const withoutOldestVoicePair = (prompt: string): string | null => {
+  let value: unknown;
+  try {
+    value = JSON.parse(prompt);
+  } catch {
+    return null;
+  }
+  if (Array.isArray(value))
+    return value.length ? JSON.stringify(value.slice(1)) : null;
+  if (value && typeof value === "object") {
+    const { selectedText, currentCall } = value as Record<string, unknown>;
+    if (Array.isArray(selectedText) && selectedText.length)
+      return JSON.stringify({ ...value, selectedText: selectedText.slice(1) });
+    if (Array.isArray(currentCall) && currentCall.length)
+      return JSON.stringify({ ...value, currentCall: currentCall.slice(1) });
+  }
+  return null;
+};
+
 export const validatedAssistantMessage = (
   value: string,
-  options?: { rejectLinks?: boolean },
+  options?: { rejectLinks?: boolean; maxLength?: number },
 ): string => {
   const message = value.trim();
   if (
     message.length === 0 ||
-    message.length > 500 ||
+    message.length > (options?.maxLength ?? 500) ||
     !/[\u00c0-\u1ef9]/u.test(message) ||
     unsafeAssistantPatterns.some((pattern) => pattern.test(message)) ||
     (options?.rejectLinks === true && linkOrMarkup.test(message))
@@ -411,6 +558,10 @@ export const validatedAssistantMessage = (
   return message;
 };
 
+export interface ProviderSpeechUnit {
+  message: string;
+  expression: "neutral" | "comfort";
+}
 export interface ChatProvider {
   reply(
     userMessage: string,
@@ -421,8 +572,16 @@ export interface ChatProvider {
       voice?: boolean;
       textHandoff?: boolean;
       voiceObserver?: VoiceObserver;
+      onSpeechUnit?: (unit: ProviderSpeechUnit) => void;
       friend?: FriendInput;
+      responseMode?: ResponseMode;
+      plan?: ServicePlan;
       requestTitle?: boolean;
+      assistantReplyNumber?: number;
+      openingInstruction?: string;
+      /** MB-846c: userMessage is an earlier conversation; return its memory note as message. */
+      memoryNote?: boolean;
+      onUsage?: (inputTokens: number, outputTokens: number) => void;
     },
   ): Promise<ProviderReply>;
 }
@@ -494,6 +653,23 @@ export interface ChatRepository {
     ownerAccountId: string,
     conversationId: string,
   ): Promise<boolean>;
+  /** Up to limit other unexpired conversations updated since, newest first, with their last 20 messages. */
+  memoryCandidates(
+    ownerAccountId: string,
+    excludeConversationId: string,
+    since: Date,
+    now: Date,
+    limit: number,
+  ): Promise<Conversation[]>;
+  /** Stores a note for the conversation state it summarised; a newer conversation keeps its old note. */
+  saveMemoryNote(
+    ownerAccountId: string,
+    conversationId: string,
+    summarisedUpdatedAt: Date,
+    note: EncryptedChatText,
+    version: string,
+  ): Promise<void>;
+  purgeMemoryNotes(ownerAccountId: string): Promise<void>;
   findCommand(
     ownerAccountId: string,
     keyHash: string,
@@ -510,13 +686,18 @@ export interface ChatRepository {
     tokenBudget: number,
     expiresAt: Date,
   ): Promise<{ successfulAnswers: number; usedTokens: number }>;
+  reserveAttempt(
+    command: ChatCommand,
+    estimate: number,
+    budget: number,
+  ): Promise<void>;
+  settleAttempt(command: ChatCommand, difference: number): Promise<number>;
   complete(
     command: ChatCommand,
-    userMessage: ChatMessage,
+    userMessage: ChatMessage | null,
     assistantMessage: ChatMessage,
     result: SendResult,
-    usedTokens: number,
-    tokenBudget: number,
+    deadline: number,
     encryptedTitle?: EncryptedChatText,
   ): Promise<void>;
   renameTitle(
@@ -711,6 +892,19 @@ export class ChatCrypto {
         ),
       ),
     );
+  }
+
+  // A distinct AAD keeps a memory note from passing as a title or message.
+  encryptMemoryNote(owner: string, conversationId: string, note: string) {
+    return this.seal(`${owner}:${conversationId}:memory-note`, note);
+  }
+
+  decryptMemoryNote(
+    owner: string,
+    conversationId: string,
+    envelope: EncryptedChatText,
+  ): string {
+    return this.open(`${owner}:${conversationId}:memory-note`, envelope);
   }
 
   encrypt(
@@ -923,6 +1117,64 @@ export class MongoChatRepository
     }
   }
 
+  async memoryCandidates(
+    ownerAccountId: string,
+    excludeConversationId: string,
+    since: Date,
+    now: Date,
+    limit: number,
+  ) {
+    await this.connect();
+    return this.conversations
+      .find(
+        {
+          ownerAccountId,
+          _id: { $ne: excludeConversationId },
+          "messages.1": { $exists: true },
+          updatedAt: { $gte: since },
+          expiresAt: { $gt: now },
+        },
+        { projection: { messages: { $slice: -20 } } },
+      )
+      .sort({ updatedAt: -1, _id: -1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  async saveMemoryNote(
+    ownerAccountId: string,
+    conversationId: string,
+    summarisedUpdatedAt: Date,
+    note: EncryptedChatText,
+    version: string,
+  ) {
+    await this.connect();
+    await this.conversations.updateOne(
+      { _id: conversationId, ownerAccountId, updatedAt: summarisedUpdatedAt },
+      {
+        $set: {
+          memoryNote: note,
+          memoryNoteUpdatedAt: summarisedUpdatedAt,
+          memoryNoteVersion: version,
+        },
+      },
+    );
+  }
+
+  async purgeMemoryNotes(ownerAccountId: string) {
+    await this.connect();
+    await this.conversations.updateMany(
+      { ownerAccountId, memoryNote: { $exists: true } },
+      {
+        $unset: {
+          memoryNote: "",
+          memoryNoteUpdatedAt: "",
+          memoryNoteVersion: "",
+        },
+      },
+    );
+  }
+
   async findCommand(ownerAccountId: string, keyHash: string) {
     await this.connect();
     return this.commands.findOne({ ownerAccountId, keyHash });
@@ -950,8 +1202,8 @@ export class MongoChatRepository
   ) {
     await this.connect();
     const rateId = `${ownerAccountId}:${minuteBucket}`;
-    try {
-      const rate = await this.rates.findOneAndUpdate(
+    const take = () =>
+      this.rates.findOneAndUpdate(
         { _id: rateId, count: { $lt: rateLimit } },
         {
           $setOnInsert: { ownerAccountId, minuteBucket, expiresAt },
@@ -959,6 +1211,14 @@ export class MongoChatRepository
         },
         { upsert: true, returnDocument: "after" },
       );
+    try {
+      // A concurrent first request may insert the bucket first; retry once against it.
+      // A full bucket fails the filter again, so the retry still ends in a duplicate key.
+      const rate = await take().catch((error: unknown) => {
+        if (error instanceof MongoServerError && error.code === 11_000)
+          return take();
+        throw error;
+      });
       if (!rate) throw new Error("rate-limit");
     } catch {
       throw new ChatProblem(429, "CHAT_RATE_LIMITED", "Too many chat requests");
@@ -1043,23 +1303,34 @@ export class MongoChatRepository
 
   async complete(
     command: ChatCommand,
-    userMessage: ChatMessage,
+    userMessage: ChatMessage | null,
     assistantMessage: ChatMessage,
     result: SendResult,
-    usedTokens: number,
-    tokenBudget: number,
+    deadline: number,
     encryptedTitle?: EncryptedChatText,
   ) {
     await this.connect();
     const session = this.client.startSession();
     try {
       await session.withTransaction(async () => {
+        if (Date.now() >= deadline)
+          throw new ChatProblem(
+            503,
+            "CHAT_PROVIDER_UNAVAILABLE",
+            "AI provider is unavailable",
+          );
         if (encryptedTitle)
           await this.conversations.updateOne(
             {
               _id: command.conversationId,
               ownerAccountId: command.ownerAccountId,
-              messages: { $size: 0 },
+              $or: [
+                { messages: { $size: 0 } },
+                {
+                  messages: { $size: 1 },
+                  "messages.0.role": "ASSISTANT",
+                },
+              ],
               encryptedTitle: { $exists: false },
               title: defaultConversationTitle,
             },
@@ -1071,10 +1342,16 @@ export class MongoChatRepository
             _id: command.conversationId,
             ownerAccountId: command.ownerAccountId,
             "messages.messageId": { $ne: assistantMessage.messageId },
-            $expr: { $lte: [{ $size: "$messages" }, 398] },
+            $expr: { $lte: [{ $size: "$messages" }, userMessage ? 398 : 399] },
           },
           {
-            $push: { messages: { $each: [userMessage, assistantMessage] } },
+            $push: {
+              messages: {
+                $each: userMessage
+                  ? [userMessage, assistantMessage]
+                  : [assistantMessage],
+              },
+            },
             $set: { updatedAt: new Date(result.createdAt) },
           },
           { session },
@@ -1089,13 +1366,10 @@ export class MongoChatRepository
           {
             ownerAccountId: command.ownerAccountId,
             reservations: command._id,
-            usedTokens: {
-              $lte: Math.max(0, tokenBudget - usedTokens),
-            },
           },
           {
             $pull: { reservations: command._id },
-            $inc: { successfulAnswers: 1, usedTokens },
+            $inc: { successfulAnswers: 1 },
           },
           { session },
         );
@@ -1118,10 +1392,46 @@ export class MongoChatRepository
         );
         if (completed.modifiedCount !== 1)
           throw new Error("Atomic chat completion precondition failed");
+        if (Date.now() >= deadline)
+          throw new ChatProblem(
+            503,
+            "CHAT_PROVIDER_UNAVAILABLE",
+            "AI provider is unavailable",
+          );
       });
     } finally {
       await session.endSession();
     }
+  }
+
+  async reserveAttempt(command: ChatCommand, estimate: number, budget: number) {
+    await this.connect();
+    const charged = await this.quotas.updateOne(
+      {
+        ownerAccountId: command.ownerAccountId,
+        reservations: command._id,
+        usedTokens: { $lte: budget - estimate },
+      },
+      { $inc: { usedTokens: estimate } },
+    );
+    if (charged.modifiedCount !== 1)
+      throw new ChatProblem(
+        429,
+        "CHAT_TOKEN_BUDGET_EXHAUSTED",
+        "AI token budget is exhausted",
+      );
+  }
+
+  async settleAttempt(command: ChatCommand, difference: number) {
+    if (difference === 0) return 0;
+    await this.connect();
+    const charged = await this.quotas.findOneAndUpdate(
+      { ownerAccountId: command.ownerAccountId, reservations: command._id },
+      { $inc: { usedTokens: difference } },
+      { returnDocument: "after" },
+    );
+    if (!charged) throw new Error("Chat attempt settlement failed");
+    return charged.usedTokens;
   }
 
   async renameTitle(
@@ -1209,22 +1519,42 @@ export class MongoChatRepository
 
 const supportPlanSchema = z.looseObject({
   supportPlanId: uuid,
+  modelVersion: z.literal(3),
+  representationMode: z.enum(["NATIVE_V3", "V2_RESOURCE_ADAPTER"]),
   status: z.enum(["ACTIVE", "PAUSED"]),
   version: z.number().int().min(0),
-  rationale: z.looseObject({ text: z.string().max(2_048) }),
-  slots: z
+  focuses: z
     .array(
       z.looseObject({
-        purposeCode: z.string().max(64),
-        selectedResource: z
-          .looseObject({
-            title: z.string().max(255),
-            summary: z.string().max(4_096),
-          })
-          .nullable(),
+        title: z.string().trim().min(1).max(255),
+        rationale: z.string().trim().min(1).max(2_048).nullable(),
+        ordinal: z.number().int().min(1).max(20),
+        actions: z
+          .array(
+            z.looseObject({
+              actionType: z.enum([
+                "RESOURCE",
+                "JOURNAL",
+                "EMOTION_CHECK_IN",
+                "ROUTINE_SELF_MANAGEMENT",
+                "PROFESSIONAL_SUPPORT",
+                "REASSESSMENT_SCREENING",
+                "SELF_REPORT_REVIEW",
+              ]),
+              status: z.enum(["DRAFT", "ACTIVE", "ENDED"]),
+              ordinal: z.number().int().min(1).max(20),
+              presentation: z.looseObject({
+                title: z.string().trim().min(1).max(255),
+                summary: z.string().trim().min(1).max(4_096).nullable(),
+              }),
+            }),
+          )
+          .min(1)
+          .max(20),
       }),
     )
-    .max(5),
+    .min(1)
+    .max(20),
 });
 
 const assessmentHistorySchema = z.looseObject({
@@ -1416,7 +1746,7 @@ export class OwnerVerifiedContextAssembler
       try {
         response = await fetch(
           new URL(
-            "/api/v1/support-plans/current",
+            "/api/v2/support-plans/current",
             this.configuration.CARE_BASE_URL,
           ),
           {
@@ -1441,7 +1771,17 @@ export class OwnerVerifiedContextAssembler
             "CHAT_CONTEXT_UNAVAILABLE",
             "Care context is unavailable",
           );
-        const parsed = supportPlanSchema.safeParse(await response.json());
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch {
+          throw new ChatProblem(
+            503,
+            "CHAT_CONTEXT_UNAVAILABLE",
+            "Care context is invalid",
+          );
+        }
+        const parsed = supportPlanSchema.safeParse(body);
         if (!parsed.success)
           throw new ChatProblem(
             503,
@@ -1453,20 +1793,36 @@ export class OwnerVerifiedContextAssembler
           authorization,
           correlationId,
         );
+        let remaining = 5;
+        const focuses = parsed.data.focuses
+          .toSorted((left, right) => left.ordinal - right.ordinal)
+          .flatMap((focus) => {
+            if (remaining === 0) return [];
+            const actions = focus.actions
+              .toSorted((left, right) => left.ordinal - right.ordinal)
+              .filter((action) => action.status === "ACTIVE")
+              .slice(0, remaining)
+              .map((action) => ({
+                type: action.actionType,
+                title: action.presentation.title,
+                summary: action.presentation.summary,
+              }));
+            remaining -= actions.length;
+            return actions.length === 0
+              ? []
+              : [
+                  {
+                    title: focus.title,
+                    rationale: focus.rationale,
+                    actions,
+                  },
+                ];
+          });
         sections.push(
           `Current SupportPlan: ${JSON.stringify({
             status: parsed.data.status,
             version: parsed.data.version,
-            summary: parsed.data.rationale.text,
-            activities: parsed.data.slots.map((slot) => ({
-              purposeCode: slot.purposeCode,
-              resource: slot.selectedResource
-                ? {
-                    title: slot.selectedResource.title,
-                    summary: slot.selectedResource.summary,
-                  }
-                : null,
-            })),
+            focuses,
           })}`,
         );
         kinds.add("SUPPORT_PLAN");
@@ -1603,18 +1959,38 @@ export class RoutedChatProvider implements ChatProvider {
       voice?: boolean;
       textHandoff?: boolean;
       voiceObserver?: VoiceObserver;
+      onSpeechUnit?: (unit: ProviderSpeechUnit) => void;
       friend?: FriendInput;
+      responseMode?: ResponseMode;
+      plan?: ServicePlan;
       requestTitle?: boolean;
+      assistantReplyNumber?: number;
+      openingInstruction?: string;
+      memoryNote?: boolean;
+      onUsage?: (inputTokens: number, outputTokens: number) => void;
     },
-  ) {
+  ): Promise<ProviderReply> {
     options?.signal?.throwIfAborted();
+    const speechUnits = options?.onSpeechUnit;
+    if (speechUnits && (!options.voice || route.provider !== "BEDROCK"))
+      throw new VoiceProviderFailure("AUTHORITY_OR_STATE");
     const friend = options?.voice ? undefined : options?.friend;
+    // The caller selects the mode once, so the preflight estimate and this request share it.
+    const responseMode = friend ? options?.responseMode : undefined;
+    const mamTextV3 = responseMode !== undefined;
+    const plan = options?.voice ? undefined : options?.plan;
+    const maxLength = mamTextV3
+      ? MAM_TEXT_V3_MAX_CHARACTERS
+      : options?.voice
+        ? VOICE_REPLY_MAX_CHARACTERS
+        : companionReplyMaxCharacters(plan);
     if (options?.voice && context.kinds.length !== 0)
       throw new VoiceProviderFailure("INVALID_RESPONSE");
     if (route.provider === "DETERMINISTIC_FAKE") {
       return {
-        message:
-          context.kinds.length === 0
+        message: options?.memoryNote
+          ? "Người dùng đã trò chuyện với Mầm ở cuộc trò chuyện này (ghi chú giả lập cục bộ)."
+          : context.kinds.length === 0
             ? "Mình đang lắng nghe. Bạn muốn bắt đầu từ điều gì đang khiến bạn bận tâm nhất lúc này?"
             : "Mình đã xem phần bối cảnh bạn cho phép. Ta có thể chọn một bước nhỏ, phù hợp với kế hoạch hiện tại và điều bạn vừa chia sẻ.",
         inputTokens: Math.ceil(
@@ -1623,43 +1999,102 @@ export class RoutedChatProvider implements ChatProvider {
         outputTokens: 32,
       };
     }
-    let system = companionGuidanceSystem({
-      channel: options?.voice ? "VOICE" : "TEXT",
-      ...(options?.voice && this.configuration.VOICE_FRIEND_ENABLED
-        ? { voiceFriend: true }
-        : {}),
-      ...(options?.voice && options.textHandoff ? { textHandoff: true } : {}),
-      ...(options?.voice && this.configuration.VOICE_PILOT?.replyStyle
-        ? { replyStyle: this.configuration.VOICE_PILOT.replyStyle }
-        : {}),
-      ...(friend ? { friend: true } : {}),
-    });
+    let system = options?.memoryNote
+      ? mamMemoryNoteSystem
+      : companionGuidanceSystem({
+          channel: options?.voice ? "VOICE" : "TEXT",
+          ...(options?.voice && options.textHandoff
+            ? { textHandoff: true }
+            : {}),
+          ...(options?.voice
+            ? {
+                replyStyle:
+                  this.configuration.VOICE_PILOT?.replyStyle ?? "SUPPORTIVE",
+              }
+            : {}),
+          ...(friend ? { friend: true } : {}),
+          ...(responseMode ? { mamTextV3: true, responseMode } : {}),
+          ...(plan ? { plan } : {}),
+        });
     const requestTitle = options?.requestTitle === true && !options.voice;
+    if (options?.openingInstruction && !options.voice)
+      system += `\n${options.openingInstruction}`;
+    if (speechUnits)
+      system += `\nVoice speech units v1: return a JSON array of one or two independently complete JSON objects using the supplied item schema. Each object must contain an independently safe, complete Vietnamese sentence ending with sentence punctuation. Do not split a clause, word, safety instruction or clinical guidance between objects. Keep the first object at most about 400 characters so a long reply never stops halfway. All messages combined must fit ${String(VOICE_REPLY_MAX_CHARACTERS)} characters. These objects replace the single reply object format only; retain every knowledge, guidance, safety and authority restriction above. Do not promise or defer a necessary safety qualification to a later object. No prose or Markdown outside the array.`;
     if (requestTitle) system += `\n${providerTitleInstruction}`;
-    const input = companionUserInput({
+    let input = companionUserInput({
       message: userMessage,
       context,
       ...(friend ? { friend } : {}),
+      ...(options?.assistantReplyNumber === undefined
+        ? {}
+        : { assistantReplyNumber: options.assistantReplyNumber }),
     });
-    const coreOutputJsonSchema = friend
-      ? providerOutputJsonSchemaV2
-      : providerOutputJsonSchema;
-    const outputJsonSchema = requestTitle
+    const coreOutputJsonSchema = options?.voice
+      ? voiceProviderOutputJsonSchema
+      : friend
+        ? maxLength > 500
+          ? paidProviderOutputJsonSchemaV2
+          : providerOutputJsonSchemaV2
+        : maxLength > 500
+          ? paidProviderOutputJsonSchema
+          : providerOutputJsonSchema;
+    const boundedOutputJsonSchema = mamTextV3
       ? {
           ...coreOutputJsonSchema,
-          required:
-            route.provider === "OPENAI"
-              ? [...coreOutputJsonSchema.required, "title"]
-              : coreOutputJsonSchema.required,
           properties: {
             ...coreOutputJsonSchema.properties,
-            title: { anyOf: [{ type: "string" }, { type: "null" }] },
+            message: {
+              ...coreOutputJsonSchema.properties.message,
+              maxLength: MAM_TEXT_V3_MAX_CHARACTERS,
+            },
           },
         }
       : coreOutputJsonSchema;
+    const outputJsonSchema = requestTitle
+      ? {
+          ...boundedOutputJsonSchema,
+          required:
+            route.provider === "OPENAI"
+              ? [...boundedOutputJsonSchema.required, "title"]
+              : boundedOutputJsonSchema.required,
+          properties: {
+            ...boundedOutputJsonSchema.properties,
+            title: { anyOf: [{ type: "string" }, { type: "null" }] },
+          },
+        }
+      : options?.voice && route.provider === "OPENAI"
+        ? {
+            ...coreOutputJsonSchema,
+            required: [...coreOutputJsonSchema.required, "expression"],
+          }
+        : boundedOutputJsonSchema;
     const temperature = friend ? 0.7 : 0.2;
+    const wireOutputJsonSchema = speechUnits
+      ? { type: "array", minItems: 1, maxItems: 2, items: outputJsonSchema }
+      : outputJsonSchema;
     const providerId: string = route.provider;
+    if (
+      !options?.voice &&
+      !["GEMINI", "OPENAI", "BEDROCK"].includes(providerId)
+    )
+      throw new ChatProblem(
+        503,
+        "CHAT_PROVIDER_UNAVAILABLE",
+        "AI provider is unavailable",
+      );
+    if (
+      !options?.voice &&
+      providerId === "BEDROCK" &&
+      !this.configuration.BEDROCK_API_KEY
+    )
+      throw new ChatProblem(
+        503,
+        "CHAT_PROVIDER_UNAVAILABLE",
+        "AI provider is unavailable",
+      );
     let response: Response;
+    let streamSignal: AbortSignal | undefined;
     try {
       if (providerId === "GEMINI") {
         response = await fetch(
@@ -1726,12 +2161,11 @@ export class RoutedChatProvider implements ChatProvider {
       } else if (providerId === "BEDROCK") {
         if (!this.configuration.BEDROCK_API_KEY)
           throw new Error("Bedrock credentials are unavailable");
-        const pilot = options?.voice
-          ? this.configuration.VOICE_PILOT
-          : undefined;
-        const boundedVoice =
-          pilot !== undefined ||
-          (options?.voice === true && this.configuration.VOICE_FRIEND_ENABLED);
+        const limits = effectiveBedrockRequestLimits(
+          this.configuration,
+          options?.voice === true,
+        );
+        const boundedVoice = limits.inputGuardEnabled;
         const requestSignal = options?.signal
           ? AbortSignal.any([
               options.signal,
@@ -1741,37 +2175,69 @@ export class RoutedChatProvider implements ChatProvider {
         if (boundedVoice) {
           if (route.model !== "global.anthropic.claude-sonnet-4-6")
             throw new Error("Voice pilot route unavailable");
-          system += `\nReturn the JSON object directly, without Markdown code fences or surrounding prose.\nRequired JSON schema:\n${JSON.stringify(providerOutputJsonSchema)}`;
-          await authorizeVoiceInput(
-            this.configuration.BEDROCK_API_KEY,
-            system,
-            input,
-            requestSignal,
-            options?.voiceObserver,
-          );
+          system += `\nReturn the JSON ${speechUnits ? "array" : "object"} directly, without Markdown code fences or surrounding prose.\nRequired JSON schema:\n${JSON.stringify(wireOutputJsonSchema)}`;
+          options?.voiceObserver?.({ phase: "provider_prompt_prepared" });
+          let voicePrompt = context.prompt;
+          for (;;) {
+            try {
+              await authorizeVoiceInput(
+                this.configuration.BEDROCK_API_KEY,
+                system,
+                input,
+                requestSignal,
+                options?.voiceObserver,
+              );
+              break;
+            } catch (error) {
+              // Over the cap: drop the oldest history pair and count again; system and safety text never shrink.
+              const trimmed =
+                error instanceof VoiceProviderFailure &&
+                error.code === "INPUT_BUDGET_EXCEEDED"
+                  ? withoutOldestVoicePair(voicePrompt)
+                  : null;
+              if (trimmed === null) throw error;
+              voicePrompt = trimmed;
+              input = companionUserInput({
+                message: userMessage,
+                context: { ...context, prompt: voicePrompt },
+              });
+            }
+          }
         }
         const request = bedrockConverseRequest(
           system,
           input,
-          outputJsonSchema,
+          wireOutputJsonSchema,
           "mentalbridge_companion_reply",
-          pilot ? (pilot.maxOutputTokens ?? 300) : companionMaxOutputTokens,
+          limits.outputTokenLimit,
           temperature,
         );
         const { outputConfig, ...plainRequest } = request;
+        const requestBody = JSON.stringify(
+          boundedVoice ? plainRequest : { ...plainRequest, outputConfig },
+        );
+        options?.voiceObserver?.({ phase: "bedrock_request_body_prepared" });
         options?.voiceObserver?.({ phase: "bedrock_requested" });
+        if (speechUnits) streamSignal = requestSignal;
         response = await fetch(
-          bedrockConverseUrl(this.configuration.BEDROCK_REGION, route.model),
+          streamSignal
+            ? bedrockConverseStreamUrl(
+                this.configuration.BEDROCK_REGION,
+                route.model,
+              )
+            : bedrockConverseUrl(
+                this.configuration.BEDROCK_REGION,
+                route.model,
+              ),
           {
             method: "POST",
             headers: {
               "content-type": "application/json",
               authorization: `Bearer ${this.configuration.BEDROCK_API_KEY}`,
             },
-            body: JSON.stringify(
-              boundedVoice ? plainRequest : { ...plainRequest, outputConfig },
-            ),
+            body: requestBody,
             signal: requestSignal,
+            ...(streamSignal ? { redirect: "error" as const } : {}),
           },
         );
       } else {
@@ -1788,10 +2254,14 @@ export class RoutedChatProvider implements ChatProvider {
                   ? "TIMEOUT"
                   : "TRANSPORT",
             );
-      throw new ChatProblem(
-        503,
-        "CHAT_PROVIDER_UNAVAILABLE",
-        "AI provider is unavailable",
+      throw new ProviderFailure(
+        "RETRYABLE",
+        error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError")
+          ? "TIMEOUT"
+          : "UNAVAILABLE",
+        {},
+        { cause: error },
       );
     }
     if (!response.ok && options?.voice)
@@ -1799,17 +2269,69 @@ export class RoutedChatProvider implements ChatProvider {
         response.status >= 500 ? "HTTP_5XX" : "HTTP_4XX",
       );
     if (!response.ok)
-      throw new ChatProblem(
-        503,
-        "CHAT_PROVIDER_UNAVAILABLE",
-        "AI provider is unavailable",
+      throw new ProviderFailure(
+        response.status === 429 || response.status >= 500
+          ? "RETRYABLE"
+          : "PERMANENT",
+        "UNAVAILABLE",
+        { httpStatus: response.status },
       );
     if (options?.voice && route.provider === "BEDROCK")
       options.voiceObserver?.({ phase: "bedrock_response_received" });
     let body: unknown;
+    const spokenUnits: ProviderSpeechUnit[] = [];
+    const unitCollector = speechUnits
+      ? new VoiceJsonObjectArray((value) => {
+          if (!value || typeof value !== "object" || Array.isArray(value))
+            throw new VoiceProviderFailure("OUTPUT_SCHEMA_INVALID");
+          const { expression: rawExpression, ...rest } = value as Record<
+            string,
+            unknown
+          >;
+          const parsed = voiceProviderOutputSchema.safeParse(rest);
+          if (!parsed.success)
+            throw new VoiceProviderFailure("OUTPUT_SCHEMA_INVALID");
+          let message: string;
+          try {
+            message = validatedAssistantMessage(parsed.data.message, {
+              rejectLinks: true,
+              maxLength: VOICE_REPLY_MAX_CHARACTERS,
+            });
+            if (
+              Buffer.from(message, "utf8").toString("utf8") !== message ||
+              !/[.!?…]$/u.test(message)
+            )
+              throw new Error();
+            validatedAssistantMessage(
+              [...spokenUnits.map((unit) => unit.message), message].join(" "),
+              { rejectLinks: true, maxLength: VOICE_REPLY_MAX_CHARACTERS },
+            );
+          } catch {
+            throw new VoiceProviderFailure("OUTPUT_SAFETY_REJECTED");
+          }
+          const unit: ProviderSpeechUnit = {
+            message,
+            expression:
+              voiceExpressionSchema.safeParse(rawExpression).data ?? "neutral",
+          };
+          spokenUnits.push(unit);
+          speechUnits(unit);
+        })
+      : undefined;
     try {
-      body = await response.json();
-    } catch {
+      body = streamSignal
+        ? await readBedrockConverseStream(
+            response,
+            streamSignal,
+            options?.voiceObserver,
+            // streamSignal is set only for speech units, so the collector always exists here.
+            (text) => {
+              unitCollector?.accept(text);
+            },
+          )
+        : await response.json();
+    } catch (error) {
+      if (error instanceof VoiceProviderFailure) throw error;
       if (options?.voice && route.provider === "BEDROCK")
         throw new VoiceProviderFailure("RESPONSE_ENVELOPE_INVALID");
       throw new ChatProblem(
@@ -1818,11 +2340,58 @@ export class RoutedChatProvider implements ChatProvider {
         "AI response is invalid",
       );
     }
+    if (options?.voice && route.provider === "BEDROCK")
+      options.voiceObserver?.({ phase: "bedrock_response_body_received" });
+    if (
+      !options?.voice &&
+      options?.onUsage &&
+      body &&
+      typeof body === "object"
+    ) {
+      const raw = body as Record<string, unknown>;
+      const usage =
+        raw[route.provider === "GEMINI" ? "usageMetadata" : "usage"];
+      const reported =
+        usage && typeof usage === "object"
+          ? (usage as Record<string, unknown>)
+          : {};
+      const reportedInput =
+        reported[
+          route.provider === "GEMINI"
+            ? "promptTokenCount"
+            : route.provider === "OPENAI"
+              ? "input_tokens"
+              : "inputTokens"
+        ];
+      const reportedOutput =
+        reported[
+          route.provider === "GEMINI"
+            ? "candidatesTokenCount"
+            : route.provider === "OPENAI"
+              ? "output_tokens"
+              : "outputTokens"
+        ];
+      if (
+        typeof reportedInput === "number" &&
+        Number.isSafeInteger(reportedInput) &&
+        reportedInput >= 0 &&
+        typeof reportedOutput === "number" &&
+        Number.isSafeInteger(reportedOutput) &&
+        reportedOutput >= 0
+      )
+        options.onUsage(reportedInput, reportedOutput);
+      else
+        options.onUsage(
+          Math.ceil((system.length + input.length) / 4),
+          Math.ceil(JSON.stringify(body).length / 4),
+        );
+    }
     if (options?.voice && route.provider === "BEDROCK") {
-      options.voiceObserver?.({
-        phase: "provider_usage",
-        ...providerUsage(body),
-      });
+      if (!streamSignal)
+        options.voiceObserver?.({
+          phase: "provider_usage",
+          ...providerUsage(body),
+        });
       const stopReason = voiceStopReason(body);
       options.voiceObserver?.({
         phase: "bedrock_output_validation",
@@ -1891,6 +2460,20 @@ export class RoutedChatProvider implements ChatProvider {
       );
     }
     let output: unknown;
+    if (unitCollector) {
+      unitCollector.finish();
+      if (inputTokens === null || outputTokens === null)
+        throw new VoiceProviderFailure("RESPONSE_ENVELOPE_INVALID");
+      const joined = spokenUnits.map((unit) => unit.message).join(" ");
+      options?.voiceObserver?.({ phase: "bedrock_response_validated" });
+      return {
+        message: joined,
+        expression: spokenUnits[0]?.expression ?? "neutral",
+        inputTokens,
+        outputTokens,
+        usageSource: "PROVIDER" as const,
+      };
+    }
     try {
       if (options?.voice && responseProvider === "BEDROCK" && message) {
         const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/iu.exec(
@@ -1907,6 +2490,21 @@ export class RoutedChatProvider implements ChatProvider {
         "CHAT_PROVIDER_INVALID_RESPONSE",
         "AI response is invalid",
       );
+    }
+    let expression: ProviderReply["expression"];
+    if (
+      options?.voice &&
+      output &&
+      typeof output === "object" &&
+      !Array.isArray(output)
+    ) {
+      const { expression: rawExpression, ...rest } = output as Record<
+        string,
+        unknown
+      >;
+      expression =
+        voiceExpressionSchema.safeParse(rawExpression).data ?? "neutral";
+      output = rest;
     }
     let title: string | undefined;
     if (
@@ -1935,7 +2533,15 @@ export class RoutedChatProvider implements ChatProvider {
         null;
       output = rest;
     }
-    const parsedOutput = providerOutputSchema.safeParse(output);
+    const parsedOutput = (
+      mamTextV3
+        ? mamProviderOutputSchema
+        : options?.voice
+          ? voiceProviderOutputSchema
+          : maxLength > 500
+            ? paidProviderOutputSchema
+            : providerOutputSchema
+    ).safeParse(output);
     if (!parsedOutput.success) {
       if (options?.voice && responseProvider === "BEDROCK")
         throw new VoiceProviderFailure("OUTPUT_SCHEMA_INVALID");
@@ -1948,10 +2554,8 @@ export class RoutedChatProvider implements ChatProvider {
     let normalized: string;
     try {
       normalized = validatedAssistantMessage(parsedOutput.data.message, {
-        rejectLinks:
-          friend !== undefined ||
-          (options?.voice === true &&
-            this.configuration.VOICE_FRIEND_ENABLED === true),
+        maxLength,
+        rejectLinks: friend !== undefined || options?.voice === true,
       });
     } catch (error) {
       if (options?.voice && responseProvider === "BEDROCK")
@@ -1962,6 +2566,7 @@ export class RoutedChatProvider implements ChatProvider {
       options.voiceObserver?.({ phase: "bedrock_response_validated" });
     return {
       message: friend ? withoutCutOffTail(normalized) : normalized,
+      ...(options?.voice ? { expression: expression ?? "neutral" } : {}),
       inputTokens: inputTokens ?? Math.ceil((system.length + input.length) / 4),
       outputTokens: outputTokens ?? Math.ceil(normalized.length / 4),
       ...(options?.voice
@@ -2006,6 +2611,7 @@ const publicConversation = (
       conversation._id,
       message,
     ),
+    ...(message.channel ? { channel: message.channel } : {}),
   })),
 });
 
@@ -2023,6 +2629,7 @@ const publicConversationSummary = (
 @Injectable()
 export class CompanionChatService {
   private readonly crypto: ChatCrypto;
+  private readonly logger = new Logger(CompanionChatService.name);
 
   constructor(
     @Inject(REPOSITORY) private readonly repository: ChatRepository,
@@ -2067,7 +2674,49 @@ export class CompanionChatService {
         body.data.title,
       );
     await this.repository.createConversation(conversation);
-    return publicConversation(this.crypto, conversation);
+    if (!body.data.opening)
+      return publicConversation(this.crypto, conversation);
+    try {
+      const authorization = await this.consent.snapshot(
+        bearer(request),
+        request.id ?? randomUUID(),
+      );
+      if (authorization.context.authorized) {
+        const sources = {
+          ...emptySources(),
+          [body.data.opening === "FROM_JOURNAL" ? "diary" : "screening"]: true,
+        };
+        await this.context.assemble(
+          owner,
+          bearer(request),
+          request.id ?? randomUUID(),
+          sources,
+        );
+        await this.repository.updateConversationContext(
+          owner,
+          conversation._id,
+          {
+            sources,
+            updatedAt: this.clock.now(),
+          },
+        );
+      }
+      await this.send(
+        {
+          ...request,
+          headers: { ...request.headers, "idempotency-key": randomUUID() },
+          body: { message: openingSignal },
+        },
+        conversation._id,
+        body.data.opening,
+      );
+    } catch {
+      this.logger.warn("CHAT_OPENING_FAILED");
+    }
+    const current = await this.repository
+      .findConversation(owner, conversation._id)
+      .catch(() => null);
+    return publicConversation(this.crypto, current ?? conversation);
   }
 
   async list(request: ChatRequest) {
@@ -2138,6 +2787,7 @@ export class CompanionChatService {
   async send(
     request: ChatRequest,
     conversationId: string,
+    opening?: ConversationOpening,
   ): Promise<SendResult> {
     const owner = requestOwner(request);
     if (!uuid.safeParse(conversationId).success)
@@ -2168,6 +2818,7 @@ export class CompanionChatService {
     if (replay) return this.replay(replay, fingerprint);
 
     const now = this.clock.now();
+    const sendDeadline = Date.now() + 24_000;
     const command: ChatCommand = {
       _id: randomUUID(),
       ownerAccountId: owner,
@@ -2330,18 +2981,17 @@ export class CompanionChatService {
       const sources = authorization.context.authorized
         ? conversation.context.sources
         : emptySources();
-      const memory = this.configuration.COMPANION_GUIDANCE_V2_ENABLED
-        ? conversationMemory(conversation.messages, sources, (message) =>
-            this.crypto.decrypt(owner, conversationId, message),
-          )
-        : { history: [], kinds: [] };
-      let friend: FriendInput | undefined = this.configuration
-        .COMPANION_GUIDANCE_V2_ENABLED
-        ? {
-            history: memory.history,
-            catalog: await this.catalog.items(),
-          }
-        : undefined;
+      // Owner decision 2026-11-23: TEXT always runs Mầm v3 with its friend history, catalogue and suggestion.
+      const memory = conversationMemory(
+        conversation.messages,
+        sources,
+        (message) => this.crypto.decrypt(owner, conversationId, message),
+        MAM_HISTORY_LIMITS,
+      );
+      let friend: FriendInput = {
+        history: memory.history,
+        catalog: await this.catalog.items(),
+      };
       minimized = {
         ...minimized,
         kinds: [...new Set([...minimized.kinds, ...memory.kinds])],
@@ -2358,56 +3008,194 @@ export class CompanionChatService {
         );
       if (!finalAuthorization.context.authorized) {
         minimized = { kinds: [], prompt: "" };
-        if (friend)
-          friend = {
-            ...friend,
-            history: conversationMemory(
-              conversation.messages,
-              emptySources(),
-              (message) => this.crypto.decrypt(owner, conversationId, message),
-            ).history,
-          };
+        friend = {
+          ...friend,
+          history: conversationMemory(
+            conversation.messages,
+            emptySources(),
+            (message) => this.crypto.decrypt(owner, conversationId, message),
+            MAM_HISTORY_LIMITS,
+          ).history,
+        };
       }
-      const requestTitle = canInitializeTitle(conversation);
-      const estimate = estimateInputTokens(
-        companionGuidanceSystem({ channel: "TEXT", friend: !!friend }) +
-          (requestTitle ? `\n${providerTitleInstruction}` : ""),
-        companionUserInput({
-          message: parsed.data.message,
-          context: minimized,
-          ...(friend ? { friend } : {}),
-        }),
-      );
-      if (reserved.usedTokens + estimate > tokenBudget)
-        throw new ChatProblem(
-          429,
-          "CHAT_TOKEN_BUDGET_EXHAUSTED",
-          "AI token budget is exhausted",
+      const requestTitle = !opening && canInitializeTitle(conversation);
+      const openingKind =
+        opening === "FROM_JOURNAL"
+          ? "JOURNAL"
+          : opening === "FROM_RESULT"
+            ? "REASSESSMENT"
+            : null;
+      const trustedOpeningInstruction = opening
+        ? finalAuthorization.context.authorized &&
+          openingKind !== null &&
+          minimized.kinds.includes(openingKind)
+          ? openingInstruction[opening]
+          : plainOpeningInstruction
+        : undefined;
+      const providerMessage = parsed.data.message;
+      const assistantReplyNumber =
+        conversation.messages.filter((message) => message.role === "ASSISTANT")
+          .length + 1;
+      // Count the arc on every recent message, not the byte-capped provider history; only the mode leaves the server.
+      // A message that used personal context the owner no longer allows is counted but never decrypted (ADR 0050).
+      const modeSources = finalAuthorization.context.authorized
+        ? sources
+        : emptySources();
+      const selectedMode = opening
+        ? "CLARIFY"
+        : selectResponseMode(
+            providerMessage,
+            readableTurns(
+              conversation.messages.slice(-8),
+              modeSources,
+              (message) => this.crypto.decrypt(owner, conversationId, message),
+            ),
+          );
+      const pauseRequested =
+        /^(?:thôi|để sau|không muốn nói nữa)(?:\s|[.!?]|$)/iu.test(
+          parsed.data.message,
         );
-      const reply = await this.provider.reply(
-        parsed.data.message,
-        minimized,
-        route,
-        friend || requestTitle
-          ? {
-              ...(friend ? { friend } : {}),
+      const responseMode =
+        selectedMode === "SAFETY" || selectedMode === "BOUNDARY"
+          ? selectedMode
+          : pauseRequested
+            ? "LISTEN"
+            : assistantReplyNumber < 3
+              ? "CLARIFY"
+              : selectedMode;
+      const replyEstimate = () =>
+        estimateInputTokens(
+          companionGuidanceSystem({
+            channel: "TEXT",
+            friend: true,
+            mamTextV3: true,
+            responseMode,
+            plan: decision.packageCode,
+          }) +
+            (requestTitle ? `\n${providerTitleInstruction}` : "") +
+            (trustedOpeningInstruction ? `\n${trustedOpeningInstruction}` : ""),
+          companionUserInput({
+            message: providerMessage,
+            context: minimized,
+            friend,
+            assistantReplyNumber,
+          }),
+        );
+      // MB-846c: notes need effective L2 at the final check (without it they are purged) and never delay a SAFETY turn.
+      if (!finalAuthorization.context.authorized)
+        await this.repository.purgeMemoryNotes(owner).catch(() => {
+          this.logger.warn("CHAT_MEMORY_PURGE_FAILED");
+        });
+      else if (responseMode !== "SAFETY") {
+        // Notes reserve below what the reply itself may need, so they are skipped before the reply can hit 429.
+        const replyHeadroom =
+          replyEstimate() + companionMaxOutputTokens + MEMORY_BLOCK_TOKENS;
+        const previousConversations = await this.previousConversations(
+          owner,
+          conversationId,
+          command,
+          tokenBudget - replyHeadroom,
+          sendDeadline,
+        );
+        if (previousConversations.length > 0)
+          friend = { ...friend, previousConversations };
+      }
+      const estimate = replyEstimate();
+      const deadlineFailure = () =>
+        new ChatProblem(
+          503,
+          "CHAT_PROVIDER_UNAVAILABLE",
+          "AI provider is unavailable",
+        );
+      let reply: ProviderReply | undefined;
+      let assistant: string | undefined;
+      let firstFailure: ChatProblem | undefined;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const remainingMs = sendDeadline - Date.now();
+        if (attempt === 1 && remainingMs < 3_000)
+          throw firstFailure ?? deadlineFailure();
+        if (remainingMs <= 0) throw deadlineFailure();
+        await this.repository.reserveAttempt(command, estimate, tokenBudget);
+        const signal = AbortSignal.timeout(
+          Math.min(providerAttemptMs(true), remainingMs),
+        );
+        let usage: { input: number; output: number } | undefined;
+        let attemptedReply: ProviderReply | undefined;
+        let attemptError: unknown;
+        try {
+          attemptedReply = await Promise.race([
+            this.provider.reply(providerMessage, minimized, route, {
+              friend,
+              responseMode,
+              assistantReplyNumber,
+              ...(trustedOpeningInstruction
+                ? { openingInstruction: trustedOpeningInstruction }
+                : {}),
               ...(requestTitle ? { requestTitle: true } : {}),
-            }
-          : undefined,
-      );
-      const assistant = validatedAssistantMessage(reply.message, {
-        rejectLinks: friend !== undefined,
-      });
-      const suggestion = friend
-        ? resolveSuggestion(reply.suggestion, friend.catalog)
-        : null;
-      const tokens = reply.inputTokens + reply.outputTokens;
-      if (reserved.usedTokens + tokens > tokenBudget)
-        throw new ChatProblem(
-          429,
-          "CHAT_TOKEN_BUDGET_EXHAUSTED",
-          "AI token budget is exhausted",
+              plan: decision.packageCode,
+              signal,
+              onUsage: (input, output) => {
+                usage = { input, output };
+              },
+            }),
+            new Promise<never>((_resolve, reject) => {
+              const timeout = () => {
+                reject(new ProviderFailure("RETRYABLE", "TIMEOUT"));
+              };
+              if (signal.aborted) timeout();
+              else signal.addEventListener("abort", timeout, { once: true });
+            }),
+          ]);
+          assistant = validatedAssistantMessage(attemptedReply.message, {
+            rejectLinks: true,
+            maxLength: MAM_TEXT_V3_MAX_CHARACTERS,
+          });
+        } catch (error) {
+          attemptError = error;
+        }
+        const actual = usage
+          ? usage.input + usage.output
+          : attemptedReply
+            ? attemptedReply.inputTokens + attemptedReply.outputTokens
+            : estimate;
+        const usedTokens = await this.repository.settleAttempt(
+          command,
+          actual - estimate,
         );
+        if (usedTokens > tokenBudget)
+          throw new ChatProblem(
+            429,
+            "CHAT_TOKEN_BUDGET_EXHAUSTED",
+            "AI token budget is exhausted",
+          );
+        if (Date.now() >= sendDeadline) throw deadlineFailure();
+        if (!attemptError && attemptedReply && assistant) {
+          reply = attemptedReply;
+          break;
+        }
+        const retryable =
+          attemptError instanceof ProviderFailure
+            ? attemptError.kind === "RETRYABLE"
+            : attemptError instanceof ChatProblem
+              ? attemptError.code === "CHAT_PROVIDER_INVALID_RESPONSE"
+              : true;
+        const terminalFailure =
+          attemptError instanceof ChatProblem
+            ? attemptError
+            : new ChatProblem(
+                503,
+                "CHAT_PROVIDER_UNAVAILABLE",
+                "AI provider is unavailable",
+              );
+        if (attempt === 1 || !retryable) throw terminalFailure;
+        firstFailure = terminalFailure;
+      }
+      if (!reply || !assistant) throw deadlineFailure();
+      // A SAFETY turn never shows a suggestion button, whatever the model returned.
+      const suggestion =
+        !opening && responseMode !== "SAFETY"
+          ? resolveSuggestion(reply.suggestion, friend.catalog)
+          : null;
       const createdAt = this.clock.now();
       const userMessageId = randomUUID();
       const assistantMessageId = randomUUID();
@@ -2468,13 +3256,13 @@ export class CompanionChatService {
         suggestion,
       };
       // The replay snapshot is plaintext; the suggestion lives only on the encrypted message.
+      if (Date.now() >= sendDeadline) throw deadlineFailure();
       await this.repository.complete(
         command,
-        userMessage,
+        opening ? null : userMessage,
         assistantMessage,
         { ...result, suggestion: null },
-        tokens,
-        tokenBudget,
+        sendDeadline,
         requestTitle
           ? this.crypto.encryptTitle(
               owner,
@@ -2506,7 +3294,21 @@ export class CompanionChatService {
         );
       throw new ChatProblem(503, failure.code, failure.title);
     }
-    return this.withTitle(owner, delivered);
+    const titleRemainingMs = sendDeadline - Date.now();
+    if (titleRemainingMs <= 0) return delivered;
+    let titleTimeout: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.withTitle(owner, delivered),
+        new Promise<SendResult>((resolve) => {
+          titleTimeout = setTimeout(() => {
+            resolve(delivered);
+          }, titleRemainingMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(titleTimeout);
+    }
   }
 
   async rename(
@@ -2663,6 +3465,171 @@ export class CompanionChatService {
       "CHAT_TITLE_UNAVAILABLE",
       "Conversation title is unavailable",
     );
+  }
+
+  /** Notes on the owner's other recent Mầm conversations, newest first; any failure leaves a note out and never fails the turn. */
+  private async previousConversations(
+    owner: string,
+    conversationId: string,
+    command: ChatCommand,
+    tokenBudget: number,
+    sendDeadline: number,
+  ): Promise<PreviousConversation[]> {
+    const now = this.clock.now();
+    let candidates: Conversation[];
+    try {
+      candidates = await this.repository.memoryCandidates(
+        owner,
+        conversationId,
+        new Date(now.getTime() - 30 * 86_400_000),
+        now,
+        3,
+      );
+    } catch {
+      this.logger.warn("CHAT_MEMORY_UNAVAILABLE");
+      return [];
+    }
+    // Leave the reply at least 12 s of the send deadline.
+    const generationMs = noteGenerationMs(sendDeadline, Date.now());
+    const day = new Intl.DateTimeFormat("en-GB", {
+      timeZone: this.configuration.CHAT_DEFAULT_TIMEZONE,
+      day: "2-digit",
+      month: "2-digit",
+    });
+    const notes = await Promise.all(
+      candidates.map(async (conversation) => {
+        try {
+          const fresh =
+            conversation.memoryNote !== undefined &&
+            conversation.memoryNoteVersion === MAM_MEMORY_NOTE_VERSION &&
+            conversation.memoryNoteUpdatedAt !== undefined &&
+            conversation.memoryNoteUpdatedAt >= conversation.updatedAt;
+          const note =
+            fresh && conversation.memoryNote
+              ? this.crypto.decryptMemoryNote(
+                  owner,
+                  conversation._id,
+                  conversation.memoryNote,
+                )
+              : generationMs > 0
+                ? await this.singleFlightNote(
+                    owner,
+                    conversation,
+                    command,
+                    tokenBudget,
+                    generationMs,
+                  )
+                : null;
+          return note
+            ? {
+                date: day.format(conversation.updatedAt),
+                title: this.crypto.title(conversation).title,
+                note,
+              }
+            : null;
+        } catch {
+          this.logger.warn("CHAT_MEMORY_NOTE_FAILED");
+          return null;
+        }
+      }),
+    );
+    return notes.filter((note) => note !== null);
+  }
+
+  // shortcut: in-process only; two service instances can still both generate the same note (last write wins), fine at demo scale.
+  private readonly notesInFlight = new Map<string, Promise<string | null>>();
+
+  private singleFlightNote(
+    owner: string,
+    conversation: Conversation,
+    command: ChatCommand,
+    tokenBudget: number,
+    timeoutMs: number,
+  ): Promise<string | null> {
+    const key = `${owner}:${conversation._id}:${conversation.updatedAt.toISOString()}`;
+    const running = this.notesInFlight.get(key);
+    if (running) return running;
+    const note = this.writeMemoryNote(
+      owner,
+      conversation,
+      command,
+      tokenBudget,
+      timeoutMs,
+    ).finally(() => this.notesInFlight.delete(key));
+    this.notesInFlight.set(key, note);
+    return note;
+  }
+
+  /** One provider call on the cheaper FREE/PLUS route, charged to the owner's daily token budget. */
+  private async writeMemoryNote(
+    owner: string,
+    conversation: Conversation,
+    command: ChatCommand,
+    tokenBudget: number,
+    timeoutMs: number,
+  ): Promise<string | null> {
+    const transcript = conversationMemory(
+      conversation.messages,
+      emptySources(),
+      (message) => this.crypto.decrypt(owner, conversation._id, message),
+      MAM_NOTE_TRANSCRIPT_LIMITS,
+    ).history;
+    if (transcript.length === 0) return null;
+    const message = JSON.stringify(transcript);
+    const empty: MinimizedContext = { kinds: [], prompt: "" };
+    const estimate = estimateInputTokens(
+      mamMemoryNoteSystem,
+      companionUserInput({ message, context: empty }),
+    );
+    await this.repository.reserveAttempt(command, estimate, tokenBudget);
+    let usage: { input: number; output: number } | undefined;
+    let reply: ProviderReply | undefined;
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      reply = await Promise.race([
+        this.provider.reply(
+          message,
+          empty,
+          selectCompanionProviderRoute(this.configuration, "FREE"),
+          {
+            memoryNote: true,
+            signal,
+            onUsage: (input, output) => {
+              usage = { input, output };
+            },
+          },
+        ),
+        new Promise<never>((_resolve, reject) => {
+          const timeout = () => {
+            reject(new ProviderFailure("RETRYABLE", "TIMEOUT"));
+          };
+          if (signal.aborted) timeout();
+          else signal.addEventListener("abort", timeout, { once: true });
+        }),
+      ]);
+    } finally {
+      const actual = usage
+        ? usage.input + usage.output
+        : reply
+          ? reply.inputTokens + reply.outputTokens
+          : estimate;
+      await this.repository.settleAttempt(command, actual - estimate);
+    }
+    const note = memoryNoteWithinLimit(reply.message.trim());
+    if (
+      !note ||
+      linkOrMarkup.test(note) ||
+      unsafeAssistantPatterns.some((pattern) => pattern.test(note))
+    )
+      return null;
+    await this.repository.saveMemoryNote(
+      owner,
+      conversation._id,
+      conversation.updatedAt,
+      this.crypto.encryptMemoryNote(owner, conversation._id, note),
+      MAM_MEMORY_NOTE_VERSION,
+    );
+    return note;
   }
 
   private async withTitle(

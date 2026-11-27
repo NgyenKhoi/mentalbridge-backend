@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
+const measurementMigration = createRequire(import.meta.url)(
+  "../migrations/020_voice_measurement_campaigns.cjs",
+);
+assert.equal(
+  measurementMigration.collectionName,
+  "ai_voice_measurement_campaigns",
+);
+assert.equal(
+  measurementMigration.validator.$jsonSchema.additionalProperties,
+  false,
+);
+assert.equal(
+  measurementMigration.validator.$jsonSchema.properties.reservations.maxItems,
+  2,
+);
+assert.equal(typeof measurementMigration.up, "function");
+assert.equal(typeof measurementMigration.down, "function");
+
 const require = createRequire(import.meta.url);
 const migration = require("../migrations/001_journal_entries_baseline.cjs");
 const commandsMigration = require("../migrations/002_journal_mutation_commands.cjs");
@@ -14,6 +32,9 @@ const longitudinalMigration = require("../migrations/009_longitudinal_context_an
 const companionChatMigration = require("../migrations/010_ai_companion_chat_quotas.cjs");
 const bedrockMigration = require("../migrations/011_bedrock_provider.cjs");
 const conversationContextMigration = require("../migrations/012_ai_companion_conversation_context.cjs");
+const benchmarkGovernanceMigration = require("../migrations/019_benchmark_dataset_governance.cjs");
+const benchmarkExecutionMigration = require("../migrations/021_benchmark_execution_governance.cjs");
+const longitudinalPromptV2Migration = require("../migrations/022_longitudinal_prompt_v2.cjs");
 
 assert.equal(migration.collectionName, "journal_entries");
 assert.equal(typeof migration.up, "function");
@@ -86,6 +107,21 @@ assert.equal(
 );
 assert.equal(typeof longitudinalMigration.up, "function");
 assert.equal(typeof longitudinalMigration.down, "function");
+assert.deepEqual(
+  longitudinalPromptV2Migration.longitudinalResultValidator.$jsonSchema
+    .properties.promptVersion.enum,
+  ["longitudinal-v1", "longitudinal-v2"],
+);
+assert.deepEqual(
+  longitudinalPromptV2Migration.longitudinalJobValidator.$jsonSchema.properties
+    .route.properties.promptVersion.enum,
+  ["longitudinal-v1", "longitudinal-v2"],
+);
+assert.ok(
+  longitudinalPromptV2Migration.longitudinalResultValidator.$jsonSchema.properties.provider.enum.includes(
+    "BEDROCK",
+  ),
+);
 assert.equal(
   longitudinalMigration.jobValidator.$jsonSchema.properties.route.properties
     .workload.enum[0],
@@ -260,6 +296,76 @@ assert.equal(
   titleValidator.$jsonSchema.required.includes("encryptedTitle"),
   false,
 );
+const memoryNoteMigration = require("../migrations/023_companion_memory_note.cjs");
+assert.equal(typeof memoryNoteMigration.up, "function");
+assert.equal(typeof memoryNoteMigration.down, "function");
+const memoryNoteSchema = memoryNoteMigration.conversationValidator.$jsonSchema;
+assert.equal(memoryNoteSchema.required.includes("memoryNote"), false);
+assert.deepEqual(
+  memoryNoteSchema.properties.memoryNote,
+  titleValidator.$jsonSchema.properties.encryptedTitle,
+);
+assert.equal(memoryNoteSchema.properties.memoryNoteUpdatedAt.bsonType, "date");
+const voiceChannelMigration = require("../migrations/024_companion_voice_message_channel.cjs");
+assert.equal(typeof voiceChannelMigration.up, "function");
+assert.equal(typeof voiceChannelMigration.down, "function");
+const voiceChannelMessage =
+  voiceChannelMigration.conversationValidator.$jsonSchema.properties.messages
+    .items;
+assert.equal(voiceChannelMessage.additionalProperties, false);
+assert.equal(voiceChannelMessage.required.includes("channel"), false);
+assert.deepEqual(voiceChannelMessage.properties.channel.enum, ["VOICE"]);
+assert.deepEqual(
+  voiceChannelMessage.properties.voiceSessionId,
+  voiceChannelMessage.properties.messageId,
+);
+assert.ok(
+  voiceChannelMigration.conversationValidator.$jsonSchema.properties.memoryNote,
+);
+assert.equal(
+  benchmarkGovernanceMigration.commandCollection,
+  "benchmark_admin_commands",
+);
+assert.equal(
+  benchmarkGovernanceMigration.datasetValidator.$jsonSchema.properties.cases
+    .maxItems,
+  200,
+);
+assert.equal(
+  benchmarkGovernanceMigration.commandValidator.$jsonSchema.properties
+    .fingerprint.pattern,
+  "^[0-9a-f]{64}$",
+);
+assert.deepEqual(
+  benchmarkExecutionMigration.runValidator.$jsonSchema.properties.candidates
+    .items.properties.provider.enum,
+  ["GEMINI", "OPENAI", "BEDROCK"],
+);
+assert.equal(
+  benchmarkExecutionMigration.runValidator.$jsonSchema.required.includes(
+    "rubricSha256",
+  ),
+  true,
+);
+assert.deepEqual(
+  benchmarkExecutionMigration.caseResultValidator.$jsonSchema.properties
+    .provider.enum,
+  ["GEMINI", "OPENAI", "BEDROCK"],
+);
+assert.equal(
+  benchmarkExecutionMigration.approvalCollection,
+  "benchmark_dataset_approvals",
+);
+assert.equal(
+  benchmarkExecutionMigration.approvalValidator.$jsonSchema.properties.registry
+    .enum[0],
+  "MB369_CURATED_REGISTRY",
+);
+assert.equal(
+  benchmarkExecutionMigration.datasetValidator.$jsonSchema.properties
+    .activeRunCount.minimum,
+  0,
+);
 assert.deepEqual(
   titleValidator.$jsonSchema.properties.encryptedTitle,
   suggestionMessage.properties.content,
@@ -317,6 +423,36 @@ assert.deepEqual(titleCommands, [
     validationAction: "error",
   },
 ]);
+const companionStateMigration = require("../migrations/026_companion_states.cjs");
+assert.equal(companionStateMigration.collectionName, "companion_states");
+assert.equal(typeof companionStateMigration.up, "function");
+assert.equal(typeof companionStateMigration.down, "function");
+assert.equal(
+  companionStateMigration.validator.$jsonSchema.additionalProperties,
+  false,
+);
+assert.deepEqual(
+  Object.keys(companionStateMigration.validator.$jsonSchema.properties).sort(),
+  [
+    "_id",
+    "encryptedPayload",
+    "iv",
+    "keyId",
+    "ownerAccountId",
+    "revision",
+    "tag",
+    "updatedAt",
+  ],
+);
+await assert.rejects(
+  companionStateMigration.down({
+    collection(name) {
+      assert.equal(name, "companion_states");
+      return { estimatedDocumentCount: () => Promise.resolve(1) };
+    },
+  }),
+  /Cannot remove/u,
+);
 console.log(
-  "Validated Mongo migrations: 001 through 018_companion_conversation_title.cjs",
+  "Validated Mongo migrations: 001 through 026, including voice measurement, benchmark execution governance and companion state",
 );

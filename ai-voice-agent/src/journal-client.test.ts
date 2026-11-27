@@ -10,6 +10,190 @@ import {
   type Signal,
 } from "./contract.js";
 import { JournalClient } from "./journal-client.js";
+import { speechUnitCapability } from "./speech-units.js";
+
+void test("real loopback Journal JSON stream delivers a bound speech unit before response completion", async () => {
+  const turn = {
+    attemptId: dispatch.attemptId,
+    leaseId: randomUUID(),
+    turnId: randomUUID(),
+    sequence: 1,
+    language: "vi-VN" as const,
+    isFinal: true as const,
+    finalTranscript: "Câu thử tổng hợp.",
+  };
+  const unit = {
+    type: "SPEECH_UNIT",
+    voiceSessionId: dispatch.voiceSessionId,
+    turnId: turn.turnId,
+    replyId: randomUUID(),
+    unitSequence: 1,
+    language: "vi-VN",
+    spokenText: "Mình đang lắng nghe bạn.",
+    expiresAt: new Date(Date.now() + 9000).toISOString(),
+    reservedCharacters: 800,
+    policyVersion: "companion-voice-speech-unit-v1",
+  };
+  let finish: (() => void) | undefined;
+  let calls = 0,
+    completed = false;
+  const server = createServer((req, res) => {
+    calls++;
+    assert.equal(
+      req.headers["x-mentalbridge-voice-capabilities"],
+      speechUnitCapability,
+    );
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "X-MentalBridge-Voice-Protocol": speechUnitCapability,
+    });
+    const text = `[${JSON.stringify(unit)}`;
+    for (const byte of Buffer.from(text)) res.write(Buffer.from([byte]));
+    finish = () => {
+      res.end(',{"type":"COMPLETED","stopReason":"END_TURN"}]');
+    };
+  });
+  server.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const units: string[] = [];
+  try {
+    const client = new JournalClient({
+      ...configuration(),
+      journalUrl: `http://127.0.0.1:${String(address.port)}`,
+    });
+    const work = client
+      .turnSpeechUnits(
+        dispatch,
+        turn,
+        randomUUID(),
+        AbortSignal.timeout(2000),
+        (value) => {
+          units.push(value.spokenText);
+        },
+      )
+      .then(() => {
+        completed = true;
+      });
+    const until = Date.now() + 1500;
+    while (units.length === 0 && Date.now() < until)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(units, [unit.spokenText]);
+    assert.equal(completed, false);
+    assert(finish);
+    finish();
+    await work;
+    assert.equal(calls, 1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
+  }
+});
+
+void test("speech stream denies mismatched, truncated, replayed, invalid UTF8 and failed envelopes without retry", async () => {
+  const turn = {
+    attemptId: dispatch.attemptId,
+    leaseId: randomUUID(),
+    turnId: randomUUID(),
+    sequence: 1,
+    language: "vi-VN" as const,
+    isFinal: true as const,
+    finalTranscript: "Câu thử tổng hợp.",
+  };
+  const first = {
+    type: "SPEECH_UNIT",
+    voiceSessionId: dispatch.voiceSessionId,
+    turnId: turn.turnId,
+    replyId: randomUUID(),
+    unitSequence: 1,
+    language: "vi-VN",
+    spokenText: "Mình đang lắng nghe bạn.",
+    expiresAt: new Date(Date.now() + 9000).toISOString(),
+    reservedCharacters: 800,
+    policyVersion: "companion-voice-speech-unit-v1",
+  };
+  for (const text of [
+    JSON.stringify([
+      { ...first, voiceSessionId: randomUUID() },
+      { type: "COMPLETED", stopReason: "END_TURN" },
+    ]),
+    JSON.stringify([{ ...first, unitSequence: 2 }]),
+    JSON.stringify([first, first]),
+    JSON.stringify([first, { type: "COMPLETED", stopReason: "MAX_TOKENS" }]),
+    JSON.stringify([first, { type: "FAILED", code: "TURN_FAILED" }]),
+    `[${JSON.stringify(first)}`,
+    JSON.stringify([first, { type: "COMPLETED", stopReason: "END_TURN" }]) +
+      "PRIVATE",
+  ]) {
+    let calls = 0;
+    const client = new JournalClient(configuration(), () => {
+      calls++;
+      return Promise.resolve(
+        new Response(text, {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            "x-mentalbridge-voice-protocol": speechUnitCapability,
+          },
+        }),
+      );
+    });
+    await assert.rejects(
+      client.turnSpeechUnits(
+        dispatch,
+        turn,
+        randomUUID(),
+        AbortSignal.timeout(500),
+        () => undefined,
+      ),
+      (error: unknown) =>
+        error instanceof AgentFailure && !/PRIVATE|lắng/u.test(error.message),
+    );
+    assert.equal(calls, 1);
+  }
+  let cancelled = 0;
+  const controller = new AbortController();
+  const client = new JournalClient(configuration(), () =>
+    Promise.resolve(
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled++;
+          },
+        }),
+        {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            "x-mentalbridge-voice-protocol": speechUnitCapability,
+          },
+        },
+      ),
+    ),
+  );
+  const work = client.turnSpeechUnits(
+    dispatch,
+    turn,
+    randomUUID(),
+    controller.signal,
+    () => undefined,
+  );
+  setTimeout(() => {
+    controller.abort();
+  }, 10);
+  await assert.rejects(
+    work,
+    (error: unknown) =>
+      error instanceof AgentFailure && error.failure === "ABORTED",
+  );
+  assert.equal(cancelled, 1);
+});
 
 const dispatch = {
   voiceSessionId: randomUUID(),
@@ -21,6 +205,129 @@ const configuration = () =>
     AI_VOICE_JOURNAL_SERVICE_TOKEN:
       "synthetic-worker-service-credential-32-chars",
   });
+void test("Agent speech units are always on; a pilot needs no measurement hash and the old flag is ignored", () => {
+  assert.equal(
+    loadConfiguration({
+      AI_VOICE_PILOT: "true",
+      AI_VOICE_TTS_VOICE_ID: "8e8f222d-c817-4cc5-822b-8bf76ca7e98d",
+    }).measurementPolicyHash,
+    null,
+  );
+  assert.equal(
+    Object.hasOwn(
+      loadConfiguration({ AI_VOICE_SPEECH_UNITS_ENABLED: "invalid" }),
+      "speechUnitsEnabled",
+    ),
+    false,
+  );
+});
+void test("plain pilot claim omits measurement hash and rejects an unexpected campaign", async () => {
+  const config = loadConfiguration({
+    AI_VOICE_JOURNAL_SERVICE_TOKEN:
+      "synthetic-worker-service-credential-32-chars",
+    AI_VOICE_PILOT: "true",
+    AI_VOICE_TTS_VOICE_ID: "8e8f222d-c817-4cc5-822b-8bf76ca7e98d",
+  });
+  for (const unexpected of [false, true]) {
+    const client = new JournalClient(config, (_url, init) => {
+      const request = JSON.parse(init?.body as string) as {
+        measurementHash?: string;
+      };
+      assert.equal(request.measurementHash, undefined);
+      return Promise.resolve(
+        Response.json(
+          {
+            voiceSessionId: dispatch.voiceSessionId,
+            attemptId: dispatch.attemptId,
+            leaseId: randomUUID(),
+            validUntil: new Date(Date.now() + 9000).toISOString(),
+            hardStopAt: new Date(Date.now() + 90000).toISOString(),
+            policyVersion,
+            ...(unexpected
+              ? {
+                  measurement: {
+                    configHash: "h".repeat(43),
+                    ttsCharacters: 500,
+                    voiceId: config.voiceId,
+                  },
+                }
+              : {}),
+          },
+          { headers: { "cache-control": "no-store" } },
+        ),
+      );
+    });
+    if (unexpected) await assert.rejects(client.claim(dispatch), AgentFailure);
+    else assert.equal((await client.claim(dispatch)).measurement, undefined);
+  }
+});
+void test("measurement claim binds Agent policy and effective TTS reservation before media with one request", async () => {
+  const configHash = "h".repeat(43);
+  const config = {
+    ...configuration(),
+    pilot: true,
+    pilotTtsMaxCharacters: 2000,
+    measurementPolicyHash: configHash,
+    voiceId: "8e8f222d-c817-4cc5-822b-8bf76ca7e98d",
+  };
+  for (const mode of [
+    "MATCH",
+    "MISSING",
+    "HASH",
+    "CAP",
+    "VOICE",
+    "UNEXPECTED",
+  ] as const) {
+    let calls = 0;
+    const client = new JournalClient(
+      mode === "UNEXPECTED" ? configuration() : config,
+      (_url, init) => {
+        calls++;
+        assert.equal(typeof init?.body, "string");
+        const body = JSON.parse(init?.body as string) as {
+          measurementHash?: string;
+        };
+        assert.equal(
+          body.measurementHash,
+          mode === "UNEXPECTED" ? undefined : configHash,
+        );
+        return Promise.resolve(
+          Response.json(
+            {
+              voiceSessionId: dispatch.voiceSessionId,
+              attemptId: dispatch.attemptId,
+              leaseId: randomUUID(),
+              validUntil: new Date(Date.now() + 9000).toISOString(),
+              hardStopAt: new Date(Date.now() + 240000).toISOString(),
+              policyVersion,
+              ...(mode === "MISSING"
+                ? {}
+                : {
+                    measurement: {
+                      configHash: mode === "HASH" ? "x".repeat(43) : configHash,
+                      ttsCharacters: mode === "CAP" ? 4000 : 2000,
+                      voiceId: mode === "VOICE" ? randomUUID() : config.voiceId,
+                    },
+                  }),
+            },
+            { headers: { "cache-control": "no-store" } },
+          ),
+        );
+      },
+    );
+    if (mode === "MATCH")
+      assert.equal(
+        (await client.claim(dispatch)).measurement?.ttsCharacters,
+        2000,
+      );
+    else await assert.rejects(client.claim(dispatch), AgentFailure);
+    assert.equal(calls, 1);
+  }
+  assert.throws(
+    () => loadConfiguration({ AI_VOICE_MEASUREMENT_POLICY_HASH: configHash }),
+    AgentFailure,
+  );
+});
 void test("Journal HTTP timeout/refusal/malformed responses fail closed without retry", async () => {
   let calls = 0;
   let mode = "timeout";
@@ -291,6 +598,55 @@ void test("configuration is disabled by default and never leaks unsafe setup val
     assert.throws(() => loadConfiguration({ ...accepted, ...additional }));
 });
 
+void test("ElevenLabs replaces the Cartesia voice only when fully configured, and never for the pilot", () => {
+  const enabled = {
+    AI_VOICE_AGENT_ENABLED: "true",
+    AI_VOICE_AGENT_APPROVAL_VERSION: "reviewed-qa-v1",
+    LIVEKIT_URL: "wss://synthetic.livekit.cloud",
+    LIVEKIT_API_KEY: "synthetic-key",
+    LIVEKIT_API_SECRET: "synthetic-livekit-secret-32-characters",
+    AI_VOICE_JOURNAL_SERVICE_TOKEN: "synthetic-worker-service-token-32-chars",
+  };
+  const eleven = {
+    ELEVENLABS_API_KEY: "sk_synthetic_elevenlabs_key_0001",
+    AI_VOICE_ELEVENLABS_VOICE_ID: "Abc123Def456Ghi789Jk",
+  };
+  // No Cartesia voice is needed once ElevenLabs speaks.
+  const configured = loadConfiguration({ ...enabled, ...eleven });
+  assert.deepEqual(configured.elevenLabs, {
+    apiKey: eleven.ELEVENLABS_API_KEY,
+    voiceId: eleven.AI_VOICE_ELEVENLABS_VOICE_ID,
+    model: "eleven_v4_turbo",
+  });
+  assert.equal(configured.voiceId, null);
+  assert.equal(
+    loadConfiguration({
+      ...enabled,
+      ...eleven,
+      AI_VOICE_ELEVENLABS_MODEL: "eleven_flash_v2_5",
+    }).elevenLabs?.model,
+    "eleven_flash_v2_5",
+  );
+  assert.equal(configuration().elevenLabs, null);
+  for (const broken of [
+    { ELEVENLABS_API_KEY: eleven.ELEVENLABS_API_KEY },
+    { AI_VOICE_ELEVENLABS_VOICE_ID: eleven.AI_VOICE_ELEVENLABS_VOICE_ID },
+    { ...eleven, AI_VOICE_ELEVENLABS_VOICE_ID: "not-an-elevenlabs-id" },
+    { ...eleven, AI_VOICE_ELEVENLABS_MODEL: "eleven_monolingual_v1" },
+    {
+      ...eleven,
+      AI_VOICE_PILOT: "true",
+      AI_VOICE_TTS_VOICE_ID: "8e8f222d-c817-4cc5-822b-8bf76ca7e98d",
+    },
+  ])
+    assert.throws(
+      () => loadConfiguration({ ...enabled, ...broken }),
+      (error) =>
+        error instanceof AgentFailure &&
+        !error.message.includes("sk_synthetic"),
+    );
+});
+
 void test("Journal diagnostic failures distinguish HTTP class, invalid body, cancellation and transport without raw payload", async () => {
   for (const [response, expected] of [
     [new Response("PRIVATE", { status: 403 }), "HTTP_4XX"],
@@ -360,10 +716,15 @@ void test("Journal consumer authenticates purpose, validates bindings/expiry and
   let failure = false;
   let invalid = false;
   let noStore = true;
+  let replyExpression: string | undefined;
   const server = createServer((req, res) => {
     void (async () => {
       calls++;
       assert.equal(req.headers.authorization, undefined);
+      assert.equal(
+        req.headers["x-mentalbridge-voice-capabilities"],
+        speechUnitCapability,
+      );
       assert.equal(
         req.headers["x-mentalbridge-voice-worker-token"],
         configuration().journalToken,
@@ -426,6 +787,7 @@ void test("Journal consumer authenticates purpose, validates bindings/expiry and
           replyId: randomUUID(),
           language: "vi-VN",
           spokenText: "Mình đang lắng nghe.",
+          ...(replyExpression ? { expression: replyExpression } : {}),
           expiresAt: validUntil,
           policyVersion,
         }),
@@ -480,6 +842,24 @@ void test("Journal consumer authenticates purpose, validates bindings/expiry and
       ).language,
       "vi-VN",
     );
+    replyExpression = "comfort";
+    assert.equal(
+      (
+        await client.turn(
+          dispatch,
+          input,
+          randomUUID(),
+          new AbortController().signal,
+        )
+      ).expression,
+      "comfort",
+    );
+    replyExpression = "warm";
+    await assert.rejects(
+      client.turn(dispatch, input, randomUUID(), new AbortController().signal),
+      AgentFailure,
+    );
+    replyExpression = undefined;
     invalid = true;
     await assert.rejects(client.claim(dispatch), AgentFailure);
     invalid = false;
@@ -508,4 +888,10 @@ void test("Journal consumer authenticates purpose, validates bindings/expiry and
       }),
     );
   }
+});
+
+void test("a speech-unit turn may stay open while both units play", async () => {
+  const { speechUnitsTimeoutMs } = await import("./journal-client.js");
+  // Two units of a long spoken reply run well past 30 s; the lease still bounds the turn.
+  assert.equal(speechUnitsTimeoutMs, 90_000);
 });

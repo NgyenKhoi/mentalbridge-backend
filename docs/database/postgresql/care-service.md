@@ -694,7 +694,7 @@ generation idempotent.
 | `schedule_version` / `local_date` | Logical uniqueness key with the parent schedule. |
 | `local_time` / `timezone` / `scheduled_at` | Wall-clock intent, IANA zone snapshot, and resolved UTC instant. |
 | `state` | Persisted `SCHEDULED`, `COMPLETED`, `SKIPPED`, or `CANCELLED`; `MISSED` is computed only in reads. |
-| `state_reason` | Null except `PLAN_PAUSED`, `PLAN_COMPLETED`, `PLAN_REPLACED`, `ACTION_ENDED`, or `SCHEDULE_CHANGED` on cancelled rows. |
+| `state_reason` | Null except `PLAN_PAUSED`, `PLAN_COMPLETED`, `PLAN_REPLACED`, `ACTION_ENDED`, `SCHEDULE_CHANGED`, or `REVIEW_DUE` on cancelled rows. `REVIEW_DUE` marks activity occurrences held from the review date until an explicit next-cycle decision; it is not a user pause. |
 | `source_plan_version` | Exact Care plan revision provenance. |
 | `source_slot_key` / `source_resource_id` / `source_content_version` | Required exact v2 slot and Content-version snapshot; all are null for a native v3 occurrence. |
 | `source_action_id` / `source_action_version` / `source_action_type` | Required exact native v3 action snapshot; all are null for v2. One foreign key blocks cross-plan, cross-owner, or type substitution, and a second binds the entire plan/action/version snapshot to the originating schedule; the snapshotted revision remains stable if the current action lifecycle version advances. |
@@ -710,6 +710,12 @@ generation idempotent.
 | `reflection` | Optional private trimmed owner reflection, 1-500 characters; excluded from the integration event. |
 | `summary_reuse_approved` | Explicit approval to reuse minimized coded facts in a later bounded summary; never broad checklist monitoring consent. |
 | `engagement_updated_at` | Latest accepted replacement or deletion instant. Deletion clears mutable values but retains provenance. |
+
+For a proposal-cycle `REASSESSMENT_SCREENING` reminder, an explicit owner keep/change
+may complete the open occurrence with Care `OWNER_REVIEW_DECISION` evidence. Its
+`evidence_id` is `<supportPlanId>:<reviewedCycleNumber>` (one decision per cycle),
+`evidence_revision` is null, and both evidence instants are the accepted command
+time. This is plan-review provenance, not an assessment-history claim.
 
 ### `public.reassessment_self_report`
 
@@ -750,7 +756,7 @@ improvement verdict.
 | `idempotency_key` | Caller retry key unique per owner, 16-128 visible ASCII characters at the API boundary. |
 | `request_hash` | SHA-256 of the exact PHQ-9/GAD-7 assessment IDs, Journal job/legacy analysis reference, comparison-period bounds, and optional self-report ID; conflicting key reuse fails. |
 | `summary_version` | Composition/schema policy version. Historical compatibility rows remain `reassessment-summary-v1`; canonical explicit-self-report rows use `reassessment-summary-v2`. |
-| `journal_job_id` | Required external Journal longitudinal job UUID for canonical v2 snapshots, including failed-job snapshots. Care resolves its authoritative status. Null only on historical v1 rows. |
+| `journal_job_id` | External Journal longitudinal job UUID for canonical v2 snapshots, including failed-job snapshots. Care resolves its authoritative status. Null on historical v1 rows and on v2 rows composed without a journal reference because effective L2 AI_CONTEXT_PROCESSING consent was missing (journal dimension `UNAVAILABLE`, `CONSENT_REQUIRED`/`CONSENT_REVOKED`); such a row also has no `journal_analysis_id` (`ck_reassessment_summary_journal_reference`, changeset `care-037`). |
 | `journal_analysis_id` | Resolved analysis UUID when a v2 job succeeded, or the requested legacy v1 analysis UUID. It is nullable for failed/unavailable v2 jobs. |
 | `previous_period_start` / `previous_period_end` | Half-open UTC bounds for the prior evidence period. Database checks require 7-31 days. |
 | `current_period_start` / `current_period_end` | Half-open UTC bounds for the current evidence period. It must have the same duration and cannot overlap the prior period. |

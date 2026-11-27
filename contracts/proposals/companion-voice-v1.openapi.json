@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "MentalBridge AI Voice Companion approved target",
-    "version": "1.1.0",
-    "description": "MB-755 contract-first only. All operations planned. Journal/AI owns voice; Care owns independent dual consent; Consultation remains entitlement authority. Does not activate runtime, replace text APIs or authorize joining specialist rooms. MB-782 additive Web preview and exact admitted Agent identity amendment; existing policy unchanged."
+    "version": "1.2.0",
+    "description": "MB-755 contract-first only. All operations planned. Journal/AI owns voice; Care owns independent dual consent; Consultation remains entitlement authority. Does not activate runtime, replace text APIs or authorize joining specialist rooms. MB-782 additive Web preview and exact admitted Agent identity amendment; MB-820 negotiated optional expression amendment; existing policy unchanged."
   },
   "servers": [
     {
@@ -830,6 +830,15 @@
               "format": "uuid"
             },
             "description": "Scoped to authenticated owner+operation. Exact replay never reserves again; changed intent returns409. Replays of live access still reauthorize; expired tokens are never replayed as authority. Store HMAC key+safe intent hash/metadata only, never transcript."
+          },
+          {
+            "in": "header",
+            "name": "X-MentalBridge-Voice-Capabilities",
+            "required": false,
+            "schema": {
+              "const": "expression"
+            },
+            "description": "MB-820 negotiated reply capability. Only the exact value expression adds VoiceReply.expression; absent or any other value returns the pre-MB-820 VoiceReply unchanged."
           }
         ],
         "requestBody": {
@@ -1349,7 +1358,7 @@
           "remainingSessions": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 3
+            "maximum": 10
           },
           "remainingSeconds": {
             "type": "integer",
@@ -1364,7 +1373,7 @@
           "reservedSeconds": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 600
+            "maximum": 1800
           }
         }
       },
@@ -1421,13 +1430,13 @@
           },
           "maxSessionSeconds": {
             "type": "integer",
-            "enum": [0, 300, 600],
+            "enum": [0, 600, 1800],
             "description": "Current package policy ceiling in seconds. Not an admission or reservation."
           },
           "availableSessionSeconds": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 600,
+            "maximum": 1800,
             "description": "Display-only server-derived duration when ELIGIBLE, positive and at most min(maxSessionSeconds, unreserved daily remainingSeconds); additional operational caps or a remaining operational window may reduce it further. Zero otherwise. Reauthorize and admit atomically on POST; never derive a deadline from this snapshot."
           }
         },
@@ -1500,11 +1509,11 @@
             "then": {
               "properties": {
                 "maxSessionSeconds": {
-                  "const": 300
+                  "const": 600
                 },
                 "availableSessionSeconds": {
                   "type": "integer",
-                  "maximum": 300
+                  "maximum": 600
                 }
               }
             }
@@ -1521,11 +1530,11 @@
             "then": {
               "properties": {
                 "maxSessionSeconds": {
-                  "const": 600
+                  "const": 1800
                 },
                 "availableSessionSeconds": {
                   "type": "integer",
-                  "maximum": 600
+                  "maximum": 1800
                 }
               }
             }
@@ -1584,12 +1593,12 @@
           "admittedSeconds": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 600
+            "maximum": 1800
           },
           "chargedSeconds": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 600
+            "maximum": 1800
           },
           "deliveredSession": {
             "type": "boolean"
@@ -1959,6 +1968,11 @@
           "dispatchId": {
             "type": "string",
             "format": "uuid"
+          },
+          "measurementHash": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "Optional MB-862 policy binding; required for measurement attempts. Missing/mismatched capability denies before media."
           }
         }
       },
@@ -1996,6 +2010,26 @@
           },
           "policyVersion": {
             "const": "companion-voice-policy-v1"
+          },
+          "measurement": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["configHash", "ttsCharacters", "voiceId"],
+            "properties": {
+              "configHash": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "ttsCharacters": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4000
+              },
+              "voiceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
           }
         }
       },
@@ -2080,7 +2114,7 @@
                       "admittedSeconds": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 600
+                        "maximum": 1800
                       }
                     }
                   }
@@ -2588,6 +2622,11 @@
             "minLength": 1,
             "maxLength": 1000,
             "pattern": "\\S"
+          },
+          "expression": {
+            "type": "string",
+            "enum": ["neutral", "comfort"],
+            "description": "Display-only Mầm tag, present only when the caller sent X-MentalBridge-Voice-Capabilities: expression. Text handoff and missing or unknown model output are neutral. warm and encourage wait for a Care-owned trusted safety source."
           },
           "expiresAt": {
             "type": "string",
