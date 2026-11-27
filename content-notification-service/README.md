@@ -3,11 +3,16 @@
 The service OpenAPI is v1.12.0. MB-677 adds the closed `OPEN_APPOINTMENT`
 notification action used by Content-owned appointment push reminders.
 
-## Specialist live inbox signals (MB-800)
+## Appointment live inbox signals (MB-800, MB-891)
 
 New eligible specialist appointment inbox inserts atomically enqueue migration
 `31_add_specialist_notification_live_outbox.sql`'s dedicated outbox. Intake locks
 the exact SPECIALIST preference row consistently with preference updates.
+MB-891 adds USER rows for confirmation, rejection, decision expiry, and
+specialist-actor cancellation, using the USER appointment preference and
+`OPEN_APPOINTMENTS` action. The event does not carry a credit outcome, so copy
+does not assert a refund. Migration `33_allow_user_appointment_live_outbox.sql`
+allows new eligible USER rows in the same outbox.
 Duplicates, fingerprint conflicts, rolled-back inserts and notification
 `CANCELLED` rows create no creation event. Appointment status `CANCELLED` remains
 an allowed notification and must not be confused with notification delivery state.
@@ -28,7 +33,7 @@ then remain observable `FAILED`; current suppression is terminal `SUPPRESSED`.
 Safe event/correlation IDs, lag and outcome counts are logged without payloads.
 
 `GET /internal/v1/notifications/{notificationId}/live-eligibility` reuses the
-forwarded Identity bearer, requires SPECIALIST role and derives owner only from
+forwarded Identity bearer, requires exact USER or SPECIALIST role and derives owner only from
 verified `sub`. It returns strict `{notificationId}` for current eligible rows,
 uniform `404 NOTIFICATION_NOT_FOUND` for foreign/absent/suppressed rows, and 503
 on storage uncertainty. Responses are `Cache-Control: private, no-store`.
@@ -227,9 +232,14 @@ three-attempt/start-time bound; an expired final processing lease is reconciled
 to a timestamped terminal failure and cannot be sent later. The provider
 payload remains generic and carries only the
 notification UUID plus `OPEN_APPOINTMENT` and the opaque appointment UUID.
-SupportPlan activity push is deferred because Care's current occurrence v2
-event does not publish an approved reminder instant, timezone or reminder
-choice; Content does not poll private Care state to infer them.
+MB-855 adds one generic `SUPPORT_PLAN_DAILY_REMINDER` per owner and local day
+at the owner's `dailyReminderTime` (default `20:00`). The reminder scheduler asks
+Care's service-authenticated `POST /internal/v1/support-plan-reminder-eligibility`
+(`CONTENT_CARE_BASE_URL`, `CONTENT_CARE_TIMEOUT_MS`,
+`CONTENT_CARE_SUPPORT_PLAN_REMINDER_SERVICE_TOKEN`; blank disables it) for a
+boolean only, and the push gate asks again before sending. No action title,
+count or clinical detail reaches the inbox or push. See ADR 0044 amendment
+MB-855.
 MB-548 adds a separate, opt-in appointment email reminder. A minimized
 Consultation status event materializes at most one row per
 recipient/appointment/version, and rejection, expiry, cancellation, reschedule,
@@ -254,9 +264,11 @@ provider/storage unavailability returns 503. Progress PUT accepts an optional
 unavailable version. These Content facts do not directly mutate Care state.
 
 Configure the Care query with `CONTENT_CARE_BASE_URL` (default
-`http://localhost:8081`) and `CONTENT_CARE_TIMEOUT_MS` (default 2000 ms, allowed
+`http://localhost:8081`) and `CONTENT_CARE_TIMEOUT_MS` (default 5000 ms, allowed
 100–5000 ms). The forwarded owner JWT authorizes the read; this query has no
 service credential. Care errors leave the stored board unchanged.
+The service `.env.example` sets the same 5000 ms timeout as the validated
+maximum and the client fallback.
 
 ## Stack
 

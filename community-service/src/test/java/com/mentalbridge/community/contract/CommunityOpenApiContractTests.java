@@ -50,6 +50,7 @@ class CommunityOpenApiContractTests {
 			"POST /api/v1/community/posts/{postId}/comments",
 			"PATCH /api/v1/community/comments/{commentId}",
 			"DELETE /api/v1/community/comments/{commentId}",
+			"GET /api/v1/community/posts/{postId}/reactions",
 			"PUT /api/v1/community/posts/{postId}/reaction",
 			"DELETE /api/v1/community/posts/{postId}/reaction",
 			"PUT /api/v1/community/posts/{postId}/bookmark",
@@ -62,6 +63,7 @@ class CommunityOpenApiContractTests {
 			"GET /api/v1/community/profile",
 			"PUT /api/v1/community/profile",
 			"PUT /api/v1/community/profile/avatar",
+			"GET /api/v1/community/avatars",
 			"GET /api/v1/community/topics",
 			"GET /api/v1/community/admin/moderation-cases",
 			"GET /api/v1/community/admin/moderation-cases/{caseId}",
@@ -125,6 +127,7 @@ class CommunityOpenApiContractTests {
 			"POST /api/v1/community/posts/{postId}/comments",
 			"PATCH /api/v1/community/comments/{commentId}",
 			"DELETE /api/v1/community/comments/{commentId}",
+			"GET /api/v1/community/posts/{postId}/reactions",
 			"PUT /api/v1/community/posts/{postId}/reaction",
 			"DELETE /api/v1/community/posts/{postId}/reaction",
 			"PUT /api/v1/community/posts/{postId}/bookmark",
@@ -137,6 +140,7 @@ class CommunityOpenApiContractTests {
 			"GET /api/v1/community/profile",
 			"PUT /api/v1/community/profile",
 			"PUT /api/v1/community/profile/avatar",
+			"GET /api/v1/community/avatars",
 			"GET /api/v1/community/topics",
 			"GET /api/v1/community/admin/moderation-cases",
 			"GET /api/v1/community/admin/moderation-cases/{caseId}",
@@ -216,7 +220,7 @@ class CommunityOpenApiContractTests {
 	@Test
 	void sensitiveContentWarningContractIsBoundedAndVersioned() {
 		var api = new OpenAPIV3Parser().read(contract().toString());
-		assertThat(api.getInfo().getVersion()).isEqualTo("1.17.0");
+		assertThat(api.getInfo().getVersion()).isEqualTo("1.18.0");
 		assertThat(api.getComponents().getSchemas().get("CommunitySensitiveContentWarning").getEnum())
 				.containsExactly("SENSITIVE_CONTENT");
 		assertThat(api.getComponents().getSchemas().get("ModerationAction").getEnum())

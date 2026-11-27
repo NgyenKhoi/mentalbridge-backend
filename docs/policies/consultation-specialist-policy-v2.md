@@ -198,6 +198,14 @@ The consolidated executable interpretation and exact credit effects are in
 [consultation-journey-v1](consultation-journey-state-map-v1.md). This clarifies
 existing runtime dimensions, not a new settlement policy.
 
+For an in-app appointment status notice, Content may notify the owning USER on
+confirmation, specialist rejection, and decision expiry. A cancellation notice
+that says the specialist cancelled requires a specialist actor fact from
+Consultation; user and administrative cancellations do not use that copy.
+Notification delivery follows the USER's appointment and in-app preferences.
+Credit wording requires an explicit outcome in the event; a status alone does
+not establish the amount or availability of a returned credit.
+
 The exact transition into `COMPLETED` requires a versioned evidence policy.
 Chat evidence is server-observed. Video evidence is server/provider-observed
 and must remain attributable to the appointment and both participants. A clock
@@ -280,10 +288,14 @@ The snapshot contains only bounded current situation, the exact approved
 SupportEvaluation v2 domain/level/version provenance, and bounded user goals. It
 never contains raw assessment answers, raw journals, chat, private notes,
 diagnosis, or an unapproved generated summary. MB-385 remains the owner of
-`SessionSummary`; until that exact-version source exists, prior-summary reuse is
-unavailable rather than accepting client-authored continuity text. When added,
-reuse requires a separate approval tied to the exact summary snapshot/version and
-must never inherit this appointment-preparation grant.
+`SessionSummary`. Prior-summary reuse never accepts client-authored continuity
+text and is not part of this snapshot. It requires a separate approval tied to
+the exact summary snapshot/version and never inherits this appointment-preparation
+grant. Since MB-891 the assigned specialist of a later CONFIRMED or IN_PROGRESS
+appointment, within 24 hours either side of its start, can read the same user's
+earlier summaries whose latest version the user approved for reuse
+(`GET /api/v1/specialist/appointments/{appointmentId}/reusable-session-summaries`).
+Revocation or an unapproved newer version removes an item on the next read.
 
 After an eligible completed session, the specialist may create a user-visible
 `SessionSummary` and `AgreedNextSteps`. These are not a second SupportPlan and
@@ -350,8 +362,25 @@ authenticated signed-response-verified PayOS reconciliation through the same
 atomic settlement path. Purchase/upgrade, no refunds, immutable history and
 per-credit earning semantics remain unchanged. Bank revisions and payout
 provider/destination/items remain immutable. Only matched authenticated child
-transaction proof pays; outer batch approval or elapsed time never pays. After
-24 hours unresolved funds stay reserved with UNKNOWN/NEEDS_REVIEW. Specialist
+transaction proof pays; outer batch approval or elapsed time never pays.
+
+Exactly matched verified PayOS `PAID` evidence settles a still-pending payment
+even when observed after local checkout expiry. A failed provider status query
+or a `PAID` status without exact matching evidence cannot itself cause local
+expiry. During retry backoff or an in-flight query, a second owner read or
+scheduler tick preserves the `PENDING` payment. A later successful non-`PAID`
+provider answer may trigger ordinary local expiry. At 24 hours after
+`expires_at`, any still-`PENDING` PayOS payment closes as `FAILED` with
+`terminalReason=EXPIRED` and reconciliation failure code
+`PAYOS_REVIEW_DEADLINE`, even when retry backoff remains. The close restores
+upgrade-held credits, attempts provider-link cancellation, and lists the payment
+as `PAYMENT_REVIEW` in admin commercial discrepancies. A verified `PAID`
+receipt after terminal close remains `VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL`
+without automatic entitlement or refund. An admin close endpoint is a follow-up.
+Unset payout mode is `DISABLED`; `FAKE` requires explicit local/test
+configuration.
+
+After 24 hours unresolved funds stay reserved with UNKNOWN/NEEDS_REVIEW. Specialist
 replay only observes; an explicit provider-affine ADMIN retry requires definite
 FAILED and revalidated original eligibility. Linked failed-payout earnings are
 excluded from new withdrawals and shown separately as retryPendingVnd.

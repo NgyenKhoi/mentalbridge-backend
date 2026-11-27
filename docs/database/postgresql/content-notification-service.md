@@ -8,11 +8,13 @@ Original owner/conceptual section labels and section-specific status notes are r
 
 [All PostgreSQL owners](../postgresql-field-data-dictionary.md)
 
-## Specialist inbox live outbox (MB-800)
+## Appointment inbox live outbox (MB-800, MB-891)
 
 Migration `31_add_specialist_notification_live_outbox.sql` adds the Content-owned
 `public.specialist_notification_live_outbox`. Only a newly inserted eligible
 specialist appointment inbox row enqueues, in that row's existing transaction.
+Migration `33_allow_user_appointment_live_outbox.sql` extends this ledger to
+new eligible USER appointment rows without changing historical specialist rows.
 There is no history scan or legacy-recipient inference. The local notification
 foreign key cascades only upon deliberate owner hard deletion; ordinary inbox
 deletion remains soft. This ledger proves Kafka handoff, never browser receipt.
@@ -21,8 +23,8 @@ deletion remains soft. This ledger proves Kafka handoff, never browser receipt.
 | --- | --- |
 | `id` | Immutable opaque event UUID used unchanged as Kafka `messageId` and the socket event identity on every retry. |
 | `notification_id` | Unique local notification foreign key and aggregate/Kafka key; one creation event per newly committed logical inbox item. |
-| `recipient_account_id` | Immutable external Identity specialist account UUID captured from the owner inbox row; routing metadata, never authorization by itself. |
-| `recipient_role` | Immutable literal `SPECIALIST`; prevents routing this feature to another role. |
+| `recipient_account_id` | Immutable external Identity USER or SPECIALIST account UUID captured from the owner inbox row; routing metadata, never authorization by itself. |
+| `recipient_role` | Immutable `USER` or `SPECIALIST` role matching the inbox owner; prevents routing to another role. |
 | `aggregate_version` | Non-negative notification version captured at creation, currently zero; later read/delete mutations never rewrite the event. |
 | `correlation_id` | Immutable source correlation UUID grouping safe diagnostics. |
 | `causation_id` | Immutable source appointment event message UUID identifying the intake that first created this inbox row. |
@@ -43,11 +45,11 @@ use `FOR UPDATE SKIP LOCKED`, then finish before Kafka I/O. Relay workers claim 
 row at a time, at most 20 per tick, so later rows do not consume their leases while
 earlier rows wait for Kafka. Expired fifth claims become observable `FAILED` rows.
 Kafka ACK followed by process loss may repeat the same event UUID. Current
-SPECIALIST ownership, appointment/source, delivery/deletion/expiry and locked
+USER or SPECIALIST ownership, appointment/source, delivery/deletion/expiry and locked
 preference decisions remain Content authority; Redis/socket state is ephemeral.
 
 `GET /internal/v1/notifications/{notificationId}/live-eligibility` derives the
-owner from verified Identity `sub`, admits SPECIALIST role, and returns only the
+owner from verified Identity `sub`, admits exact USER or SPECIALIST role, and returns only the
 currently eligible ID. Foreign/absent/suppressed rows have the same 404. It does
 not create preferences or mutate the ledger. Eligibility holds at the owner
 query; concurrent state changes are reconciled by current inbox REST reads.
@@ -228,6 +230,8 @@ and email choices cannot drift across web, email, inbox, or future mobile consum
 | `group_screening_reassessment_enabled` | Independent screening/reassessment content-group choice. |
 | `group_appointment_message_enabled` | Independent appointment/message content-group choice. |
 | `group_resource_system_enabled` | Independent resource/system content-group choice. |
+| `group_support_plan_reminder_enabled` | MB-855 USER opt-out (default on) for the one generic daily SupportPlan inbox item and push. New SPECIALIST defaults store false; it is not part of the SPECIALIST scope check so code still running before the release can keep inserting rows, and SPECIALIST rows are never reminder candidates. |
+| `daily_reminder_time` | MB-855 owner-selected local wall-clock time (default `20:00`), interpreted in `time_zone`, from which the Journal, emotion and SupportPlan daily reminders are created or pushed. The push gate reads the current value at claim time. |
 | `group_community_interaction_enabled` | Independent in-app choice for eligible Community comment, reply, and first-reaction facts. Disabled facts are durably recorded as cancelled so replay cannot create a later surprise notification. |
 | `quiet_hours_enabled` | Whether non-bypass delivery observes the local quiet window. |
 | `quiet_hours_start` | Inclusive local wall-clock start in `time_zone`; later-than-end windows cross midnight. |
@@ -266,10 +270,10 @@ Durable in-app notification and safe delivery payload owned by Content/Notificat
 | --- | --- |
 | `id` | Immutable UUID used for REST history, Kafka delivery, and read idempotency. |
 | `recipient_id` | External Identity account UUID of the intended recipient. |
-| `category` | Stable kind used for preference, priority, and presentation rules. MB-564 adds separate Journal/emotion kinds; MB-617 adds Community kinds; MB-565 adds `ASSESSMENT_RESULT_AVAILABLE`, `SUPPORT_GUIDE_AVAILABLE`, and `ACCOUNT_STATUS` while retaining historical generic kinds. |
+| `category` | Stable kind used for preference, priority, and presentation rules. MB-564 adds separate Journal/emotion kinds; MB-617 adds Community kinds; MB-565 adds `ASSESSMENT_RESULT_AVAILABLE`, `SUPPORT_GUIDE_AVAILABLE`, and `ACCOUNT_STATUS` while retaining historical generic kinds. MB-855 adds `SUPPORT_PLAN_DAILY_REMINDER` (source `CARE_SUPPORT_PLAN`, identity `SUPPORT_PLAN_DAILY_REMINDER:YYYY-MM-DD` in the preference time zone, fixed generic copy). |
 | `title` | Reviewed/minimized user-visible title safe for the selected channel. |
 | `body` | Reviewed/minimized user-visible body that excludes raw sensitive source content. |
-| `action_type` | Optional approved internal action enum used to derive a relative client route; MB-565 adds `OPEN_SUPPORT_GUIDE` bound to its exact UUID target, while account status has no action. `OPEN_SPECIALIST_APPOINTMENTS` resolves only to the specialist appointment workspace and arbitrary producer URLs are never stored. |
+| `action_type` | Optional approved internal action enum used to derive a relative client route; MB-565 adds `OPEN_SUPPORT_GUIDE` bound to its exact UUID target, while account status has no action. MB-855 adds targetless `OPEN_SUPPORT_PLAN`, which always resolves to `/support-plan`. `OPEN_SPECIALIST_APPOINTMENTS` resolves only to the specialist appointment workspace and arbitrary producer URLs are never stored. |
 | `action_target_id` | Optional opaque target UUID for the closed action enum, including exact resource, SupportGuide, Community post, conversation, request or invitation. This pointer never grants access; the owner read handles unavailable targets safely. |
 | `grouping_key` | Nullable `POST:<id>` or `COMMENT:<id>` reaction target key; new jobs may join one active unread unexpired item under the recipient preference lock. Reading/deleting ends the group. |
 | `priority` | Delivery/presentation priority, not a clinical severity decision. |

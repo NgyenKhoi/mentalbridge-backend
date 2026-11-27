@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { TransformStream } from "node:stream/web";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   AutoSubscribe,
   initializeLogger,
@@ -8,6 +9,7 @@ import {
   inference,
   type JobContext,
 } from "@livekit/agents";
+import * as elevenlabs from "@livekit/agents-plugin-elevenlabs";
 import { VAD } from "@livekit/agents-plugin-silero";
 import { RoomServiceClient } from "livekit-server-sdk";
 import {
@@ -21,7 +23,7 @@ import {
 } from "@livekit/rtc-node";
 import { AgentFailure, type AgentConfiguration } from "./configuration.js";
 import { PilotSpeechBudget } from "./pilot-speech-budget.js";
-import type { Dispatch } from "./contract.js";
+import type { Dispatch, Reply } from "./contract.js";
 import type { AgentState, MediaCallbacks, MediaPort } from "./voice-worker.js";
 import { AgentStatePublisher, isAdmittedAgent } from "./agent-state.js";
 import type { AgentDiagnostic } from "./diagnostics.js";
@@ -32,6 +34,8 @@ export function speechUsage(metrics: {
   audioDurationMs?: number;
   charactersCount?: number;
   cancelled?: boolean;
+  ttfbMs?: number;
+  durationMs?: number;
 }): AgentDiagnostic | null {
   if (
     !["stt_metrics", "tts_metrics"].includes(metrics.type) ||
@@ -59,6 +63,16 @@ export function speechUsage(metrics: {
     audioDurationMs: metrics.audioDurationMs,
     charactersCount: metrics.charactersCount,
     cancelled: metrics.cancelled,
+    ...(typeof metrics.ttfbMs === "number" &&
+    Number.isFinite(metrics.ttfbMs) &&
+    metrics.ttfbMs >= 0
+      ? { ttsFirstByteMs: metrics.ttfbMs }
+      : {}),
+    ...(typeof metrics.durationMs === "number" &&
+    Number.isFinite(metrics.durationMs) &&
+    metrics.durationMs >= 0
+      ? { synthesisDurationMs: metrics.durationMs }
+      : {}),
   };
 }
 
@@ -97,6 +111,55 @@ export const sttModelOptions = {
   interim_results: true,
   punctuate: true,
 };
+export const ttsModelOptions = { speed: 0.9 };
+// v4 models accept only stability 0.0, 0.5 or 1.0 (and drop the other fields): 0.5 "Natural" matches
+// the ElevenLabs playground default; Flash also reads similarity and speed (close to Cartesia's 0.9).
+export const elevenLabsVoiceSettings = {
+  stability: 0.5,
+  similarity_boost: 0.75,
+  speed: 0.95,
+};
+
+/** The speech model: ElevenLabs (v4 Turbo by default) when configured, else LiveKit Inference Cartesia. */
+export function speechTts(
+  configuration: AgentConfiguration,
+  livekit: { apiKey: string; apiSecret: string },
+) {
+  if (configuration.elevenLabs)
+    return new elevenlabs.TTS({
+      apiKey: configuration.elevenLabs.apiKey,
+      voiceId: configuration.elevenLabs.voiceId,
+      model: configuration.elevenLabs.model,
+      language: "vi",
+      voiceSettings: elevenLabsVoiceSettings,
+      // Mầm's reply arrives whole: one generation (chunks up to 500 characters) keeps the intonation
+      // across sentences instead of restarting it at every full stop.
+      autoMode: false,
+      chunkLengthSchedule: [500],
+    });
+  if (!configuration.voiceId) throw new AgentFailure("CONFIGURATION_INVALID");
+  return new inference.TTS({
+    model: configuration.ttsModel,
+    language: "vi",
+    voice: configuration.voiceId,
+    apiKey: livekit.apiKey,
+    apiSecret: livekit.apiSecret,
+    modelOptions: ttsModelOptions,
+    connOptions: { maxRetry: 0, timeoutMs: 3000, retryIntervalMs: 0 },
+  });
+}
+export const sentencePauseMs = 200;
+export function sentenceChunks(text: string): string[] {
+  return text
+    .split(
+      /(?<=[.!?…]["'”’)\]]*)(?<!(?:^|[\s(])(?:[A-Z]{1,3}|ThS|v\.v)\.)(?<!(?:^|[.!?…\n])\s*\d+\.)\s+/u,
+    )
+    .map((chunk) => chunk.trim())
+    .filter(Boolean);
+}
+export function silence(ms: number, signal: AbortSignal): Promise<void> {
+  return delay(ms, undefined, { signal }).catch(() => undefined);
+}
 export function microphoneSubscriptions(
   publications: Iterable<
     Pick<RemoteTrackPublication, "kind" | "source" | "setSubscribed">
@@ -207,11 +270,17 @@ export async function approvedPlayback(
       listener: () => void,
     ): unknown;
   },
-  say: () => Pick<voice.SpeechHandle, "waitForPlayout" | "exception">,
+  text: string,
+  say: (
+    chunk: string,
+  ) => Pick<voice.SpeechHandle, "waitForPlayout" | "exception">,
   started: () => Promise<void>,
   signal: AbortSignal,
   interrupt: () => void,
   failed: () => void,
+  pause: (ms: number, signal: AbortSignal) => Promise<void> = silence,
+  // ElevenLabs speaks the reply in one generation (see speechTts); Cartesia keeps its paced sentences.
+  chunk: (text: string) => string[] = sentenceChunks,
 ) {
   if (signal.aborted) throw new AgentFailure("AUTHORITY_EXPIRED");
   let publication: Promise<void> | undefined;
@@ -225,10 +294,16 @@ export async function approvedPlayback(
   output.once(voice.AudioOutput.EVENT_PLAYBACK_STARTED, onStart);
   signal.addEventListener("abort", interrupt, { once: true });
   try {
-    const speech = say();
-    await speech.waitForPlayout();
-    await verifyPublication({ publication }, signal);
-    if (speech.exception()) throw new AgentFailure("PROVIDER_FAILED");
+    const chunks = chunk(text);
+    const stopped = () => signal.aborted;
+    for (const [index, chunk] of (chunks.length ? chunks : [text]).entries()) {
+      if (index) await pause(sentencePauseMs, signal);
+      if (stopped()) break;
+      const speech = say(chunk);
+      await speech.waitForPlayout();
+      if (!index) await verifyPublication({ publication }, signal);
+      if (speech.exception()) throw new AgentFailure("PROVIDER_FAILED");
+    }
   } finally {
     output.off(voice.AudioOutput.EVENT_PLAYBACK_STARTED, onStart);
     signal.removeEventListener("abort", interrupt);
@@ -246,6 +321,8 @@ export class LiveKitMedia implements MediaPort {
   private session: voice.AgentSession | undefined;
   private agent: voice.Agent | undefined;
   private speech: voice.SpeechHandle | undefined;
+  private readonly pause = silence;
+  private playedOutAt = Number.NEGATIVE_INFINITY;
   private callbacks: MediaCallbacks | undefined;
   private owner: string | undefined;
   private closed = false;
@@ -363,9 +440,8 @@ export class LiveKitMedia implements MediaPort {
       forceCPU: true,
     });
     if (this.isClosed()) throw new AgentFailure("AUTHORITY_EXPIRED");
-    const { apiKey, apiSecret, voiceId } = this.configuration;
-    if (!apiKey || !apiSecret || !voiceId)
-      throw new AgentFailure("CONFIGURATION_INVALID");
+    const { apiKey, apiSecret } = this.configuration;
+    if (!apiKey || !apiSecret) throw new AgentFailure("CONFIGURATION_INVALID");
     const sttModel = new inference.STT({
       model: this.configuration.sttModel,
       language: "vi",
@@ -374,14 +450,7 @@ export class LiveKitMedia implements MediaPort {
       modelOptions: sttModelOptions,
       connOptions: { maxRetry: 0, timeoutMs: 3000, retryIntervalMs: 0 },
     });
-    const ttsModel = new inference.TTS({
-      model: this.configuration.ttsModel,
-      language: "vi",
-      voice: voiceId,
-      apiKey,
-      apiSecret,
-      connOptions: { maxRetry: 0, timeoutMs: 3000, retryIntervalMs: 0 },
-    });
+    const ttsModel = speechTts(this.configuration, { apiKey, apiSecret });
     this.session = new voice.AgentSession({
       ...sessionOptions,
       vad,
@@ -482,8 +551,8 @@ export class LiveKitMedia implements MediaPort {
       this.inputEnabled,
     );
   }
-  state(state: AgentState) {
-    this.display?.state(state);
+  state(state: AgentState, expression?: Reply["expression"]) {
+    this.display?.state(state, expression);
   }
   private isClosed() {
     return this.closed;
@@ -495,11 +564,15 @@ export class LiveKitMedia implements MediaPort {
     if (this.configuration.pilot) this.pilotSpeechBudget.reserve(text);
     const output = session.output.audio;
     if (!output) throw new AgentFailure("PROVIDER_FAILED");
+    const gap = this.playedOutAt + sentencePauseMs - performance.now();
+    if (gap > 0) await this.pause(gap, signal);
     try {
       await approvedPlayback(
         output,
-        () => {
-          this.speech = session.say(text, {
+        // Composed Vietnamese (one code point per toned vowel): TTS models misread decomposed diacritics.
+        text.normalize("NFC"),
+        (chunk) => {
+          this.speech = session.say(chunk, {
             allowInterruptions: true,
             addToChatCtx: false,
           });
@@ -513,9 +586,12 @@ export class LiveKitMedia implements MediaPort {
         () => {
           this.callbacks?.failed(mediaFailure("PLAYBACK_PUBLICATION"));
         },
+        this.pause,
+        this.configuration.elevenLabs ? (whole) => [whole] : sentenceChunks,
       );
     } finally {
       this.speech = undefined;
+      this.playedOutAt = performance.now();
     }
   }
   interrupt() {

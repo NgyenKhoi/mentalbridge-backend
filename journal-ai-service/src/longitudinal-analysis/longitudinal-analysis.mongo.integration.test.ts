@@ -23,6 +23,7 @@ const migrations = [
   require("../../migrations/007_entitlement_aware_model_routing.cjs"),
   require("../../migrations/008_ai_benchmark_metadata.cjs"),
   require("../../migrations/009_longitudinal_context_analysis.cjs"),
+  require("../../migrations/022_longitudinal_prompt_v2.cjs"),
 ] as { up(database: unknown): Promise<void> }[];
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -79,7 +80,6 @@ void test("runs the bounded longitudinal owner and Care flow against migrated Mo
     BENCHMARK_GEMINI_ROUTE: null,
     BENCHMARK_OPENAI_ROUTE: null,
     BENCHMARK_BEDROCK_ROUTE: null,
-    ANALYSIS_ENABLED: true,
     ANALYSIS_POLL_INTERVAL_MS: 25,
     ANALYSIS_LEASE_MS: 35_000,
     CHAT_RETENTION_DAYS: 90,

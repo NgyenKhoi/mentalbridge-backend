@@ -1,14 +1,26 @@
 import assert from "node:assert/strict";
+import "./voice-authorization-profile.test.js";
+import { VoiceAuthorizationProfile } from "./voice-authorization-profile.js";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import test from "node:test";
 import { decodeJwt, jwtVerify } from "jose";
-import { AgentDispatchClient, RoomServiceClient } from "livekit-server-sdk";
+import {
+  AgentDispatch,
+  AgentDispatchClient,
+  ParticipantInfo,
+  ParticipantInfo_State,
+  Room,
+  RoomServiceClient,
+  TrackInfo,
+  TrackType,
+} from "livekit-server-sdk";
 import { loadConfiguration } from "../configuration/configuration.js";
 import {
   LiveKitVoiceMedia,
   VoiceMediaError,
   type VoiceMediaConfiguration,
+  type VoiceMediaDiagnostic,
   type VoiceMediaReference,
 } from "./voice-media-provider.js";
 
@@ -35,6 +47,340 @@ const reference = (): VoiceMediaReference => {
   };
 };
 
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<T>((fulfill, fail) => {
+    resolve = fulfill;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function inspectionFixture(
+  diagnostic?: (value: VoiceMediaDiagnostic) => void,
+  monotonic?: () => number,
+  synchronousFailure?: "ROOMS" | "DISPATCHES" | "PARTICIPANTS",
+) {
+  const ref = reference();
+  const roomRead = deferred<Room[]>();
+  const dispatchRead = deferred<AgentDispatch[]>();
+  const participantsRead = deferred<ParticipantInfo[]>();
+  const calls: string[] = [];
+  let deleted = false;
+  const room = new Room({
+    name: ref.roomName,
+    metadata: ref.dispatchId,
+    activeRecording: false,
+  });
+  const dispatch = new AgentDispatch({
+    id: "AD_synthetic",
+    room: ref.roomName,
+    agentName: configuration.agentName,
+    metadata: JSON.stringify({
+      voiceSessionId: ref.voiceSessionId,
+      attemptId: ref.attemptId,
+      dispatchId: ref.dispatchId,
+    }),
+  });
+  const participants = [
+    new ParticipantInfo({
+      identity: ref.participantIdentity,
+      state: ParticipantInfo_State.ACTIVE,
+    }),
+    new ParticipantInfo({
+      identity: ref.agentIdentity,
+      state: ParticipantInfo_State.ACTIVE,
+      tracks: [new TrackInfo({ type: TrackType.AUDIO, muted: false })],
+    }),
+  ];
+  const provider = new LiveKitVoiceMedia(
+    configuration,
+    {
+      rooms: {
+        createRoom: () => Promise.resolve(room),
+        listRooms: () => {
+          calls.push("rooms");
+          if (synchronousFailure === "ROOMS")
+            throw new Error("PRIVATE_SYNC_ROOM");
+          return deleted ? Promise.resolve([]) : roomRead.promise;
+        },
+        listParticipants: () => {
+          calls.push("participants");
+          if (synchronousFailure === "PARTICIPANTS")
+            throw new Error("PRIVATE_SYNC_PARTICIPANT");
+          return participantsRead.promise;
+        },
+        removeParticipant: () => {
+          calls.push("remove");
+          return Promise.resolve();
+        },
+        deleteRoom: () => {
+          calls.push("delete-room");
+          deleted = true;
+          return Promise.resolve();
+        },
+      },
+      agents: {
+        createDispatch: () => Promise.resolve(dispatch),
+        listDispatch: () => {
+          calls.push("dispatches");
+          if (synchronousFailure === "DISPATCHES")
+            throw new Error("PRIVATE_SYNC_DISPATCH");
+          return dispatchRead.promise;
+        },
+        deleteDispatch: () => {
+          calls.push("delete-dispatch");
+          return Promise.resolve();
+        },
+      },
+    },
+    diagnostic,
+    monotonic,
+  );
+  return {
+    ref,
+    provider,
+    room,
+    dispatch,
+    participants,
+    roomRead,
+    dispatchRead,
+    participantsRead,
+    calls,
+  };
+}
+
+void test("room, dispatch and participant snapshots start concurrently without publishing before all checks", async () => {
+  const f = inspectionFixture();
+  let completed = false;
+  const work = f.provider.inspect(f.ref).then((result) => {
+    completed = true;
+    return result;
+  });
+  await Promise.resolve();
+  assert.deepEqual(f.calls, ["rooms", "dispatches", "participants"]);
+  f.dispatchRead.resolve([f.dispatch]);
+  f.participantsRead.resolve(f.participants);
+  await Promise.resolve();
+  assert.equal(completed, false);
+  f.roomRead.resolve([f.room]);
+  assert.deepEqual(await work, {
+    roomExists: true,
+    providerDispatchId: "AD_synthetic",
+    ownerConnected: true,
+    agentConnected: true,
+    agentAudioPublished: true,
+  });
+  assert.deepEqual(f.calls, ["rooms", "dispatches", "participants"]);
+});
+
+void test("inspection read timings include only validated attempt, closed enums and finite elapsed time", async () => {
+  const observations: VoiceMediaDiagnostic[] = [];
+  let now = 100;
+  const f = inspectionFixture(
+    (value) => observations.push(value),
+    () => now,
+  );
+  const work = f.provider.inspect(f.ref);
+  await Promise.resolve();
+  now = 123.9;
+  f.roomRead.resolve([f.room]);
+  f.dispatchRead.resolve([f.dispatch]);
+  f.participantsRead.resolve(f.participants);
+  await work;
+  assert.deepEqual(observations.map((value) => value.operation).sort(), [
+    "DISPATCHES",
+    "PARTICIPANTS",
+    "PRESENCE",
+    "ROOMS",
+  ]);
+  const presence = observations.find((value) => value.operation === "PRESENCE");
+  assert.deepEqual(
+    [
+      presence?.roomExists,
+      presence?.ownerConnected,
+      presence?.agentConnected,
+      presence?.agentAudioPublished,
+    ],
+    [true, true, true, true],
+  );
+  for (const value of observations.filter(
+    (item) => item.operation !== "PRESENCE",
+  )) {
+    assert.deepEqual(Object.keys(value).sort(), [
+      "attemptId",
+      "connection",
+      "elapsedMs",
+      "httpObservation",
+      "httpResult",
+      "httpStatusClass",
+      "inspectionId",
+      "nativeRequests",
+      "operation",
+      "outcome",
+      "purpose",
+    ]);
+    assert.match(value.inspectionId, /^[0-9a-f-]{36}$/);
+    assert.equal(value.inspectionId, observations[0]?.inspectionId);
+    assert.equal(value.purpose, "UNSCOPED");
+    assert.equal(value.httpObservation, "UNAVAILABLE");
+    assert.equal(value.sendToHeadersMs, undefined);
+    assert.equal(value.attemptId, f.ref.attemptId);
+    assert.equal(value.outcome, "SUCCESS");
+    assert.equal(value.elapsedMs, 23);
+    assert.equal(JSON.stringify(value).includes("PRIVATE"), false);
+  }
+});
+
+void test("synchronous SDK read exceptions are bounded failed observations without leaking payloads or retrying", async () => {
+  for (const operation of ["ROOMS", "DISPATCHES", "PARTICIPANTS"] as const) {
+    const observations: VoiceMediaDiagnostic[] = [];
+    const f = inspectionFixture(
+      (value) => observations.push(value),
+      undefined,
+      operation,
+    );
+    const work = f.provider.inspect(f.ref);
+    f.roomRead.resolve([f.room]);
+    f.dispatchRead.resolve([f.dispatch]);
+    f.participantsRead.resolve(f.participants);
+    await assert.rejects(work, VoiceMediaError);
+    assert.deepEqual(f.calls, ["rooms", "dispatches", "participants"]);
+    assert.ok(
+      observations.some(
+        (value) => value.operation === operation && value.outcome === "FAILED",
+      ),
+    );
+    assert.equal(JSON.stringify(observations).includes("PRIVATE"), false);
+  }
+});
+
+void test("failed asynchronous reads and throwing diagnostic callbacks cannot authorize or break an inspection", async () => {
+  const failed: VoiceMediaDiagnostic[] = [];
+  const f = inspectionFixture((value) => failed.push(value));
+  const work = f.provider.inspect(f.ref);
+  f.roomRead.resolve([f.room]);
+  f.dispatchRead.reject(new Error("PRIVATE_PROVIDER_URL_TOKEN_BODY"));
+  f.participantsRead.resolve(f.participants);
+  await assert.rejects(work, VoiceMediaError);
+  assert.ok(
+    failed.some(
+      (value) => value.operation === "DISPATCHES" && value.outcome === "FAILED",
+    ),
+  );
+  assert.equal(JSON.stringify(failed).includes("PRIVATE"), false);
+  const observerFailure = inspectionFixture(() => {
+    throw new Error("PRIVATE_OBSERVER");
+  });
+  const accepted = observerFailure.provider.inspect(observerFailure.ref);
+  observerFailure.roomRead.resolve([observerFailure.room]);
+  observerFailure.dispatchRead.resolve([observerFailure.dispatch]);
+  observerFailure.participantsRead.resolve(observerFailure.participants);
+  assert.equal((await accepted).roomExists, true);
+});
+
+void test("invalid reference never emits inspection telemetry and non-finite measurement is omitted", async () => {
+  const observations: VoiceMediaDiagnostic[] = [];
+  const f = inspectionFixture(
+    (value) => observations.push(value),
+    () => Number.NaN,
+  );
+  await assert.rejects(
+    f.provider.inspect({ ...f.ref, attemptId: "PRIVATE_INVALID" }),
+    VoiceMediaError,
+  );
+  assert.deepEqual(f.calls, []);
+  assert.equal(observations.length, 0);
+  const work = f.provider.inspect(f.ref);
+  f.roomRead.resolve([f.room]);
+  f.dispatchRead.resolve([f.dispatch]);
+  f.participantsRead.resolve(f.participants);
+  assert.equal((await work).roomExists, true);
+  assert.deepEqual(
+    observations.map((value) => value.operation),
+    ["PRESENCE"],
+  );
+});
+
+void test("an absent room stays a negative inspection even when parallel detail reads fail first", async () => {
+  const f = inspectionFixture();
+  const work = f.provider.inspect(f.ref);
+  f.dispatchRead.reject(new Error("PRIVATE_DISPATCH_ERROR"));
+  f.participantsRead.reject(new Error("PRIVATE_PARTICIPANT_ERROR"));
+  await Promise.resolve();
+  f.roomRead.resolve([]);
+  assert.deepEqual(await work, {
+    roomExists: false,
+    providerDispatchId: null,
+    ownerConnected: false,
+    agentConnected: false,
+    agentAudioPublished: false,
+  });
+  assert.equal(f.calls.includes("delete-room"), false);
+});
+
+void test("recording cleanup and room binding rejection do not wait for stalled detail reads", async () => {
+  const recorded = inspectionFixture();
+  recorded.room.activeRecording = true;
+  const stopped = recorded.provider.inspect(recorded.ref);
+  recorded.roomRead.resolve([recorded.room]);
+  await assert.rejects(stopped, VoiceMediaError);
+  assert.equal(recorded.calls.filter((value) => value === "remove").length, 2);
+  assert.equal(
+    recorded.calls.filter((value) => value === "delete-room").length,
+    1,
+  );
+  const foreign = inspectionFixture();
+  foreign.room.metadata = "PRIVATE_FOREIGN_BINDING";
+  const rejected = foreign.provider.inspect(foreign.ref);
+  foreign.roomRead.resolve([foreign.room]);
+  await assert.rejects(rejected, VoiceMediaError);
+  assert.equal(foreign.calls.includes("delete-room"), false);
+});
+
+void test("parallel inspection failures stay fail-closed and private without retries", async () => {
+  for (const stage of ["rooms", "dispatches", "participants"] as const) {
+    const f = inspectionFixture();
+    const work = f.provider.inspect(f.ref);
+    if (stage === "rooms") f.roomRead.reject(new Error("PRIVATE_ROOM_ERROR"));
+    else {
+      f.roomRead.resolve([f.room]);
+      if (stage === "dispatches")
+        f.dispatchRead.reject(new Error("PRIVATE_DISPATCH_ERROR"));
+      else {
+        f.dispatchRead.resolve([f.dispatch]);
+        f.participantsRead.reject(new Error("PRIVATE_PARTICIPANT_ERROR"));
+      }
+    }
+    await assert.rejects(
+      work,
+      (error: unknown) =>
+        error instanceof VoiceMediaError &&
+        error.message === "PROVIDER_UNAVAILABLE" &&
+        error.cause === undefined,
+    );
+    assert.deepEqual(f.calls, ["rooms", "dispatches", "participants"]);
+  }
+});
+
+void test("foreign participants and non-audio tracks still trigger teardown after concurrent reads", async () => {
+  for (const mode of ["foreign", "video"] as const) {
+    const f = inspectionFixture();
+    if (mode === "foreign")
+      f.participants.push(new ParticipantInfo({ identity: "PRIVATE_FOREIGN" }));
+    else
+      f.participants[0]?.tracks.push(new TrackInfo({ type: TrackType.VIDEO }));
+    const work = f.provider.inspect(f.ref);
+    f.roomRead.resolve([f.room]);
+    f.dispatchRead.resolve([f.dispatch]);
+    f.participantsRead.resolve(f.participants);
+    await assert.rejects(work, VoiceMediaError);
+    assert.equal(f.calls.filter((value) => value === "remove").length, 2);
+    assert.equal(f.calls.includes("delete-room"), true);
+  }
+});
+
 void test("official LiveKit SDK sends bounded AI-only room/explicit-dispatch calls and strict revocation", async (t) => {
   const ref = reference();
   const calls: {
@@ -46,6 +392,7 @@ void test("official LiveKit SDK sends bounded AI-only room/explicit-dispatch cal
   let roomPresent = false;
   let dispatchPresent = false;
   let unavailable = false;
+  let failureStatus = 503;
   let recording = false;
   const room = () => ({
     sid: "RM_synthetic",
@@ -90,13 +437,23 @@ void test("official LiveKit SDK sends bounded AI-only room/explicit-dispatch cal
         grant: payload.video as Record<string, unknown>,
       });
       if (unavailable) {
-        response.writeHead(503, { "Content-Type": "application/json" });
+        response.writeHead(failureStatus, {
+          "Content-Type": "application/json",
+        });
         response.end(
           JSON.stringify({
             code: "unavailable",
             msg: "synthetic-private-provider-error",
           }),
         );
+        return;
+      }
+      if (
+        !roomPresent &&
+        (method === "ListDispatch" || method === "ListParticipants")
+      ) {
+        response.writeHead(404, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ msg: "synthetic-private-absent-room" }));
         return;
       }
       let value: unknown = {};
@@ -161,24 +518,98 @@ void test("official LiveKit SDK sends bounded AI-only room/explicit-dispatch cal
   assert.ok(address && typeof address !== "string");
   const host = `http://127.0.0.1:${String(address.port)}`;
   const options = { requestTimeout: 3, failover: false };
-  const provider = new LiveKitVoiceMedia(configuration, {
-    rooms: new RoomServiceClient(
-      host,
-      configuration.apiKey ?? "",
-      configuration.apiSecret ?? "",
-      options,
-    ),
-    agents: new AgentDispatchClient(
-      host,
-      configuration.apiKey ?? "",
-      configuration.apiSecret ?? "",
-      options,
-    ),
-  });
+  const profiling: VoiceMediaDiagnostic[] = [];
+  const provider = new LiveKitVoiceMedia(
+    configuration,
+    {
+      rooms: new RoomServiceClient(
+        host,
+        configuration.apiKey ?? "",
+        configuration.apiSecret ?? "",
+        options,
+      ),
+      agents: new AgentDispatchClient(
+        host,
+        configuration.apiKey ?? "",
+        configuration.apiSecret ?? "",
+        options,
+      ),
+    },
+    (value) => profiling.push(value),
+  );
+  assert.equal((await provider.inspect(ref)).roomExists, false);
+  const until = Date.now() + 1000;
+  while (
+    profiling.filter((event) => event.httpStatusClass === "HTTP_4XX").length <
+      2 &&
+    Date.now() < until
+  )
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(
+    profiling
+      .filter((event) => event.httpStatusClass === "HTTP_4XX")
+      .map((event) => event.operation)
+      .sort(),
+    ["DISPATCHES", "PARTICIPANTS"],
+  );
+  profiling.length = 0;
   await provider.createRoom(ref);
   ref.providerDispatchId = await provider.dispatch(ref);
   assert.equal(ref.providerDispatchId, "AD_synthetic");
-  const inspection = await provider.inspect(ref);
+  const trace = new VoiceAuthorizationProfile({
+    purpose: "PUBLICATION",
+    attemptId: ref.attemptId,
+    turnId: randomUUID(),
+    turnSequence: 3,
+  });
+  const inspection = await provider.inspect(ref, trace);
+  assert.deepEqual(
+    profiling.map((event) => event.operation),
+    [
+      "CREATE_ROOM",
+      "CREATE_DISPATCH",
+      "ROOMS",
+      "DISPATCHES",
+      "PARTICIPANTS",
+      "PRESENCE",
+    ],
+  );
+  assert.equal(
+    profiling.find((event) => event.operation === "PRESENCE")?.ownerConnected,
+    true,
+  );
+  for (const event of profiling.filter((value) =>
+    ["ROOMS", "DISPATCHES", "PARTICIPANTS"].includes(value.operation),
+  )) {
+    assert.equal(event.authorizationId, trace.tags.authorizationId);
+    assert.equal(event.purpose, "PUBLICATION");
+    assert.equal(event.turnId, trace.tags.turnId);
+    assert.equal(
+      event.inspectionId,
+      profiling.find((value) => value.operation === "ROOMS")?.inspectionId,
+    );
+    assert.equal(event.httpObservation, "OBSERVED");
+    assert.equal(event.nativeRequests, 1);
+    assert.equal(event.httpStatusClass, "HTTP_2XX");
+    assert.equal(event.httpResult, "COMPLETE");
+    assert.ok(
+      event.sendToHeadersMs !== undefined && event.sendToHeadersMs >= 0,
+    );
+    assert.ok(
+      event.headersToBodyMs !== undefined && event.headersToBodyMs >= 0,
+    );
+  }
+  const scrubbed = JSON.stringify(profiling);
+  for (const privateValue of [
+    host,
+    ref.roomName,
+    ref.participantIdentity,
+    configuration.apiKey,
+    configuration.apiSecret,
+    "Bearer",
+    "synthetic-private",
+  ])
+    assert.equal(scrubbed.includes(privateValue ?? "PRIVATE"), false);
   assert.deepEqual(inspection, {
     roomExists: true,
     providerDispatchId: "AD_synthetic",
@@ -275,6 +706,18 @@ void test("official LiveKit SDK sends bounded AI-only room/explicit-dispatch cal
     calls.filter((call) => call.method === "CreateDispatch").length,
     2,
   );
+  assert.equal(profiling.at(-1)?.operation, "CREATE_DISPATCH");
+  assert.equal(profiling.at(-1)?.outcome, "FAILED");
+  assert.equal(profiling.at(-1)?.httpStatusClass, "HTTP_5XX");
+  assert.equal(profiling[0]?.httpStatusClass, "HTTP_2XX");
+  assert.equal(
+    JSON.stringify(profiling).includes("synthetic-private-provider-error"),
+    false,
+  );
+  failureStatus = 400;
+  await assert.rejects(provider.createRoom(ref), VoiceMediaError);
+  assert.equal(profiling.at(-1)?.operation, "CREATE_ROOM");
+  assert.equal(profiling.at(-1)?.httpStatusClass, "HTTP_4XX");
 });
 
 void test("voice media configuration stays disabled without new accounts and rejects unsafe enablement", () => {

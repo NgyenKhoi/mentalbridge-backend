@@ -1,6 +1,7 @@
 package com.mentalbridge.care.supportplan;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -44,6 +46,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.care.CareTestProperties;
 import com.mentalbridge.care.TestcontainersConfiguration;
+import com.mentalbridge.care.shared.ApiException;
 import com.mentalbridge.care.entitlement.CurrentEntitlementResponse;
 import com.mentalbridge.care.entitlement.CurrentEntitlementResponse.EntitlementSource;
 import com.mentalbridge.care.entitlement.CurrentEntitlementResponse.ServicePackage;
@@ -67,6 +70,7 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 	@Autowired MockMvc mvc;
 	@Autowired JdbcClient jdbc;
 	@Autowired ObjectMapper mapper;
+	@Autowired SupportPlanActivityOccurrenceService activityOccurrences;
 	@MockitoBean EntitlementClient entitlements;
 	@MockitoBean ResourceEligibilityClient eligibility;
 	@MockitoBean EmotionCheckInEvidenceClient emotions;
@@ -78,6 +82,102 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 			return paid(call.getArgument(0), ServicePackage.PLUS);
 		}).when(entitlements).current(any(), anyString(), any());
 		eligible(ResourceEligibilityOutcome.ELIGIBLE, ResourceEligibilityReasonCode.ELIGIBLE_MATCH);
+	}
+
+	@Test
+	void analyticsReadsPersistedNativeOutcomesWithoutGeneratingOccurrences() throws Exception {
+		UUID user = profile();
+		var active = activeAdaptivePlan(user);
+		UUID plan = UUID.fromString(active.path("supportPlanId").asText());
+		var ids = jdbc.sql("select id from support_plan_activity_occurrence where support_plan_id=:plan and state='SCHEDULED' order by local_date,id limit 2")
+				.param("plan", plan).query(UUID.class).list();
+		assertThat(ids).hasSize(2);
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		Instant old = now.minus(80, ChronoUnit.DAYS);
+		jdbc.sql("update support_plan_activity_occurrence set state='SKIPPED', skipped_at=:time, updated_at=:time where id=:id")
+				.param("time", java.sql.Timestamp.from(old)).param("id", ids.get(0)).update();
+		jdbc.sql("update support_plan_activity_occurrence set state='SKIPPED', skipped_at=:time, updated_at=:time, local_date=:day where id=:id")
+				.param("time", java.sql.Timestamp.from(now)).param("day", LocalDate.now().minusDays(5)).param("id", ids.get(1)).update();
+		long rowsBefore = rows("support_plan_activity_occurrence", plan);
+
+		var recent = activityOccurrences.outcomes(user, now.minus(7, ChronoUnit.DAYS), now.plusSeconds(1));
+		var wide = activityOccurrences.outcomes(user, now.minus(90, ChronoUnit.DAYS), now.plusSeconds(1));
+
+		assertThat(recent).extracting(SupportPlanActivityOccurrenceService.Outcome::recordedAt).containsExactly(now);
+		assertThat(wide).extracting(SupportPlanActivityOccurrenceService.Outcome::recordedAt).containsExactlyInAnyOrder(old, now);
+		// Half-open [from, to) at the database boundary: from is inclusive, to is exclusive.
+		assertThat(activityOccurrences.outcomes(user, old, now))
+				.extracting(SupportPlanActivityOccurrenceService.Outcome::recordedAt).containsExactly(old);
+		assertThat(activityOccurrences.outcomes(user, now, now.plus(1, ChronoUnit.MICROS)))
+				.extracting(SupportPlanActivityOccurrenceService.Outcome::recordedAt).containsExactly(now);
+		assertThat(activityOccurrences.outcomes(user, old.plus(1, ChronoUnit.MICROS), now)).isEmpty();
+		assertThat(rows("support_plan_activity_occurrence", plan)).isEqualTo(rowsBefore);
+
+		UUID otherOwner = profile();
+		activeAdaptivePlan(otherOwner);
+		assertThat(activityOccurrences.outcomes(otherOwner, now.minus(90, ChronoUnit.DAYS), now.plusSeconds(1))).isEmpty();
+		assertThatThrownBy(() -> activityOccurrences.outcomes(UUID.randomUUID(),
+				now.minus(90, ChronoUnit.DAYS), now.plusSeconds(1))).isInstanceOfSatisfying(ApiException.class, error -> {
+					assertThat(error.status().value()).isEqualTo(404);
+					assertThat(error.code()).isEqualTo("SUPPORT_PLAN_CURRENT_NOT_FOUND");
+				});
+	}
+
+	@Test
+	void reminderEligibilityAcceptsOnlyTheContentServiceTokenAndAnswersFalseForUnknownOwner() throws Exception {
+		String path = "/internal/v1/support-plan-reminder-eligibility";
+		String body = "{\"ownerAccountId\":\"" + UUID.randomUUID() + "\",\"asOf\":\"2026-11-15T13:00:00Z\"}";
+		mvc.perform(post(path).header("X-MentalBridge-Service-Token", REMINDER_SERVICE_TOKEN)
+				.contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(content().json("{\"eligible\":false}", true));
+		mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isUnauthorized()).andExpect(content().string(""))
+				.andExpect(header().string("Cache-Control", "no-store"));
+		mvc.perform(post(path).header("X-MentalBridge-Service-Token", REMINDER_SERVICE_TOKEN + "x")
+				.contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isUnauthorized()).andExpect(content().string(""));
+		mvc.perform(post(path).with(user(UUID.randomUUID())).contentType(MediaType.APPLICATION_JSON).content(body))
+				.andExpect(status().isUnauthorized()).andExpect(content().string(""));
+		mvc.perform(get(path).header("X-MentalBridge-Service-Token", REMINDER_SERVICE_TOKEN))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(post(path).header("X-MentalBridge-Service-Token", REMINDER_SERVICE_TOKEN)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body.replace("}", ",\"extra\":true}")))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void reminderEligibilityFollowsTheCurrentActivePlanAndTodaysOpenReminderEnabledOccurrences() throws Exception {
+		UUID user = profile();
+		var active = activeAdaptivePlan(user);
+		UUID plan = UUID.fromString(active.path("supportPlanId").asText());
+		jdbc.sql("update user_profile set timezone='Asia/Ho_Chi_Minh' where account_id=:id").param("id", user).update();
+		Instant now = Instant.now();
+		LocalDate today = now.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate();
+		jdbc.sql("update support_plan_activity_schedule set recurrence_type='DAILY', recurrence_days_mask=null, "
+				+ "effective_from=:day, timezone='Asia/Ho_Chi_Minh' where support_plan_id=:plan and status='ACTIVE'")
+				.param("day", today.minusDays(2)).param("plan", plan).update();
+		jdbc.sql("delete from support_plan_activity_occurrence where support_plan_id=:plan and local_date between :from and :to")
+				.param("plan", plan).param("from", today.minusDays(1)).param("to", today.plusDays(1)).update();
+		assertThat(eligibleOverHttp(user, now)).isFalse();
+
+		jdbc.sql("update support_plan_activity_schedule set reminder_enabled=true where support_plan_id=:plan")
+				.param("plan", plan).update();
+		assertThat(eligibleOverHttp(user, now)).isTrue();
+
+		jdbc.sql("update support_plan_activity_occurrence set state='SKIPPED', skipped_at=now(), updated_at=now() "
+				+ "where support_plan_id=:plan and local_date=:day and state='SCHEDULED'")
+				.param("plan", plan).param("day", today).update();
+		assertThat(eligibleOverHttp(user, now)).isFalse();
+	}
+
+	private boolean eligibleOverHttp(UUID user, Instant asOf) throws Exception {
+		var result = mvc.perform(post("/internal/v1/support-plan-reminder-eligibility")
+				.header("X-MentalBridge-Service-Token", REMINDER_SERVICE_TOKEN).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"ownerAccountId\":\"" + user + "\",\"asOf\":\"" + asOf + "\"}"))
+				.andExpect(status().isOk()).andReturn();
+		return response(result.getResponse().getContentAsString()).path("eligible").booleanValue();
 	}
 
 	@Test
@@ -470,6 +570,7 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 		var plan = activeAdaptivePlan(user);
 		UUID id = UUID.fromString(plan.path("supportPlanId").asText());
 		jdbc.sql("update support_plan set cycle_started_on=current_date-13 where id=:id").param("id", id).update();
+		completeCurrentCycleReassessment(user);
 		var review = adaptiveReview(user, plan);
 		assertThat(review.path("reviewState").asText()).isEqualTo("REVIEW_DUE");
 		var kept = confirmAdaptive(user, plan, review, "KEEP_CURRENT", "adaptive-due-keep-0001");
@@ -508,6 +609,7 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 		UUID actionId = UUID.fromString(action(plan, "RESOURCE").path("actionId").asText());
 		jdbc.sql("update support_plan set cycle_started_on=current_date-13 where id=:id").param("id", id).update();
 		var sources = adaptiveFeedback(user, id, actionId, "LOW_ENERGY", true);
+		completeCurrentCycleReassessment(user);
 		var review = adaptiveReview(user, plan);
 		assertThat(review.path("patterns").get(0).path("count").asInt()).isEqualTo(2);
 		assertThat(review.path("patterns").get(0).path("occurrenceIds").findValuesAsText("ignored")).isEmpty();
@@ -971,6 +1073,7 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 		UUID id = UUID.fromString(plan.path("supportPlanId").asText());
 		jdbc.sql("update support_plan set cycle_started_on=current_date-13 where id=:id").param("id", id).update();
 		adaptiveFeedback(user, id, UUID.fromString(action(plan, "RESOURCE").path("actionId").asText()), "LOW_ENERGY", true);
+		completeCurrentCycleReassessment(user);
 		var review = adaptiveReview(user, plan);
 		var start = new CountDownLatch(1);
 		try (var executor = Executors.newFixedThreadPool(2)) {
@@ -995,6 +1098,7 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 		evaluation(user, false);
 		assertThat(adaptiveReview(user, plan).path("currentAdmission").asText()).isEqualTo("ADMISSIBLE");
 		jdbc.sql("update support_plan set cycle_started_on=current_date-13 where id=:id").param("id", id).update();
+		completeCurrentCycleReassessment(user);
 		var review = adaptiveReview(user, plan);
 		confirmAdaptive(user, plan, review, "KEEP_CURRENT", "adaptive-key-reused-0001");
 		var body = mapper.createObjectNode().put("reviewFingerprint", "f".repeat(64))
@@ -1078,6 +1182,11 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 	private void adaptiveContext(UUID user, UUID plan) throws Exception {
 		jdbc.sql("update screening_episode set purpose='REASSESSMENT' where user_id=:user").param("user", user).update();
 		summary(user, plan);
+	}
+	private void completeCurrentCycleReassessment(UUID user) throws Exception {
+		UUID result = evaluation(user, false);
+		jdbc.sql("update screening_episode set purpose='REASSESSMENT' where user_id=:user and support_evaluation_id=:result")
+				.param("user", user).param("result", result).update();
 	}
 	private List<UUID> adaptiveFeedback(UUID user, UUID plan, UUID action, String barrier, boolean approved) {
 		var ids = List.of(UUID.randomUUID(), UUID.randomUUID());

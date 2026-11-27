@@ -28,6 +28,11 @@ minutes within ten daily minutes, and PREMIUM three sessions of up to ten
 minutes within thirty daily minutes. Voice uses independent quota, dual Care
 consent and isolated LiveKit agent rooms with no saved audio/transcript.
 Journal/AI owns voice authority; Consultation remains entitlement owner.
+The prospective [MB-871 amendment in ADR 0046](adr/0046-ai-voice-companion-contract.md#mb-871-bounded-voice-demo-pilot-amendment--2026-11-18)
+allows a default-off speech-unit demo for one or two named owners in one window
+of at most 24 hours, without creating a measurement campaign. Measured mode
+retains its separate cumulative fences; speech-unit policy and live activation
+still require Code Owner and runtime approval.
 MB-790's accepted [Text-to-Voice amendment](adr/0048-opt-in-text-voice-context.md)
 adds explicit selected-chat opt-in and Care Voice disclosure v2 reacceptance.
 It supersedes only the original no-Text-context clause prospectively; implicit
@@ -204,6 +209,8 @@ PLUS / PREMIUM
 
 MB-672 adds Care's owner-only `GET /api/v1/home-next-step`, embedding the unchanged guided journey with an ordered current-plan focus and bounded completed-plan context for web/native Home; see [ADR 0045](adr/0045-home-next-step-read.md) (`MB-HOME-NEXT-STEP-001`).
 
+Home reads the latest completed screening of either purpose: the guided journey's `latestScreening` (newest COMPLETED initial check or reassessment) decides `nextAction`, the severe notice, the safety card and the Support Guide (`supportGuideId`, `stage`), while the journey's episode fields stay on the initial check. Only that latest completed episode can prepare a Guide, so a reassessment produces its own Guide and an older episode returns `SCREENING_EPISODE_NOT_CURRENT`. Owner decision 2026-11-24. Initial check and reassessment remain separate persisted journeys per [ADR 0023](adr/0023-persist-guided-screening-episodes.md).
+
 ## 4. Support Guide versus SupportPlan
 
 The current distinction is mandatory:
@@ -267,8 +274,12 @@ Historical MB-386 v1 snapshots remain a compatibility baseline. MB-559 implement
 accepted 2026-10-21 for MB-645, governs early/partial and due review, separate
 sourced evidence, repeat thresholds, bounded practical options and explicit
 confirmation. The existing 14-local-day/pause cycle and adjacent 14-day UTC
-comparison periods remain distinct; review never expires or changes a plan
-automatically. Its runtime and consumer delivery remain subject to MB-645 gates.
+comparison periods remain distinct. The 2026-11-24 owner amendment pauses
+ordinary plan activities and reminders at `REVIEW_DUE` until a reassessment
+episode for that cycle completes; the plan remains `ACTIVE`, and only a later
+explicit keep/adjust/replace decision starts the next rhythm. Review never
+expires or completes, renews, or replaces a plan automatically. Its runtime and
+consumer delivery remain subject to MB-645 gates.
 
 ## 6. Specialist and consultation boundary
 

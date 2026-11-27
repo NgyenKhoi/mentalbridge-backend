@@ -131,8 +131,12 @@ text token budgets and consultation credits:
 | Package | Successful voice sessions per local day | Maximum session ceiling | Daily chargeable ACTIVE time |
 | ------- | --------------------------------------: | ----------------------: | ---------------------------: |
 | FREE    |                                       0 |               0 seconds |                    0 seconds |
-| PLUS    |                                       2 |             300 seconds |                  600 seconds |
-| PREMIUM |                                       3 |             600 seconds |                1,800 seconds |
+| PLUS    |                                      10 |             600 seconds |                  600 seconds |
+| PREMIUM |                                      10 |           1,800 seconds |                1,800 seconds |
+
+Since 2026-11-27 (owner) minutes are the budget: one call may use whatever is left of the day, and the session
+count only matches the fair-use cap of ten starts per day, so short calls never forfeit the remaining minutes.
+Migration `025_companion_voice_minutes_quota` raises the stored maxima to match.
 
 The authoritative day is frozen at admission in `Asia/Ho_Chi_Minh`; reset is
 00:00 with no rollover. Midnight never renews an in-flight session. An upgrade
@@ -281,3 +285,57 @@ The expanded closed DTOs require consumer regeneration. Attribute failure or
 staleness only changes presentation; a consumer must bound its hint age and
 fall back on disconnect/unknown state. No live provider usage or enablement is
 approved by this amendment. MB-782 merges before the MB-761 consumer PR.
+
+## MB-820 per-reply expression amendment — 2026-11-09
+
+The Voice reply may carry an optional server-validated `expression` from
+`neutral` or `comfort` only. Journal adds the field only when the turn request
+carries the exact header `X-MentalBridge-Voice-Capabilities: expression`;
+without it, the reply is byte-identical to the pre-MB-820 shape, so Agents that
+parse `VoiceReply` strictly keep working during a rolling release. The current
+Agent always declares the capability. A future value set needs a new capability
+token, never a silent enum widening.
+
+Text handoff turns and missing, invalid or unknown model output (including
+`warm` and `encourage`) are `neutral`. No keyword or transcript detection
+chooses or suppresses the tag; the model may only pick `neutral` or `comfort`,
+neither a smiling pose. The tag never authorizes a safety or business action.
+The spoken reply and its tag share the existing live-lease replay snapshot.
+Voice names itself Mầm. Follow-up: `warm` and `encourage` wait for a
+Care-owned trusted per-turn safety source.
+
+The admitted Agent participant publishes `mb.mam.expression` with the official
+`lk.agent.state` in one serialized attribute update at first audio playout,
+after authority checks. Its value while speaking is `neutral` or `comfort`; a
+missing reply tag becomes `neutral`. While the Agent is still connected and
+admitted, every non-speaking state, interruption, mute, cancel, failed or
+expired reply, stop, or new turn sets `mb.mam.expression` to the empty string
+on a best-effort basis. On room reconnect or disconnect the Agent can no longer
+write, so the clear is not guaranteed: the Web consumer must reset expression
+to neutral on leaving `speaking`, agent disconnect, room reconnect or
+disconnect, freshness timeout, dialog close or session epoch change, without
+relying on the clear write. A consumer reads both keys from the same
+admitted-participant snapshot and accepts a non-neutral value only with a
+fresh `speaking` state. Attributes contain no transcript, identifier, or safety
+metadata. Failed display writes do not block the call.
+
+## MB-871 bounded Voice demo pilot amendment — 2026-11-18
+
+The owner selected a prospective, default-off plain speech-unit demo for one or
+two unique named owners in one explicitly configured positive window of at most
+24 hours. It uses the existing approved Bedrock ConverseStream route, Voice
+consent, paid entitlement, global capacity, per-owner admission, product quota,
+session turn and time limits, fresh publication authorization, and Agent TTS
+budget. It neither creates nor resets an MB-862 measurement campaign. A bound
+measurement profile retains its 30-minute window, 300 output tokens, durable
+hash-bound worker claim and cumulative turn/voice/TTS reservations. Plain mode
+retains the 500 combined-character speech-unit limit without a campaign TTS
+reservation. The internal speech-unit contract and policy describe both modes.
+
+Presence-checked owner heartbeat may activate CONNECTING after a late join,
+using the same attempt/lease/sequence and fenced transition as MEDIA_READY.
+Sanitized presence and create-room/create-dispatch operation diagnostics identify
+failed establishment without logging identities, credentials or provider bodies.
+These changes do not approve the speech-unit early-publication safety difference
+or start a staging window. Code Owner policy review and separate runtime approval
+remain required. No public API, persisted shape or historical campaign changes.

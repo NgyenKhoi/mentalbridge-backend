@@ -5,6 +5,10 @@ spring:
     url: ${CARE_DB_URL}
     username: ${CARE_DB_USERNAME}
     password: ${CARE_DB_PASSWORD}
+    hikari:
+      data-source-properties:
+        tcpKeepAlive: true
+        options: -c idle_in_transaction_session_timeout=30s
   jpa:
     hibernate:
       ddl-auto: validate
@@ -46,6 +50,8 @@ mentalbridge:
     voice-consent:
       journal-service-token: ${CARE_VOICE_JOURNAL_SERVICE_TOKEN:}
       idempotency-hmac-key: ${CARE_IDEMPOTENCY_HMAC_KEY}
+    support-plan-reminder:
+      service-token: ${CARE_SUPPORT_PLAN_REMINDER_SERVICE_TOKEN:}
     jwt:
       issuer: ${IDENTITY_JWT_ISSUER}
       audience: ${IDENTITY_JWT_AUDIENCE}

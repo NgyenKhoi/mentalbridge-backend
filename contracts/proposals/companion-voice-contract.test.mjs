@@ -97,6 +97,41 @@ function positiveExample(schema) {
   return structuredClone(example.value);
 }
 
+test("measurement binding is optional for legacy claims and strict for bounded worker leases", () => {
+  const claim = component("AgentClaim"),
+    lease = component("AgentLease");
+  const id = "11111111-1111-4111-8111-111111111111";
+  const oldClaim = { attemptId: id, dispatchId: id };
+  const oldLease = {
+    voiceSessionId: id,
+    attemptId: id,
+    leaseId: id,
+    validUntil: "2030-01-01T00:00:10Z",
+    hardStopAt: "2030-01-01T00:04:00Z",
+    policyVersion: "companion-voice-policy-v1",
+  };
+  assertValid(claim, oldClaim, "legacy claim");
+  assertValid(lease, oldLease, "legacy lease");
+  assertValid(
+    claim,
+    { ...oldClaim, measurementHash: "h".repeat(43) },
+    "bound claim",
+  );
+  const measurement = {
+    configHash: "h".repeat(43),
+    ttsCharacters: 2000,
+    voiceId: "8e8f222d-c817-4cc5-822b-8bf76ca7e98d",
+  };
+  assertValid(lease, { ...oldLease, measurement }, "bound lease");
+  for (const changed of [
+    { ...measurement, configHash: "short" },
+    { ...measurement, ttsCharacters: 4001 },
+    { ...measurement, voiceId: "invalid" },
+    { ...measurement, transcript: "synthetic-private-canary" },
+  ])
+    assert.equal(lease({ ...oldLease, measurement: changed }), false);
+});
+
 test("Voice proposal resolves OpenAPI 3.1 and strict-compiles every component", () => {
   assert.equal(api.openapi, "3.1.0");
   for (const name of Object.keys(api.components.schemas))
@@ -107,8 +142,8 @@ test("Web duration previews enforce policy caps and fail closed on denied eligib
   const validate = component("Eligibility");
   const value = positiveExample("Eligibility");
   for (const [packageCode, maxSessionSeconds] of [
-    ["PLUS", 300],
-    ["PREMIUM", 600],
+    ["PLUS", 600],
+    ["PREMIUM", 1800],
   ]) {
     const preview = {
       ...value,
@@ -230,15 +265,15 @@ test("policy fixes finite independent package quotas and the Vietnamese quota da
     },
     PLUS: {
       voiceEligible: true,
-      sessionsPerDay: 2,
+      sessionsPerDay: 10,
       dailySeconds: 600,
-      perSessionSeconds: 300,
+      perSessionSeconds: 600,
     },
     PREMIUM: {
       voiceEligible: true,
-      sessionsPerDay: 3,
+      sessionsPerDay: 10,
       dailySeconds: 1800,
-      perSessionSeconds: 600,
+      perSessionSeconds: 1800,
     },
   });
   assert.equal(policy.limits.globalSessions, 2);
@@ -558,6 +593,34 @@ test("retryable owner commands and model turns require UUID idempotency keys", (
     assertValid(validate, "11111111-1111-4111-8111-111111111111", route);
     assert.equal(validate("not-an-idempotency-uuid"), false, route);
   }
+});
+
+test("MB-820 expression is negotiated by an optional exact capability header and closed to neutral or comfort", () => {
+  const operation =
+    api.paths["/internal/v1/ai-companion/voice-sessions/{voiceSessionId}/turns"]
+      .post;
+  const capability = operation.parameters.find(
+    (item) =>
+      item.in === "header" && item.name === "X-MentalBridge-Voice-Capabilities",
+  );
+  assert.ok(capability);
+  assert.equal(capability.required, false);
+  const validateHeader = compile(capability.schema);
+  assertValid(validateHeader, "expression", "capability");
+  for (const value of ["", "EXPRESSION", "expression,warm"])
+    assert.equal(validateHeader(value), false, value);
+  const reply = api.components.schemas.VoiceReply;
+  assert.deepEqual(reply.properties.expression.enum, ["neutral", "comfort"]);
+  assert.equal(reply.required.includes("expression"), false);
+  assert.equal(reply.additionalProperties, false);
+  const validate = component("VoiceReply");
+  const value = positiveExample("VoiceReply");
+  for (const expression of ["neutral", "comfort"])
+    assertValid(validate, { ...value, expression }, expression);
+  for (const expression of ["warm", "encourage", "excited", ""])
+    assert.equal(validate({ ...value, expression }), false, expression);
+  const { expression: _omitted, ...legacy } = value;
+  assertValid(validate, legacy, "pre-MB-820 reply");
 });
 
 test("worker reporting endpoint rejects owner-to-worker dispatch, stop and lease commands", () => {

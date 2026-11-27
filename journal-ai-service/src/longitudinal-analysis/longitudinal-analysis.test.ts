@@ -37,6 +37,11 @@ import {
   type LongitudinalSourceRevision,
   type LongitudinalTerminalReason,
 } from "./longitudinal-analysis.js";
+import {
+  LONGITUDINAL_PROMPT_VERSION,
+  longitudinalPrompt,
+  longitudinalPromptVersions,
+} from "../prompts/longitudinal.js";
 
 class MemoryRepository implements LongitudinalAnalysisRepository {
   readonly jobs: LongitudinalAnalysisJob[] = [];
@@ -223,7 +228,7 @@ class FixedRouter implements LongitudinalModelRouter {
       providerApprovalVersion: "local-deterministic-v1",
       provider: "DETERMINISTIC_FAKE",
       model: "deterministic-reflection-v1",
-      promptVersion: "longitudinal-v1",
+      promptVersion: "longitudinal-v2",
       inputCostMicroUsdPerMillionTokens: 0,
       outputCostMicroUsdPerMillionTokens: 0,
     };
@@ -258,7 +263,6 @@ const configuration = {
   NODE_ENV: "test",
   LOG_LEVEL: "silent",
   SERVICE_NAME: "journal-ai-service",
-  ANALYSIS_ENABLED: true,
   ANALYSIS_POLL_INTERVAL_MS: 10_000,
   ANALYSIS_LEASE_MS: 35_000,
   JOURNAL_IDEMPOTENCY_HMAC_KEY: Buffer.alloc(32, 4),
@@ -425,6 +429,36 @@ void test("persists sufficient exact-source evidence and exposes a minimized Car
       ),
     NotFoundException,
   );
+});
+
+void test("normalizes longitudinal signal overflow before validation", async () => {
+  const value = subject(
+    new SequenceConsent([granted, granted, granted]),
+    new SequenceProvider([
+      {
+        ...normalized,
+        contextSignals: [
+          "  ",
+          ...Array.from({ length: 14 }, () => `  ${"b".repeat(70)}  `),
+        ],
+        changesComparedWithPreviousPeriod: [
+          { signal: "  ", direction: "SIMILAR" },
+          { signal: `  ${"c".repeat(70)}  `, direction: " MORE_FREQUENT " },
+        ],
+      },
+    ]),
+  );
+  value.repository.selectedSources = sources(3, 3);
+  await value.service.create(request("longitudinal-normalization"));
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.status, "SUCCEEDED");
+  const result = value.repository.results[0]?.result;
+  assert.ok(result);
+  assert.equal(result.contextSignals.length, 12);
+  assert.equal(result.contextSignals[0], "b".repeat(64));
+  assert.deepEqual(result.changesComparedWithPreviousPeriod, [
+    { signal: "c".repeat(64), direction: "MORE_FREQUENT" },
+  ]);
 });
 
 void test("forces sparse and imbalanced comparisons to INSUFFICIENT_DATA", async () => {
@@ -710,4 +744,23 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
       reason === "REVOKED" ? "CONSENT_REVOKED" : "CONSENT_REQUIRED",
     );
   }
+});
+
+void test("longitudinal-v2 asks for short Vietnamese user-facing labels and keeps v1 readable", () => {
+  const prompt = longitudinalPrompt([], {
+    previousPeriodJournalEntryCount: 3,
+    currentPeriodJournalEntryCount: 3,
+    sufficientForComparison: true,
+  });
+  assert.equal(prompt.version, "longitudinal-v2");
+  assert.equal(LONGITUDINAL_PROMPT_VERSION, "longitudinal-v2");
+  assert.deepEqual(longitudinalPromptVersions, [
+    "longitudinal-v1",
+    "longitudinal-v2",
+  ]);
+  assert.match(prompt.system, /short Vietnamese phrase/);
+  assert.match(prompt.system, /at most 40 characters/);
+  assert.match(prompt.system, /no English, no diagnosis/);
+  assert.match(prompt.system, /changesComparedWithPreviousPeriod\[\]\.signal/);
+  assert.match(prompt.system, /Giấc ngủ khó/);
 });

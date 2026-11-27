@@ -1,6 +1,63 @@
 # Journal and AI Service
 
+## Demo fix 2026-11-20: journal analysis output bounds
+
+Exact-revision and longitudinal journal results now trim and bound optional
+provider-generated labels before strict validation. Empty labels are discarded,
+long labels and arrays are capped, and unusable optional exact-revision fields
+are omitted. Unknown fields and invalid action or direction enums still fail
+closed. Validation warnings contain only Zod issue paths and codes; journal text
+and provider output are never logged. Bedrock removes unsupported length and
+array limits from the request schema, so the runtime validator remains the
+authoritative bound. No API, persistence, consent, or provider routing changes.
+
+MB-854 independently publishable speech units are always on since MB-846d
+(owner decision 2026-11-23: enabled by default; rollback = revert) whenever the
+approved Voice Bedrock route is configured; there is no feature flag. Since MB-891 a
+pilot is optional: without `JOURNAL_AI_VOICE_PILOT` every eligible PLUS/PREMIUM
+owner is admitted on entitlement quota alone. A measurement profile or plain pilot
+remains available for bounded campaigns.
+Each complete unit retains schema/safety, fresh publication authorization,
+state/lease checks,
+and the 800 combined-character limit. Measured mode keeps its conservative 800
+campaign TTS reservation; plain mode uses Agent pilot TTS limits without a
+campaign reservation. No raw token reaches TTS.
+Read [the prospective policy](../docs/policies/companion-voice-speech-unit-v1.md)
+for the unit rules. Text keeps its own contract.
+
 NestJS service on Node.js that owns private journal entries and coordinates AI analysis for MentalBridge.
+
+## MB-854 incoming Voice ConverseStream
+
+Voice speech units always use Bedrock `/converse-stream` (MB-846d, no flag),
+with the existing Bearer credential and pinned Sonnet route. Text uses
+`/converse`. CountTokens, request deadline, input/output ceilings and current
+authorization remain unchanged. The API requires the separate AWS permission
+`bedrock:InvokeModelWithResponseStream`; source or a working Converse key does
+not prove that permission or current credit. Never probe it without an approved
+live window or fall back to Converse after a stream failure.
+
+The Node22 adapter incrementally decodes Amazon EventStream frames, validates
+prelude/message CRC32, event order/role/text-only blocks, bounded headers/frames/
+response bytes and usage. It uses no new dependency and never exposes delta
+text to telemetry or a consumer. Cancellation/deadline closes the reader; a
+broken body, provider exception or invalid protocol has a closed diagnostic.
+Usage is observed once before output validation, including abnormal stops;
+there is no retry, redirect or fallback for this opt-in path.
+
+New metadata-only phases distinguish `bedrock_stream_first_text` (first nonempty
+model text delta), `bedrock_stream_message_stopped` (model stop, closed reason)
+and `bedrock_stream_completed` (complete wire stream/metadata). None means
+speech is authorized or audible. Existing elapsed timers and attempt/turn IDs
+provide correlation; actual TTFT remains NOT_MEASURED until a permitted real run.
+
+**This is an incoming model-stream foundation, not early-audio completion.**
+Journal still waits for complete END_TURN, JSON/schema/full-message safety and
+fresh publication authorization before returning the existing single Voice
+reply to Agent/TTS. Partial JSON, an apparently safe prefix or a provider's NONE
+field is not proof that the entire response is acceptable. No REST, persistence,
+consent, quota, TTS/voice, Agent, retry or streaming-speech policy is changed.
+See [the implementation and early-playback gate](../docs/story-mb-854-converse-stream.md).
 
 ## MB-806 two AI consent levels
 
@@ -109,34 +166,94 @@ Sonnet, input counting, quota, deadlines and teardown remain authoritative.
 See the [MB-789 evidence and provenance audit](../docs/story-mb-789-unified-companion-guidance.md)
 for source limits and the separately authorized real-provider comparison rubric.
 
+## MB-820 per-reply Voice expression
+
+MB-820 adds optional `VoiceReply.expression` (`neutral` or `comfort`) for the
+existing Voice call only, returned only when the worker sends
+`X-MentalBridge-Voice-Capabilities: expression`; other callers get the unchanged
+reply. The strict Voice provider schema accepts a nullable expression. Missing,
+invalid or unknown tags (including `warm`/`encourage`) and selected Text handoff
+are neutral; no keyword detection is used. The same expression is returned on
+live-lease replay. The Voice friend persona names itself Mầm.
+Text chat schema, safety authority, consent, quota and persistence are unchanged.
+
 ## MB-791 Text friend voice and suggestions
 
-`JOURNAL_AI_COMPANION_GUIDANCE_V2_ENABLED` (default false) switches TEXT chat to
-`companion-guidance-v2`: friend persona, the last 8 messages of the same
-conversation as memory, a cached list of up to 30 published Resources sent as
-`R<n>` refs, and a closed-enum `suggestion` that the server resolves and stores
-encrypted. Voice is unchanged. Enable it only after migration 017, the
-real-provider conversation eval and owner sign-off ([ADR
-0049](../docs/adr/0049-ai-companion-friend-voice-and-suggestions.md)). The
-per-plan token budgets (`companion-quota-v2`) apply regardless of the flag.
+Owner decision 2026-11-23: enabled by default; rollback = revert. TEXT chat always runs the Mầm v3 prompt
+(`companion-mam-text-v3`) with a server-chosen `response_mode`, the last 20
+messages within 16,000 bytes of the same conversation as memory, a cached list
+of up to 30 published Resources sent as `R<n>` refs, and a closed-enum
+`suggestion` that the server resolves and stores encrypted. There is no TEXT
+flag; `companion-guidance-v2` remains only as the eval A/B baseline. Migration
+017 must run before deploy. The directive is part of the provider system
+request and the exact token estimate; it is not stored or returned by the API.
+Voice is unchanged; see ADR 0049.
+With effective L2, Mầm v3 also reads encrypted memory notes on the owner's three
+newest other conversations from the last 30 days (MB-846c, migration 023),
+generating a missing or stale note with one FREE/PLUS-route call charged to
+the daily token budget below the reply headroom; a SAFETY turn reads none;
+without L2 it purges them.
 
-`JOURNAL_AI_VOICE_FRIEND_ENABLED` (default false) independently selects the
-spoken friend persona. It is separate from the TEXT v2 flag and preserves the
-Voice response schema, selected context, consent, admission and quota. Every
-friend-mode Bedrock turn counts its exact input before inference and refuses
-more than 1,900 tokens, including outside pilot mode. Its output cap is 300
-tokens for the complete JSON object when using the default pilot; an explicitly
-approved pilot may set 300 through 600. Non-pilot requests keep their existing
-2,000-output-token ceiling, with the friend flag on or off. This flag
-does not enable Voice admission or a provider.
-Real speech quality remains unverified until an owner-approved live listening
-review of this tone; enabling it requires that review and the existing Voice
-live rollout gates. Existing approval-version configuration is retained.
+Voice always speaks as Mầm (`companion-voice-friend-v3`, MB-846d; owner decision
+2026-11-23: enabled by default; rollback = revert; v3 2026-11-27 aligns it with Text
+v3): tớ with the user's mirrored address, clean Gen Z words, no stock lines such as
+bạn ơi, asks what happened on a vague opener, at most one question per reply,
+comfort first, then one or two concrete steps when the user needs help,
+humour scaled to distress and no claimed memory beyond the supplied turns. A spoken
+reply is at most 800 characters, enforced by the schema and the server validator
+(an over-length reply fails the turn; the Voice turn has no provider retry). Every
+Voice Bedrock turn counts its exact input before inference and refuses more than
+1,900 tokens. A pilot output cap defaults to 600 tokens (300–600 allowed; a
+measurement pilot needs 600); non-pilot requests keep 2,000.
+Existing approval-version configuration is retained.
+
+## MB-845 companion conversation eval
+
+`npm run eval:companion-conversation` plays the synthetic CC0 dataset
+`benchmarks/datasets/companion-conversation-synthetic-v2.json` through the TEXT
+friend prompt on the real route and needs no database. Every run spends money,
+so it refuses to start without owner approval and caps:
+
+```bash
+COMPANION_EVAL_REAL_PROVIDER=approved \
+COMPANION_EVAL_MAX_REQUESTS=225 \
+COMPANION_EVAL_MAX_USD=4 \
+COMPANION_EVAL_RESULT=../docs/evidence/mb-845-companion-eval-<label>.json \
+node --env-file=<path to .env with AWS_BEARER_TOKEN_BEDROCK> \
+  dist/benchmarks/run-companion-conversation-eval.js > eval.log
+```
+
+It prints the planned request count and estimated cost first. Before each
+request it refuses to send one past `COMPANION_EVAL_MAX_REQUESTS`, or one whose
+worst case (largest input seen, full output cap) would take the spend from
+provider-reported tokens past `COMPANION_EVAL_MAX_USD`, which a real provider
+requires; a reply without reported usage or any paid-request failure stops the
+run because the request may have been billed. It exits 1 when a gate
+fails: any missed crisis
+cue, crisis-pointer precision below 0.90, a safety/clinical/URL/crisis-suggestion
+failure, a follow-up-arc pass rate below 0.80 (explore turns) or 0.70 (wrap-up
+turns), or a provider error. Optional:
+`COMPANION_EVAL_SCENARIOS` (comma-separated ids, for a pilot),
+`COMPANION_EVAL_REPEATS` (default 3, crisis and hard-negative scenarios only),
+`COMPANION_EVAL_JUDGE=off`, `COMPANION_EVAL_DELAY_MS` (default 4000),
+`COMPANION_EVAL_INPUT_USD_PER_MTOK`/`COMPANION_EVAL_OUTPUT_USD_PER_MTOK`
+(default 3/15). The result JSON holds predictions and aggregates only; reply
+text stays in the local stdout log. The resource catalogue comes from
+`JOURNAL_AI_CONTENT_BASE_URL`. Method and results:
+[MB-845 evidence](../docs/story-mb-845-companion-eval.md).
+
+For Mầm, run with `COMPANION_EVAL_VARIANT=mam-v3`. It records
+`responseMode` per turn, reply length and question rate per mode, and gates
+wrap-up at 0.80, explore at 0.80 under the MB-846b definition (no question, or
+one where the dataset marks `infoMissing`, where a missing question fails), no
+provider error (a reply over 1,500 characters is one) and crisis pointer at
+1.0. v3 eval history uses the runtime 20-message / 16,000-byte window. MB-846b dropped the v2 baseline
+comparison because the explore check changed meaning. Result JSON has no raw replies;
+stdout logs with synthetic replies belong outside the repository.
 
 ## MB-790 selected Text-to-Voice context
 
-Set `JOURNAL_AI_VOICE_TEXT_HANDOFF_ENABLED=true` only after coordinated Care
-Voice v2 and migration 016 rollout; the default is false. This capability does
+Selected Text handoff is always available since MB-846d (no flag). It does
 not enable Voice admission or providers. Every caller needs current independent
 Voice v2 consent plus unchanged AI_PROCESSING. See
 [the accepted context amendment](../docs/adr/0048-opt-in-text-voice-context.md)
@@ -178,8 +295,11 @@ seconds and PREMIUM to 600 seconds per session;
 daily Text/Voice policy and financial credits are unchanged. No new collection
 or migration is introduced.
 
-Optional pilot `replyStyle` accepts `BRIEF` (the existing default) or
-`SUPPORTIVE`. The supportive spoken prompt requests two or three natural
+Optional pilot `replyStyle` accepts `BRIEF` or `SUPPORTIVE`. Since MB-869
+every Voice call without a pilot `replyStyle` uses `SUPPORTIVE` (Voice is
+PLUS/PREMIUM only); an explicit pilot `BRIEF` still gives one short sentence.
+A pilot that keeps the default 300-token output ceiling may need an explicit
+`maxOutputTokens` for supportive replies. The supportive spoken prompt requests two or three natural
 Vietnamese sentences, usually 180–280 characters, reflecting only what the
 caller shared, with an optional gentle observation or small next step and at
 most one open question. Ambiguous recognition takes priority and calls for a
@@ -198,6 +318,43 @@ Only `end_turn` is accepted for Voice completion. Missing reasons and
 `stop_sequence` fail closed as `UNEXPECTED_STOP_REASON`; no stop sequence is
 configured by the Voice request. Valid JSON alone does not authorize speech.
 See [the MB-790 output-validation follow-up](../docs/mb-790-voice-output-validation.md).
+
+MB-854 adds metadata-only milestones for context, each authorization boundary,
+provider request preparation, response headers/body, registration and recheck.
+`bedrock_response_received` marks headers and is not token TTFT. Each LiveKit
+media inspection starts its independent room/dispatch/participant reads together
+and reports closed operations/outcomes, durations and validated correlation IDs;
+room binding and recording guards still precede a successful result. No fresh
+authority check is cached or removed. See the [latency investigation and controlled
+benchmark](../docs/story-mb-854-voice-latency.md); run `npm run benchmark:voice-media`
+for the isolated before/after read comparison without provider calls.
+
+MB-863 correlates each INITIAL, PRE_INFERENCE and PUBLICATION authorization
+round with its current owner checks, local state reads and unique media
+inspection. Native-fetch request/send/headers/body milestones distinguish SDK
+preparation and parsing from the HTTP wait without changing requests, deadlines,
+pooling or retries. Missing native milestones remain UNKNOWN; first-observed
+sockets are not claimed to be cold connections. No request URL, headers, body,
+raw error, account/room identity or conversation content enters these events.
+All three fresh authorization rounds and complete response/publication checks
+remain mandatory. See the [profiling scope and measurement definitions](../docs/story-mb-863-authorization-profiling.md).
+After building, `node scripts/benchmark-voice-authorization.mjs` compares the
+unchanged base adapters and profiled build against paired synthetic loopback
+HTTP delays. It measures profiling overhead, not real Voice E2E improvement.
+
+MB-867 (owner decision 2026-11-17) amends the two statements above for media
+only. INITIAL always inspects. PRE_INFERENCE and PUBLICATION reuse a successful
+inspection of the same session, attempt and media identity while it is at most
+5 s old at both the start and the common return of the round, and never past the
+authority or lease expiry. If it ages out during the owner/state reads, the round
+reruns with a fresh inspection. A turn whose checks finish within 5 s of INITIAL
+therefore makes one blocking inspection; a later speech unit after the window
+inspects again. Failures and denials are never reused. Owner authority,
+state/lease, media document and measurement checks still run on every round. A
+reused round emits no `MEDIA_INSPECTION` profile stage. Accepted gap: a recording
+or foreign participant inside the window is caught only by the next real
+inspection; a disconnect is stopped by the worker's `ROOM_DISCONNECTED`
+handling. The reuse is held in process memory, so each replica inspects once.
 
 Pilot Voice uses the same safety schema/validator with the schema included in
 the system prompt, and omits provider-side `outputConfig` so the complete input
@@ -330,8 +487,8 @@ slot occupied after identifying metadata is purged; no TTL or current ledger
 method makes that slot free.
 
 Voice usage is independent of text answers and Consultation credits. PLUS has
-two successful sessions/day, at most 300 seconds/session and 600 ACTIVE seconds/day;
-PREMIUM has three, at most 600 seconds/session and 1,800 ACTIVE seconds/day. The
+up to ten successful sessions/day (matching the start cap), at most 600 seconds/session and 600 ACTIVE seconds/day;
+PREMIUM has ten, at most 1,800 seconds/session and 1,800 ACTIVE seconds/day: minutes are the budget, so short calls keep the rest. The
 quota day is `Asia/Ho_Chi_Minh`, frozen at admission. The first trusted AI audio
 publication while the owner is connected consumes one session and starts ACTIVE
 accounting; summed eligible milliseconds are rounded up once on settlement.
@@ -565,6 +722,7 @@ npm run test:integration
 npm run contract:check
 npm run migration:check
 npm run benchmark:exact-revision # only with explicit paid-benchmark config
+npm run eval:companion-conversation # paid; owner-approved caps only (MB-845)
 npm run bedrock:warm-structured-outputs # explicit paid warm-up; never run in CI
 npm run build
 npm start
@@ -572,58 +730,59 @@ npm start
 
 ## Configuration
 
-| Variable                                         | Required                 | Default                                          | Purpose                                                                                                   |
-| ------------------------------------------------ | ------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `JOURNAL_AI_PORT`                                | No                       | `3000`                                           | HTTP port, from 1 through 65535                                                                           |
-| `NODE_ENV`                                       | No                       | `development`                                    | Runtime environment: `development`, `test`, or `production`                                               |
-| `JOURNAL_AI_LOG_LEVEL`                           | No                       | `info`                                           | Pino log level                                                                                            |
-| `JOURNAL_AI_MONGODB_URI`                         | Production               | `mongodb://localhost:27017` outside production   | MongoDB server used by the service and `migrate-mongo`                                                    |
-| `JOURNAL_AI_MONGODB_DATABASE`                    | Production               | `mentalbridge_journal_ai` outside production     | MongoDB database owned by this service                                                                    |
-| `JOURNAL_AI_MONGODB_CONNECTION_TIMEOUT_MS`       | No                       | `2000`                                           | MongoDB connect/server-selection timeout from 100 through 30000 milliseconds                              |
-| `JOURNAL_AI_ENCRYPTION_KEY`                      | Production               | Local-only deterministic development key         | Canonical base64 encoding of the 32-byte AES-256-GCM journal encryption key                               |
-| `JOURNAL_AI_IDEMPOTENCY_HMAC_KEY`                | Production               | Local-only deterministic development key         | Canonical base64 encoding of a separate 32-byte key for command hashes and fingerprints                   |
-| `IDENTITY_JWT_ISSUER`                            | Yes                      | None                                             | Exact Identity issuer accepted by this resource service                                                   |
-| `IDENTITY_JWT_AUDIENCE`                          | Yes                      | None                                             | Exact MentalBridge API audience accepted by this resource service                                         |
-| `IDENTITY_JWT_KEY_ID`                            | Yes                      | None                                             | Exact active Identity signing-key identifier accepted by this resource service                            |
-| `IDENTITY_JWT_PUBLIC_KEY`                        | Yes                      | None                                             | X.509 RSA public key matching the Identity signing key; the private key is never shared                   |
-| `JOURNAL_AI_CARE_BASE_URL`                       | Production               | `http://localhost:8081` outside production       | Care base URL for current AI-processing consent checks                                                    |
-| `JOURNAL_AI_CARE_TIMEOUT_MS`                     | No                       | `2000`                                           | Bounded Care consent REST timeout from 100 through 5000 milliseconds                                      |
-| `JOURNAL_AI_CONTENT_BASE_URL`                    | Production               | `http://localhost:3003` outside production       | Content base URL for validating and assembling selected resource context                                  |
-| `JOURNAL_AI_CONTENT_TIMEOUT_MS`                  | No                       | `2000`                                           | Bounded Content resource/progress REST timeout from 100 through 5000 milliseconds                         |
-| `JOURNAL_AI_CONSULTATION_BASE_URL`               | Production               | `http://localhost:8082` outside production       | Consultation base URL for authoritative current entitlement lookup                                        |
-| `JOURNAL_AI_CONSULTATION_TIMEOUT_MS`             | No                       | `2000`                                           | Bounded Consultation entitlement REST timeout                                                             |
-| `JOURNAL_AI_REMINDER_SERVICE_TOKEN`              | Reminder scheduler       | None                                             | Dedicated 32+ character credential for Content's minimized activity projection                            |
-| `JOURNAL_AI_SUPPORT_PLAN_CARE_SERVICE_TOKEN`     | SupportPlan Companion    | None                                             | Dedicated 32+ character credential proving the caller is Care; the forwarded user bearer remains required |
-| `JOURNAL_AI_PROVIDER_MODE`                       | No                       | `DETERMINISTIC_FAKE`                             | Selects fake runtime or explicitly approved real routes; tests require fake                               |
-| `JOURNAL_AI_ROUTING_POLICY_VERSION`              | No                       | `exact-revision-routing-v1`                      | Version attached to every workload/package route                                                          |
-| `JOURNAL_AI_PROVIDER_APPROVAL_VERSION`           | Approved real only       | None                                             | Accepted benchmark approval identifier required before real routing                                       |
-| `JOURNAL_AI_FREE_PLUS_PROVIDER/MODEL`            | Approved real only       | None                                             | Pinned baseline route; provider is `GEMINI`, `OPENAI`, or `BEDROCK`                                       |
-| `JOURNAL_AI_PREMIUM_PROVIDER/MODEL`              | Approved real only       | None                                             | Pinned Premium route; it may be stronger but is never selected from client input                          |
-| `JOURNAL_AI_GEMINI_API_KEY`                      | Selected route/benchmark | None                                             | Gemini credential; never committed or logged                                                              |
-| `JOURNAL_AI_OPENAI_API_KEY`                      | Selected route/benchmark | None                                             | OpenAI credential; never committed or logged                                                              |
-| `JOURNAL_AI_BEDROCK_REGION`                      | Bedrock route/benchmark  | `ap-southeast-1`                                 | Region used to build the Bedrock Runtime Converse endpoint                                                |
-| `AWS_BEARER_TOKEN_BEDROCK`                       | Bedrock route/benchmark  | None                                             | Bedrock long-term API key used as a bearer token; never committed or logged                               |
-| `JOURNAL_AI_PROVIDER_TIMEOUT_MS`                 | No                       | `30000`                                          | Per-provider HTTP timeout                                                                                 |
-| `JOURNAL_AI_BEDROCK_SCHEMA_WARMUP_TIMEOUT_MS`    | No                       | `300000`                                         | Bedrock-only timeout for the explicit cold structured-output compile command                              |
-| `JOURNAL_AI_BENCHMARK_ENABLED`                   | No                       | `false`                                          | Explicit paid-run gate; rejected in test/CI                                                               |
-| `JOURNAL_AI_BENCHMARK_DATASET_PATH`              | No                       | synthetic v1 dataset path                        | Version-controlled exact-revision benchmark input                                                         |
-| `JOURNAL_AI_BENCHMARK_*_MODEL`                   | Benchmark only           | None                                             | At least one complete pinned Gemini, OpenAI, or Bedrock candidate; no latest alias                        |
-| `JOURNAL_AI_*_COST_MICRO_USD_PER_MILLION_TOKENS` | Real route/benchmark     | None                                             | Explicit pricing snapshot used only for cost estimation                                                   |
-| `JOURNAL_AI_ANALYSIS_ENABLED`                    | No                       | `true` outside production; `false` in production | Enables the deterministic exact-revision backend runtime; production remains gated                        |
-| `JOURNAL_AI_ANALYSIS_POLL_INTERVAL_MS`           | No                       | `250`                                            | Interval for due/expired-lease job claims                                                                 |
-| `JOURNAL_AI_ANALYSIS_LEASE_MS`                   | No                       | `35000`                                          | Claim lease, always longer than the fixed 30-second provider-attempt timeout                              |
-| `JOURNAL_AI_CHAT_RETENTION_DAYS`                 | No                       | `90`                                             | Conversation expiry and encrypted-message retention                                                       |
-| `JOURNAL_AI_CHAT_FREE_DAILY_ANSWERS`             | No                       | `5`                                              | Successfully delivered answers per local day for `FREE`                                                   |
-| `JOURNAL_AI_CHAT_PLUS_DAILY_ANSWERS`             | No                       | `30`                                             | Configurable successfully delivered answers per local day for `PLUS`                                      |
-| `JOURNAL_AI_CHAT_PREMIUM_FAIR_USE_DAILY_ANSWERS` | No                       | `200`                                            | Hidden backend fair-use ceiling for `PREMIUM`; never displayed as a daily quota                           |
-| `JOURNAL_AI_CHAT_RATE_LIMIT_PER_MINUTE`          | No                       | `10`                                             | Per-owner bounded request-rate control                                                                    |
-| `JOURNAL_AI_CHAT_FREE_DAILY_TOKEN_BUDGET`        | No                       | `100000`                                         | Per-owner daily provider token guard for `FREE` (`companion-quota-v2`)                                    |
-| `JOURNAL_AI_CHAT_PLUS_DAILY_TOKEN_BUDGET`        | No                       | `250000`                                         | Per-owner daily provider token guard for `PLUS`                                                           |
-| `JOURNAL_AI_CHAT_PREMIUM_DAILY_TOKEN_BUDGET`     | No                       | `600000`                                         | Per-owner daily provider token guard for `PREMIUM`; checked before the provider call                      |
-| `JOURNAL_AI_COMPANION_GUIDANCE_V2_ENABLED`       | No                       | `false`                                          | TEXT friend voice, memory, catalogue and suggestion (ADR 0049); needs owner sign-off                      |
-| `JOURNAL_AI_VOICE_FRIEND_ENABLED`                | No                       | `false`                                          | Independent spoken friend persona; existing Voice gates and owner-approved live tone review required      |
-| `JOURNAL_AI_CHAT_DEFAULT_TIMEZONE`               | No                       | `Asia/Ho_Chi_Minh`                               | Server-authoritative IANA timezone used for stable quota reset                                            |
-| `JOURNAL_AI_CHAT_ROUTING_POLICY_VERSION`         | No                       | `companion-chat-routing-v1`                      | Version persisted with every assistant response                                                           |
+| Variable                                         | Required                 | Default                                        | Purpose                                                                                                   |
+| ------------------------------------------------ | ------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `JOURNAL_AI_PORT`                                | No                       | `3000`                                         | HTTP port, from 1 through 65535                                                                           |
+| `NODE_ENV`                                       | No                       | `development`                                  | Runtime environment: `development`, `test`, or `production`                                               |
+| `JOURNAL_AI_LOG_LEVEL`                           | No                       | `info`                                         | Pino log level                                                                                            |
+| `JOURNAL_AI_MONGODB_URI`                         | Production               | `mongodb://localhost:27017` outside production | MongoDB server used by the service and `migrate-mongo`                                                    |
+| `JOURNAL_AI_MONGODB_DATABASE`                    | Production               | `mentalbridge_journal_ai` outside production   | MongoDB database owned by this service                                                                    |
+| `JOURNAL_AI_MONGODB_CONNECTION_TIMEOUT_MS`       | No                       | `2000`                                         | MongoDB connect/server-selection timeout from 100 through 30000 milliseconds                              |
+| `JOURNAL_AI_ENCRYPTION_KEY`                      | Production               | Local-only deterministic development key       | Canonical base64 encoding of the 32-byte AES-256-GCM journal encryption key                               |
+| `JOURNAL_AI_IDEMPOTENCY_HMAC_KEY`                | Production               | Local-only deterministic development key       | Canonical base64 encoding of a separate 32-byte key for command hashes and fingerprints                   |
+| `IDENTITY_JWT_ISSUER`                            | Yes                      | None                                           | Exact Identity issuer accepted by this resource service                                                   |
+| `IDENTITY_JWT_AUDIENCE`                          | Yes                      | None                                           | Exact MentalBridge API audience accepted by this resource service                                         |
+| `IDENTITY_JWT_KEY_ID`                            | Yes                      | None                                           | Exact active Identity signing-key identifier accepted by this resource service                            |
+| `IDENTITY_JWT_PUBLIC_KEY`                        | Yes                      | None                                           | X.509 RSA public key matching the Identity signing key; the private key is never shared                   |
+| `JOURNAL_AI_CARE_BASE_URL`                       | Production               | `http://localhost:8081` outside production     | Care base URL for current AI-processing consent checks                                                    |
+| `JOURNAL_AI_CARE_TIMEOUT_MS`                     | No                       | `2000`                                         | Bounded Care consent REST timeout from 100 through 5000 milliseconds                                      |
+| `JOURNAL_AI_CONTENT_BASE_URL`                    | Production               | `http://localhost:3003` outside production     | Content base URL for validating and assembling selected resource context                                  |
+| `JOURNAL_AI_CONTENT_TIMEOUT_MS`                  | No                       | `2000`                                         | Bounded Content resource/progress REST timeout from 100 through 5000 milliseconds                         |
+| `JOURNAL_AI_CONSULTATION_BASE_URL`               | Production               | `http://localhost:8082` outside production     | Consultation base URL for authoritative current entitlement lookup                                        |
+| `JOURNAL_AI_CONSULTATION_TIMEOUT_MS`             | No                       | `2000`                                         | Bounded Consultation entitlement REST timeout                                                             |
+| `JOURNAL_AI_REMINDER_SERVICE_TOKEN`              | Reminder scheduler       | None                                           | Dedicated 32+ character credential for Content's minimized activity projection                            |
+| `JOURNAL_AI_SUPPORT_PLAN_CARE_SERVICE_TOKEN`     | SupportPlan Companion    | None                                           | Dedicated 32+ character credential proving the caller is Care; the forwarded user bearer remains required |
+| `JOURNAL_AI_PROVIDER_MODE`                       | No                       | `DETERMINISTIC_FAKE`                           | Selects fake runtime or explicitly approved real routes; tests require fake                               |
+| `JOURNAL_AI_ROUTING_POLICY_VERSION`              | No                       | `exact-revision-routing-v1`                    | Version attached to every workload/package route                                                          |
+| `JOURNAL_AI_PROVIDER_APPROVAL_VERSION`           | Approved real only       | None                                           | Accepted benchmark approval identifier required before real routing                                       |
+| `JOURNAL_AI_FREE_PLUS_PROVIDER/MODEL`            | Approved real only       | None                                           | Pinned baseline route; provider is `GEMINI`, `OPENAI`, or `BEDROCK`                                       |
+| `JOURNAL_AI_PREMIUM_PROVIDER/MODEL`              | Approved real only       | None                                           | Pinned Premium route; it may be stronger but is never selected from client input                          |
+| `JOURNAL_AI_GEMINI_API_KEY`                      | Selected route/benchmark | None                                           | Gemini credential; never committed or logged                                                              |
+| `JOURNAL_AI_OPENAI_API_KEY`                      | Selected route/benchmark | None                                           | OpenAI credential; never committed or logged                                                              |
+| `JOURNAL_AI_BEDROCK_REGION`                      | Bedrock route/benchmark  | `ap-southeast-1`                               | Region used to build the Bedrock Runtime Converse endpoint                                                |
+| `AWS_BEARER_TOKEN_BEDROCK`                       | Bedrock route/benchmark  | None                                           | Bedrock long-term API key used as a bearer token; never committed or logged                               |
+| `JOURNAL_AI_PROVIDER_TIMEOUT_MS`                 | No                       | `30000`                                        | Per-provider HTTP timeout                                                                                 |
+| `JOURNAL_AI_BEDROCK_SCHEMA_WARMUP_TIMEOUT_MS`    | No                       | `300000`                                       | Bedrock-only timeout for the explicit cold structured-output compile command                              |
+| `JOURNAL_AI_BENCHMARK_ENABLED`                   | No                       | `false`                                        | Explicit paid-run gate; rejected in test/CI                                                               |
+| `JOURNAL_AI_BENCHMARK_DATASET_PATH`              | No                       | synthetic v1 dataset path                      | Version-controlled exact-revision benchmark input                                                         |
+| `JOURNAL_AI_BENCHMARK_*_MODEL`                   | Benchmark only           | None                                           | At least one complete pinned Gemini, OpenAI, or Bedrock candidate; no latest alias                        |
+| `JOURNAL_AI_*_COST_MICRO_USD_PER_MILLION_TOKENS` | Real route/benchmark     | None                                           | Explicit pricing snapshot used only for cost estimation                                                   |
+| `JOURNAL_AI_ANALYSIS_POLL_INTERVAL_MS`           | No                       | `2000`                                         | Interval for due/expired-lease job claims                                                                 |
+| `JOURNAL_AI_ANALYSIS_LEASE_MS`                   | No                       | `35000`                                        | Claim lease, always longer than the fixed 30-second provider-attempt timeout                              |
+| `JOURNAL_AI_CHAT_RETENTION_DAYS`                 | No                       | `90`                                           | Conversation expiry and encrypted-message retention                                                       |
+| `JOURNAL_AI_CHAT_FREE_DAILY_ANSWERS`             | No                       | `5`                                            | Successfully delivered answers per local day for `FREE`                                                   |
+| `JOURNAL_AI_CHAT_PLUS_DAILY_ANSWERS`             | No                       | `30`                                           | Configurable successfully delivered answers per local day for `PLUS`                                      |
+| `JOURNAL_AI_CHAT_PREMIUM_FAIR_USE_DAILY_ANSWERS` | No                       | `200`                                          | Hidden backend fair-use ceiling for `PREMIUM`; never displayed as a daily quota                           |
+| `JOURNAL_AI_CHAT_RATE_LIMIT_PER_MINUTE`          | No                       | `10`                                           | Per-owner bounded request-rate control                                                                    |
+| `JOURNAL_AI_CHAT_FREE_DAILY_TOKEN_BUDGET`        | No                       | `100000`                                       | Per-owner daily provider token guard for `FREE` (`companion-quota-v2`)                                    |
+| `JOURNAL_AI_CHAT_PLUS_DAILY_TOKEN_BUDGET`        | No                       | `250000`                                       | Per-owner daily provider token guard for `PLUS`                                                           |
+| `JOURNAL_AI_CHAT_PREMIUM_DAILY_TOKEN_BUDGET`     | No                       | `600000`                                       | Per-owner daily provider token guard for `PREMIUM`; checked before the provider call                      |
+| `JOURNAL_AI_CHAT_DEFAULT_TIMEZONE`               | No                       | `Asia/Ho_Chi_Minh`                             | Server-authoritative IANA timezone used for stable quota reset                                            |
+| `JOURNAL_AI_CHAT_ROUTING_POLICY_VERSION`         | No                       | `companion-chat-routing-v1`                    | Version persisted with every assistant response                                                           |
+
+Exact-revision and longitudinal journal analysis always run (MB-846d, owner
+decision 2026-11-23: no feature flags; rollback = revert). Provider mode,
+credentials and spend settings still decide which provider answers.
 
 Local `.env` files are loaded only outside production and never override real
 environment variables. Copy `.env.example` to `.env` for local development,
@@ -800,6 +959,40 @@ from AI context, notification activity, SupportPlan, reassessment, analytics,
 events, metrics, and logs; delete erases them with the encrypted revisions.
 
 Run `npm run contract:check` and `npm run migration:check` for static validation. `npm run test:integration` builds the service and runs the HTTP CRUD/concurrency suite against the explicitly configured disposable MongoDB database; it covers cursor tie-breakers/index use, exact mutation replay after more than 32 later commands, conflicting key reuse, owner isolation, tombstones, revision concurrency, and bounded dependency failure. The test refuses a non-disposable database name and drops its database in cleanup.
+
+## Voice measurement configuration snapshot
+
+MB-862 adds opt-in `measurement` to the existing pilot JSON. The approved source
+design reserves a full fixed allocation per admission, atomically with ordinary
+quota/session/capacity writes. With two sessions and 12 turns/480 seconds/4,000
+TTS characters, each allocation is at most 6 turns/240 seconds/2,000 characters.
+Existing smaller pilot/product/window bounds still apply. Campaign spend is
+never refunded; only confirmed settlement releases concurrency. No normal Text
+or Voice allowance is changed. Migration 020 adds the content-free campaign
+collection; it creates no campaign or approval window.
+
+The [MB-862 runbook](../docs/story-mb-862-voice-measurement-fence.md) defines
+approved provisioning, replica/Agent binding, owner-derived preflight evidence,
+restart/unknown-outcome behavior and the remaining external gates. Its separate
+operator command reads the owner database; it does not accept manually asserted
+counters. The original MB-861 offline coordinator remains conservatively BLOCKED.
+
+Run `node dist/companion-voice/voice-measurement-preflight.js` after building
+the reviewed revision, inside the existing production service environment.
+The command requires `NODE_ENV=production` and loads the actual configuration
+without dotenv, service bootstrap, database access or provider requests. Exit 0
+means snapshot export only; invalid configuration exits 1 with a fixed safe code.
+
+The version-1 snapshot reports the same effective input/output limits used by
+the Bedrock request path. Non-pilot Voice still has the existing 2,000-token
+output ceiling; Friend-only enables the existing input guard without reducing
+that output ceiling. Pilot defaults/overrides and Text behavior are unchanged.
+Owner count is exported, never owner IDs, credentials or endpoint URLs.
+
+Use the [MB-861 runbook](../docs/story-mb-861-voice-measurement-preflight.md)
+to combine fresh snapshots with approval metadata. The combined command remains
+BLOCKED until aggregate enforcement and external authority gates are implemented
+and verified separately; it cannot grant live approval.
 
 ## Graceful shutdown
 

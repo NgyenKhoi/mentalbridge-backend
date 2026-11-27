@@ -5,7 +5,12 @@ import type {
   ContextKind,
   ConversationContextSources,
 } from "./companion-chat.js";
-import { conversationMemory, recentHistory } from "./conversation-history.js";
+import {
+  conversationMemory,
+  MAM_HISTORY_LIMITS,
+  readableTurns,
+  recentHistory,
+} from "./conversation-history.js";
 
 const texts = new Map<string, string>();
 const message = (
@@ -118,6 +123,22 @@ void test("keeps the newest turns within 3000 UTF-8 bytes", () => {
   );
 });
 
+void test("always keeps the newest complete pair even above the byte budget (MB-869)", () => {
+  // A 900-character paid reply of "ệ" is 2700 bytes; with its user turn the pair exceeds 3000.
+  const reply = "ệ".repeat(900);
+  const question = "ệ".repeat(150);
+  const messages = [
+    message(0, "cũ"),
+    message(1, "đáp cũ"),
+    message(2, question),
+    message(3, reply),
+  ];
+  assert.deepEqual(
+    recentHistory(messages, allSelected, decrypt).map((turn) => turn.text),
+    [question, reply],
+  );
+});
+
 void test("an empty conversation gives no history", () => {
   assert.deepEqual(recentHistory([], allSelected, decrypt), []);
 });
@@ -169,4 +190,64 @@ void test("returns the kinds of retained complete pairs and excludes orphan mess
     ],
     kinds: ["JOURNAL", "SUPPORT_PLAN"],
   });
+});
+
+void test("the Mầm v3 window keeps up to 20 messages within 16 KB of Vietnamese text (MB-846b)", () => {
+  const short = Array.from({ length: 24 }, (_, index) =>
+    message(index, `lượt ${String(index)}`),
+  );
+  const wide = conversationMemory(
+    short,
+    allSelected,
+    decrypt,
+    MAM_HISTORY_LIMITS,
+  );
+  assert.equal(wide.history.length, 20);
+  assert.equal(wide.history[0]?.text, "lượt 4");
+  // The default v2 window is unchanged.
+  assert.equal(recentHistory(short, allSelected, decrypt).length, 8);
+  // 1,500-character Vietnamese replies (about 2 KB each in UTF-8) hit the byte cap first.
+  const reply = "Tớ hiểu cảm giác đó, mình gỡ từng chuyện một nha. "
+    .repeat(30)
+    .slice(0, 1_500);
+  const long = Array.from({ length: 20 }, (_, index) =>
+    message(index + 100, index % 2 === 0 ? "Mình kể tiếp nè." : reply),
+  );
+  const capped = conversationMemory(
+    long,
+    allSelected,
+    decrypt,
+    MAM_HISTORY_LIMITS,
+  );
+  const bytes = capped.history.reduce(
+    (sum, turn) => sum + Buffer.byteLength(turn.text, "utf8"),
+    0,
+  );
+  assert.ok(capped.history.length >= 8 && capped.history.length < 20);
+  assert.ok(bytes <= MAM_HISTORY_LIMITS.bytes);
+  assert.equal(capped.history.at(-1)?.text, reply);
+});
+
+void test("readable turns never decrypt a pair whose personal context is not allowed", () => {
+  const messages = [
+    message(300, "Chào"),
+    message(301, "Tớ nghe bạn."),
+    message(302, "Nhật ký hôm qua"),
+    message(303, "Theo nhật ký", ["JOURNAL"]),
+  ];
+  const decrypted: string[] = [];
+  const turns = readableTurns(
+    messages,
+    { ...allSelected, diary: false },
+    (value) => {
+      decrypted.push(value.messageId);
+      return decrypt(value);
+    },
+  );
+  assert.deepEqual(decrypted, ["message-300", "message-301"]);
+  assert.deepEqual(
+    turns.map((turn) => turn.role),
+    ["USER", "ASSISTANT", "USER", "ASSISTANT"],
+  );
+  assert.equal(turns[2]?.text, "(nội dung riêng tư không đọc)");
 });

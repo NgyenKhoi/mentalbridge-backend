@@ -134,6 +134,15 @@ if (contract.paths["/v1/journals"]) {
 }
 
 const implementedOperations = new Set([
+  "GET /api/v1/admin/ai-benchmarks/datasets",
+  "POST /api/v1/admin/ai-benchmarks/datasets",
+  "GET /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
+  "POST /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
+  "POST /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}/archive",
+  "GET /api/v1/admin/ai-benchmarks/runs",
+  "POST /api/v1/admin/ai-benchmarks/runs",
+  "GET /api/v1/admin/ai-benchmarks/runs/{runId}",
+  "GET /api/v1/admin/ai-benchmarks/runs/{runId}/export",
   "POST /api/v1/ai-companion/voice-context-handoffs",
   "POST /internal/v1/ai-companion/voice-sessions/{voiceSessionId}/turns",
   "GET /health/live",
@@ -168,6 +177,10 @@ const implementedOperations = new Set([
   "DELETE /api/v1/emotion-check-ins/{localDate}",
   "GET /api/v1/emotion-check-in-progress",
   "GET /api/v1/emotion-check-in-context",
+  "GET /api/v1/companion-state",
+  "PATCH /api/v1/companion-state",
+  "POST /api/v1/companion-state/commitments",
+  "PATCH /api/v1/companion-state/commitments/{commitmentId}",
   "GET /api/v1/notification-activity",
   "POST /internal/v1/notification-activity",
   "POST /api/v1/ai-companion/conversations",
@@ -179,6 +192,36 @@ const implementedOperations = new Set([
   "PUT /api/v1/ai-companion/conversations/{conversationId}/context",
 ]);
 const implementedResponses = new Map([
+  ["GET /api/v1/admin/ai-benchmarks/datasets", new Set(["200", "401", "403"])],
+  [
+    "POST /api/v1/admin/ai-benchmarks/datasets",
+    new Set(["201", "400", "401", "403", "409"]),
+  ],
+  [
+    "GET /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
+    new Set(["200", "401", "403", "404"]),
+  ],
+  [
+    "POST /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
+    new Set(["201", "400", "401", "403", "404", "409"]),
+  ],
+  [
+    "POST /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}/archive",
+    new Set(["200", "401", "403", "404", "409"]),
+  ],
+  ["GET /api/v1/admin/ai-benchmarks/runs", new Set(["200", "401", "403"])],
+  [
+    "POST /api/v1/admin/ai-benchmarks/runs",
+    new Set(["202", "400", "401", "403", "409", "422", "503"]),
+  ],
+  [
+    "GET /api/v1/admin/ai-benchmarks/runs/{runId}",
+    new Set(["200", "401", "403", "404"]),
+  ],
+  [
+    "GET /api/v1/admin/ai-benchmarks/runs/{runId}/export",
+    new Set(["200", "401", "403", "404"]),
+  ],
   [
     "POST /api/v1/ai-companion/voice-context-handoffs",
     new Set(["200", "401", "403", "404", "409", "422", "429", "503"]),
@@ -298,6 +341,19 @@ const implementedResponses = new Map([
   [
     "GET /api/v1/emotion-check-in-context",
     new Set(["200", "400", "401", "403", "503"]),
+  ],
+  ["GET /api/v1/companion-state", new Set(["200", "401", "503"])],
+  [
+    "PATCH /api/v1/companion-state",
+    new Set(["200", "400", "401", "409", "503"]),
+  ],
+  [
+    "POST /api/v1/companion-state/commitments",
+    new Set(["201", "400", "401", "409", "503"]),
+  ],
+  [
+    "PATCH /api/v1/companion-state/commitments/{commitmentId}",
+    new Set(["200", "400", "401", "404", "409", "503"]),
   ],
   ["GET /api/v1/notification-activity", new Set(["200", "400", "401", "503"])],
   [
@@ -524,7 +580,7 @@ const careContractPath = fileURLToPath(
 const care = await SwaggerParser.validate(careContractPath);
 const careSchemas = care.components.schemas;
 assert.equal(care.info.version, "1.12.0");
-assert.equal(contract.info.version, "1.19.0");
+assert.equal(contract.info.version, "1.23.0");
 assert.deepEqual(careSchemas.ConsentType.enum, [
   "PRIVACY_POLICY",
   "AI_PROCESSING",

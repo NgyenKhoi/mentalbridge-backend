@@ -35,6 +35,10 @@ import {
   type EmotionCheckInDependencies,
 } from "./emotion-check-ins/emotion-check-in.js";
 import {
+  registerCompanionStateModule,
+  type CompanionStateDependencies,
+} from "./companion-state/companion-state.js";
+import {
   registerLongitudinalAnalysisModule,
   type LongitudinalAnalysisDependencies,
 } from "./longitudinal-analysis/longitudinal-analysis.js";
@@ -62,11 +66,16 @@ import {
   registerConsultationBriefDraftModule,
   type ConsultationBriefDraftDependencies,
 } from "./consultation-brief-draft/consultation-brief-draft.js";
+import {
+  registerBenchmarkAdministrationModule,
+  type BenchmarkAdministrationDependencies,
+} from "./benchmarks/benchmark-administration.js";
 
 export interface ApplicationDependencies {
   readonly readinessProbe?: ReadinessProbe;
   readonly analysis?: AnalysisDependencies;
   readonly emotionCheckIns?: EmotionCheckInDependencies;
+  readonly companionState?: CompanionStateDependencies;
   readonly longitudinalAnalysis?: LongitudinalAnalysisDependencies;
   readonly companionChat?: CompanionChatDependencies;
   readonly companionVoice?: CompanionVoiceDependencies;
@@ -74,6 +83,7 @@ export interface ApplicationDependencies {
   readonly supportPlanCompanion?: SupportPlanCompanionDependencies;
   readonly notificationActivity?: NotificationActivityDependencies;
   readonly consultationBriefDraft?: ConsultationBriefDraftDependencies;
+  readonly benchmarkAdministration?: BenchmarkAdministrationDependencies;
 }
 
 @Module({})
@@ -101,6 +111,10 @@ export class AppModule implements NestModule {
           configuration,
           dependencies.emotionCheckIns,
         ),
+        registerCompanionStateModule(
+          configuration,
+          dependencies.companionState,
+        ),
         registerLongitudinalAnalysisModule(
           configuration,
           dependencies.longitudinalAnalysis,
@@ -125,6 +139,10 @@ export class AppModule implements NestModule {
         registerConsultationBriefDraftModule(
           configuration,
           dependencies.consultationBriefDraft,
+        ),
+        registerBenchmarkAdministrationModule(
+          configuration,
+          dependencies.benchmarkAdministration,
         ),
       ],
       controllers: [HealthController, MetricsController],
