@@ -4,6 +4,11 @@ This file is the **navigation and authority map** for current MentalBridge produ
 
 ## 1. Source-of-truth order
 
+The owner's 2026-11-28 [specialist discovery amendment](adr/0027-approved-online-specialist-discovery.md#owner-amendment-approved-profiles-remain-visible-2026-11-28)
+keeps approved specialist profiles and detail visible without available slots.
+The [Consultation policy](policies/consultation-specialist-policy-v2.md) retains
+exact-slot, entitlement and credit checks for booking.
+
 The owner additionally approved [private Community sharing groups](adr/0052-private-community-sharing-groups.md), invitation-only text feeds separate from chat groups.
 
 The owner's accepted [Community friendship amendment](adr/0051-community-friendships-and-member-pages.md)
@@ -310,6 +315,10 @@ Specialist credential files follow [ADR 0041](adr/0041-specialist-credential-rev
 and only a verified, specialist-enabled badge may be public. The reviewed
 language list now includes `vi`, `en`, `zh`, and `fr`. Appointment duration and
 online-only modes are unchanged.
+
+The product serves Vietnamese users only ([ADR 0054](adr/0054-vietnam-only-locale.md),
+`MB-VN-LOCALE-001`): screens neither ask for nor show a timezone or language;
+writes carry `vi` and `Asia/Ho_Chi_Minh`, and every time is Vietnam time.
 
 ## 7. Service plans and consultation credits
 
