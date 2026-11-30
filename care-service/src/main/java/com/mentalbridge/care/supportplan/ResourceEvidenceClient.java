@@ -51,7 +51,8 @@ public class ResourceEvidenceClient {
 			List<String> excludedFactIds, String bearerToken, UUID correlationId) {
 		Supplier<Evidence> remote = CircuitBreaker.decorateSupplier(circuitBreaker,
 				() -> validate(http.read("Bearer " + bearerToken, correlationId.toString(), resourceId,
-						resourceVersion, localDate, timeZone, excludedFactIds), resourceVersion));
+						resourceVersion, localDate, timeZone, excludedFactIds.isEmpty() ? null : excludedFactIds),
+						resourceVersion));
 		try {
 			return Retry.decorateSupplier(retry, remote).get();
 		}
