@@ -104,6 +104,12 @@ class ResourceEvidenceHttpConsumerContractTests {
 	}
 
 	@Test
+	void omitsExclusionsWhenNoFactWasUsed() {
+		read(client());
+		assertThat(query).doesNotContain("excludedFactIds");
+	}
+
+	@Test
 	void absenceIsNotCompletionAndDoesNotRetry() {
 		status = 404;
 		assertThat(read(client())).isNull();

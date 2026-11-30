@@ -316,6 +316,10 @@ and only a verified, specialist-enabled badge may be public. The reviewed
 language list now includes `vi`, `en`, `zh`, and `fr`. Appointment duration and
 online-only modes are unchanged.
 
+The product serves Vietnamese users only ([ADR 0054](adr/0054-vietnam-only-locale.md),
+`MB-VN-LOCALE-001`): screens neither ask for nor show a timezone or language;
+writes carry `vi` and `Asia/Ho_Chi_Minh`, and every time is Vietnam time.
+
 ## 7. Service plans and consultation credits
 
 Current target entitlement for new `consultation-credit-v2` plan periods:
