@@ -12,6 +12,7 @@ import {
   RoutedLongitudinalProvider,
   RoutedSupportGuidePhrasingProvider,
   RoutedSupportPlanCompanionProvider,
+  RoutedJournalReplyProvider,
 } from "./llm-providers.js";
 import { toBedrockStructuredOutputSchema } from "./bedrock.js";
 
@@ -24,6 +25,80 @@ const configuration = {
   BEDROCK_API_KEY: "bedrock-secret",
   PROVIDER_TIMEOUT_MS: 1_000,
 } as ServiceConfiguration;
+
+void test("Journal replies use the shared Gemini/OpenAI/Bedrock adapters with a dedicated schema and caller deadline", async (t) => {
+  const output = {
+    text: "Hôm nay khó với bạn nhiều rồi. Mầm ở đây với bạn nè.",
+  };
+  for (const provider of ["GEMINI", "OPENAI", "BEDROCK"] as const) {
+    const signal = AbortSignal.timeout(8_000);
+    let calls = 0;
+    const mock = t.mock.method(
+      globalThis,
+      "fetch",
+      (_url: unknown, init?: RequestInit) => {
+        calls += 1;
+        assert.equal(init?.signal, signal);
+        assert.equal(typeof init.body, "string");
+        const body = JSON.parse(init.body as string) as {
+          generationConfig?: { responseJsonSchema: unknown };
+          text?: { format: { name: string } };
+          outputConfig?: {
+            textFormat: { structure: { jsonSchema: { name: string } } };
+          };
+          store?: boolean;
+        };
+        if (provider === "GEMINI")
+          assert.deepEqual(body.generationConfig?.responseJsonSchema, {
+            type: "object",
+            additionalProperties: false,
+            required: ["text"],
+            properties: {
+              text: { type: "string", minLength: 1, maxLength: 200 },
+            },
+          });
+        if (provider === "OPENAI") {
+          assert.equal(body.text?.format.name, "mentalbridge_journal_reply");
+          assert.equal(body.store, false);
+        }
+        if (provider === "BEDROCK")
+          assert.equal(
+            body.outputConfig?.textFormat.structure.jsonSchema.name,
+            "mentalbridge_journal_reply",
+          );
+        const text = JSON.stringify(output);
+        return Promise.resolve(
+          Response.json(
+            provider === "GEMINI"
+              ? { candidates: [{ content: { parts: [{ text }] } }] }
+              : provider === "OPENAI"
+                ? {
+                    status: "completed",
+                    output: [
+                      {
+                        type: "message",
+                        content: [{ type: "output_text", text }],
+                      },
+                    ],
+                  }
+                : { output: { message: { content: [{ text }] } }, usage: {} },
+          ),
+        );
+      },
+    );
+    try {
+      const result = await new RoutedJournalReplyProvider(configuration).reply(
+        "Hôm nay tay run quá.",
+        { provider, model: "approved-model" },
+        signal,
+      );
+      assert.deepEqual(result.output, output);
+      assert.equal(calls, 1);
+    } finally {
+      mock.mock.restore();
+    }
+  }
+});
 
 const route = (provider: "GEMINI" | "OPENAI" | "BEDROCK"): AnalysisRoute => ({
   workload: "EXACT_REVISION",

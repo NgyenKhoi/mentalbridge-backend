@@ -1399,6 +1399,38 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/ai-companion/journal-replies:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [AI Companion]
+      operationId: createJournalReply
+      summary: Request Mầm's ephemeral reply to one owned low-mood journal entry.
+      description: |
+        USER bearer required. Missing, deleted and foreign entries all return 404.
+        Only LOW and VERY_LOW moods qualify. Effective L2 consent is checked before
+        reading entry text and again before dispatch. Crisis cues return SAFETY
+        without a provider call; the client shows crisis support instead of comfort.
+        At most 1500 entry characters are sent as untrusted data to the approved
+        companion FREE_PLUS_ROUTE, with one call and an eight-second deadline.
+        No conversation, reply persistence, plan gating or quota is added.
+        TEMPLATE contains only a reason; the client supplies its own fallback copy.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JournalReplyRequest" }
+      responses:
+        "200":
+          description: Validated reply or a deterministic fallback reason.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalReplyResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/ai-companion/conversations:
     x-mentalbridge-status: implemented
     post:
@@ -3672,6 +3704,32 @@ components:
         fallbackReason:
           type: [string, "null"]
           enum: [CONSENT_REQUIRED, CONSENT_UNAVAILABLE, PROVIDER_DISABLED, PROVIDER_TIMEOUT, PROVIDER_QUOTA_LIMITED, PROVIDER_UNAVAILABLE, MALFORMED_OUTPUT, POLICY_REJECTED, null]
+    JournalReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [journalId]
+      properties:
+        journalId: { type: string, format: uuid }
+    JournalReplyResponse:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [delivery, text]
+          properties:
+            delivery: { type: string, const: GENERATED }
+            text:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: Trimmed plain text, up to two sentences; a third is allowed only with a first lead-in of at most 20 characters. No newline, markup, links, control characters or prohibited wording.
+        - type: object
+          additionalProperties: false
+          required: [delivery, reason]
+          properties:
+            delivery: { type: string, const: TEMPLATE }
+            reason:
+              type: string
+              enum: [CONSENT_REQUIRED, CONSENT_UNAVAILABLE, NOT_LOW, SAFETY, PROVIDER_TIMEOUT, PROVIDER_QUOTA_LIMITED, PROVIDER_UNAVAILABLE, MALFORMED_OUTPUT]
     CreateAiConversationRequest:
       type: object
       additionalProperties: false
