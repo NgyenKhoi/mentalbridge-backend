@@ -134,6 +134,7 @@ if (contract.paths["/v1/journals"]) {
 }
 
 const implementedOperations = new Set([
+  "POST /api/v1/ai-companion/journal-replies",
   "GET /api/v1/admin/ai-benchmarks/datasets",
   "POST /api/v1/admin/ai-benchmarks/datasets",
   "GET /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
@@ -192,6 +193,10 @@ const implementedOperations = new Set([
   "PUT /api/v1/ai-companion/conversations/{conversationId}/context",
 ]);
 const implementedResponses = new Map([
+  [
+    "POST /api/v1/ai-companion/journal-replies",
+    new Set(["200", "400", "401", "404"]),
+  ],
   ["GET /api/v1/admin/ai-benchmarks/datasets", new Set(["200", "401", "403"])],
   [
     "POST /api/v1/admin/ai-benchmarks/datasets",
@@ -432,6 +437,30 @@ if (
 }
 
 const schemas = contract.components?.schemas;
+const journalReply =
+  contract.paths["/api/v1/ai-companion/journal-replies"].post;
+assert.deepEqual(journalReply.security, [{ bearerAuth: [] }]);
+assert.equal(schemas.JournalReplyRequest.additionalProperties, false);
+assert.deepEqual(schemas.JournalReplyRequest.required, ["journalId"]);
+assert.equal(schemas.JournalReplyRequest.properties.journalId.format, "uuid");
+const [generatedReply, templateReply] = schemas.JournalReplyResponse.oneOf;
+assert.equal(generatedReply.additionalProperties, false);
+assert.deepEqual(generatedReply.required, ["delivery", "text"]);
+assert.equal(generatedReply.properties.delivery.const, "GENERATED");
+assert.equal(generatedReply.properties.text.maxLength, 200);
+assert.equal(templateReply.additionalProperties, false);
+assert.deepEqual(templateReply.required, ["delivery", "reason"]);
+assert.equal(templateReply.properties.delivery.const, "TEMPLATE");
+assert.deepEqual(templateReply.properties.reason.enum, [
+  "CONSENT_REQUIRED",
+  "CONSENT_UNAVAILABLE",
+  "NOT_LOW",
+  "SAFETY",
+  "PROVIDER_TIMEOUT",
+  "PROVIDER_QUOTA_LIMITED",
+  "PROVIDER_UNAVAILABLE",
+  "MALFORMED_OUTPUT",
+]);
 const require = createRequire(import.meta.url);
 const {
   exactResultValidator,
