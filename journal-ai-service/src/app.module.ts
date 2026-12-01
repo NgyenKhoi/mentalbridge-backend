@@ -59,6 +59,10 @@ import {
   type SupportPlanCompanionDependencies,
 } from "./support-plan-companion/support-plan-companion.js";
 import {
+  registerJournalReplyModule,
+  type JournalReplyDependencies,
+} from "./journal-reply/journal-reply.js";
+import {
   registerNotificationActivityModule,
   type NotificationActivityDependencies,
 } from "./notification-activity/notification-activity.js";
@@ -81,6 +85,7 @@ export interface ApplicationDependencies {
   readonly companionVoice?: CompanionVoiceDependencies;
   readonly supportGuidePhrasing?: SupportGuidePhrasingDependencies;
   readonly supportPlanCompanion?: SupportPlanCompanionDependencies;
+  readonly journalReply?: JournalReplyDependencies;
   readonly notificationActivity?: NotificationActivityDependencies;
   readonly consultationBriefDraft?: ConsultationBriefDraftDependencies;
   readonly benchmarkAdministration?: BenchmarkAdministrationDependencies;
@@ -132,6 +137,7 @@ export class AppModule implements NestModule {
           configuration,
           dependencies.supportPlanCompanion,
         ),
+        registerJournalReplyModule(configuration, dependencies.journalReply),
         registerNotificationActivityModule(
           configuration,
           dependencies.notificationActivity,
