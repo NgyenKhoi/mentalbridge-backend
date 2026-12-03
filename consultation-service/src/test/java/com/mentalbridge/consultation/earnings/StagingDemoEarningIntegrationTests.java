@@ -303,7 +303,8 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(clock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
 		destinations = transactional(new PayoutDestinationService(jdbc, properties, new PayoutDestinationCipher(properties),
-				banks, json, clock, transactionManager, audit), PayoutDestinationService.class);
+				banks, json, clock, transactionManager, audit, new PayoutAccountLookup(json, clock, new PayoutProperties())),
+				PayoutDestinationService.class);
 		payouts = transactional(new SpecialistPayoutService(jdbc, properties, destinations, transactions, provider, clock), SpecialistPayoutService.class);
 	}
 

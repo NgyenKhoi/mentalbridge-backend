@@ -619,6 +619,7 @@ CREATE TABLE consultation.specialist_payout_destination (
     verified_at timestamptz,
     is_current boolean NOT NULL,
     confirmed_by uuid, -- external -> identity.account.id
+    verified_by_bank_lookup boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     version bigint NOT NULL
