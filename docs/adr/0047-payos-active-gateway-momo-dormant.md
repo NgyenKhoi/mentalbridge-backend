@@ -292,3 +292,33 @@ bank details and exception messages. Existing `failureCode` strings accommodate
 the new safe value without a contract or consumer change. There is no migration
 or web slice; only consultation requires rebuilding/restarting. MB-787/MB-812
 gates and immutable financial facts remain intact.
+
+## Bank-lookup destination verification amendment (2026-12-04)
+
+- Decision ID: `MB-PAYOS-PAYOUT-002`
+- Status: Accepted by owner (2026-12-04: "admin không cần tự duyệt bằng tay").
+
+This amends the MB-787 rule that only an ADMIN holder check verifies a PAYOS
+bank revision. Before saving a material change, consultation asks the Casso
+PayKit lookup (`POST https://openapi.casso.vn/paykit/v1/lookup`, scope
+`paykit:lookup:read`, OAuth client `CASSO_LOOKUP_CLIENT_ID`/`_SECRET`) for the
+holder of the listed BIN and account, outside any database transaction and
+with a 5-second timeout.
+
+- Casso code `42` (no such account): the save is refused with
+  `PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND`; nothing is stored.
+- A returned holder that differs from the entered holder after removing
+  diacritics, case and punctuation: refused with
+  `PAYOUT_DESTINATION_HOLDER_MISMATCH`. The bank's name is never returned.
+- A returned holder equal to the entered holder and appearing as whole words in
+  the specialist's profile display name: the new revision is `VERIFIED` with
+  `verified_by_bank_lookup=true` and no `confirmed_by`, so withdrawals dispatch
+  without an ADMIN step.
+- Any other result (holder not the profile name, missing keys, plan or quota
+  errors, other business codes, timeouts): the revision is
+  `PENDING_CONFIRMATION` and the existing audited ADMIN check applies unchanged.
+
+Only an outcome and a safe code reach logs; the token, account and holder names
+never do. An identical save of the current revision is a no-op and makes no
+lookup. Bank confirmation remains separate from PayOS `validateDestination`,
+which still runs on every batch create.

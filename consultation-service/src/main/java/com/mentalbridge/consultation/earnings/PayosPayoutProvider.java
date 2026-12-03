@@ -23,6 +23,7 @@ import vn.payos.core.ClientOptions;
 import vn.payos.exception.APIException;
 import vn.payos.model.v1.payouts.GetPayoutListParams;
 import vn.payos.model.v1.payouts.Payout;
+import vn.payos.model.v1.payouts.PayoutTransaction;
 import vn.payos.model.v1.payouts.batch.PayoutBatchItem;
 import vn.payos.model.v1.payouts.batch.PayoutBatchRequest;
 
@@ -30,7 +31,10 @@ import vn.payos.model.v1.payouts.batch.PayoutBatchRequest;
 class PayosPayoutProvider {
 
 	private static final Logger log = LoggerFactory.getLogger(PayosPayoutProvider.class);
-	private static final Set<String> DEFINITE_REJECTION_CODES = Set.of("607", "623", "636", "624", "217");
+	// PayOS also answers a not-found recipient with a named code instead of a number.
+	private static final Set<String> DEFINITE_REJECTION_CODES = Set.of("607", "623", "636", "624", "217",
+			"PAYOUT_INVALID_TO_ACCOUNT_NUMBER");
+	private static final String SAFE_CODE = "[0-9]{2,3}|[A-Z][A-Z0-9_]{1,63}";
 	private static final Set<String> REJECTED_APPROVALS = Set.of("REJECTED", "CANCELLED", "FAILED");
 	private final PayoutProperties properties;
 	private final PayoutDestinationCipher cipher;
@@ -127,7 +131,7 @@ class PayosPayoutProvider {
 	}
 
 	private void logFailure(String operation, PayoutProvider.Command command, int status, String code) {
-		var safeCode = code.isEmpty() ? "UNAVAILABLE" : code.matches("[0-9]{2,3}") ? code : "UNRECOGNIZED";
+		var safeCode = code.isEmpty() ? "UNAVAILABLE" : code.matches(SAFE_CODE) ? code : "UNRECOGNIZED";
 		log.warn("PayOS payout unresolved or rejected operation={} payoutId={} attemptId={} httpStatus={} payosCode={}",
 				operation, command.payoutId(), command.attemptId(), status, safeCode);
 	}
@@ -148,27 +152,50 @@ class PayosPayoutProvider {
 
 	private PayoutProvider.Result matched(PayoutProvider.Command command, Destination destination, Payout response,
 			String expectedOuterId) {
-		if (response == null || !present(response.getId(), 128) || !command.requestId().equals(response.getReferenceId())
-				|| (expectedOuterId != null && !expectedOuterId.equals(response.getId()))
-				|| response.getApprovalState() == null || response.getTransactions() == null
-				|| response.getTransactions().size() != 1) return unknown(expectedOuterId);
+		var outerMismatch = response == null ? "response"
+				: !present(response.getId(), 128) ? "outerId"
+				: !command.requestId().equals(response.getReferenceId()) ? "outerReferenceId"
+				: expectedOuterId != null && !expectedOuterId.equals(response.getId()) ? "outerIdChanged"
+				: response.getApprovalState() == null ? "approvalState"
+				: response.getTransactions() == null || response.getTransactions().size() != 1 ? "transactionCount" : null;
+		if (outerMismatch != null) return unmatched(command, outerMismatch, response, null, expectedOuterId);
 		var child = response.getTransactions().getFirst();
-		if (child == null || !present(child.getId(), 128) || !command.attemptId().toString().equals(child.getReferenceId())
-				|| child.getAmount() == null || child.getAmount() != command.amountVnd()
-				|| !destination.bin().equals(child.getToBin()) || !destination.accountNumber().equals(child.getToAccountNumber())
-				|| child.getState() == null) return unknown(expectedOuterId);
+		var childMismatch = child == null ? "transaction"
+				: !present(child.getId(), 128) ? "transactionId"
+				: !command.attemptId().toString().equals(child.getReferenceId()) ? "transactionReferenceId"
+				: child.getAmount() == null || child.getAmount() != command.amountVnd() ? "amount"
+				: !destination.bin().equals(child.getToBin()) ? "toBin"
+				: !destination.accountNumber().equals(child.getToAccountNumber()) ? "toAccountNumber"
+				: child.getState() == null ? "transactionState" : null;
+		if (childMismatch != null) return unmatched(command, childMismatch, response, child, expectedOuterId);
 		var outer = response.getId();
 		var transaction = child.getId();
 		var approvalRejected = REJECTED_APPROVALS.contains(response.getApprovalState().name());
 		return switch (child.getState()) {
-			case SUCCEEDED -> approvalRejected || (!blank(child.getErrorCode()) && !"00".equals(child.getErrorCode()))
-					? unknown(outer) : result("SUCCEEDED", outer, null, transaction);
-			case RECEIVED, PROCESSING, ON_HOLD -> approvalRejected ? unknown(outer)
+			case SUCCEEDED -> approvalRejected ? unmatched(command, "approvalRejected", response, child, outer)
+					: !blank(child.getErrorCode()) && !"00".equals(child.getErrorCode())
+							? unmatched(command, "successWithErrorCode", response, child, outer)
+							: result("SUCCEEDED", outer, null, transaction);
+			case RECEIVED, PROCESSING, ON_HOLD -> approvalRejected
+					? unmatched(command, "approvalRejected", response, child, outer)
 					: result("PROCESSING", outer, null, transaction);
 			case FAILED, CANCELLED, REVERSED -> child.getErrorCode() != null && DEFINITE_REJECTION_CODES.contains(child.getErrorCode())
 					&& blank(child.getReference()) && blank(child.getTransactionDatetime())
-					? result("FAILED", outer, rejectionCode(child.getErrorCode()), transaction) : unknown(outer);
+					? result("FAILED", outer, rejectionCode(child.getErrorCode()), transaction)
+					: unmatched(command, "failureWithoutNoPaymentEvidence", response, child, outer);
 		};
+	}
+
+	/** An answer that cannot prove the outcome stays UNKNOWN; the log names the failed check and enum states, never values. */
+	private PayoutProvider.Result unmatched(PayoutProvider.Command command, String check, Payout response,
+			PayoutTransaction child, String outerId) {
+		var approval = response == null || response.getApprovalState() == null ? "NONE" : response.getApprovalState().name();
+		var state = child == null || child.getState() == null ? "NONE" : child.getState().name();
+		var code = child == null || child.getErrorCode() == null ? "NONE"
+				: child.getErrorCode().matches(SAFE_CODE) ? child.getErrorCode() : "UNRECOGNIZED";
+		log.warn("PayOS payout observation unmatched payoutId={} attemptId={} check={} approvalState={} transactionState={} payosCode={}",
+				command.payoutId(), command.attemptId(), check, approval, state, code);
+		return unknown(outerId);
 	}
 
 	private String rejectionCode(String providerCode) {
