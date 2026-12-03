@@ -105,6 +105,10 @@ The legacy headings below route directly to the corresponding owner sections. Re
 
 [Open field definitions](postgresql/identity-service.md#publicrefresh_session).
 
+### `public.federated_identity`
+
+[Open field definitions](postgresql/identity-service.md#publicfederated_identity).
+
 ### `public.one_time_token`
 
 [Open field definitions](postgresql/identity-service.md#publicone_time_token).

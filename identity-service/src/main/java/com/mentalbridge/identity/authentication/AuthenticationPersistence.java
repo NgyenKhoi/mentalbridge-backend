@@ -16,10 +16,13 @@ public class AuthenticationPersistence {
 
 	private final AccountRepository accounts;
 	private final RefreshSessionRepository sessions;
+	private final FederatedIdentityRepository federatedIdentities;
 
-	public AuthenticationPersistence(AccountRepository accounts, RefreshSessionRepository sessions) {
+	public AuthenticationPersistence(AccountRepository accounts, RefreshSessionRepository sessions,
+			FederatedIdentityRepository federatedIdentities) {
 		this.accounts = accounts;
 		this.sessions = sessions;
+		this.federatedIdentities = federatedIdentities;
 	}
 
 	public Optional<CredentialRecord> findCredentialForUpdate(String normalizedEmail) {
@@ -60,6 +63,18 @@ public class AuthenticationPersistence {
 	public void revokeAll(UUID accountId, String reason, Instant revokedAt) {
 		var active = sessions.findActiveAccountSessionsForUpdate(accountId);
 		active.forEach(session -> session.revoke(reason, revokedAt));
+	}
+
+	public Optional<UUID> findLinkedAccountId(String provider, String subject) {
+		return federatedIdentities.findByProviderAndSubject(provider, subject).map(FederatedIdentityEntity::accountId);
+	}
+
+	public void linkFederatedIdentity(UUID accountId, String provider, String subject, Instant linkedAt) {
+		federatedIdentities.saveAndFlush(new FederatedIdentityEntity(accountId, provider, subject, linkedAt));
+	}
+
+	public void unlinkFederatedIdentities(UUID accountId) {
+		federatedIdentities.deleteByAccountId(accountId);
 	}
 
 	private CredentialRecord credential(AccountEntity account) {
