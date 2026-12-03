@@ -18,7 +18,7 @@ Authoritative login account and lifecycle state owned by Identity Service.
 | --- | --- |
 | `id` | Immutable UUID exposed as the opaque account identifier in REST and Kafka contracts. |
 | `email` | Case-insensitive normalized login and recovery address; unique because one address identifies one account. |
-| `password_hash` | One-way password hash used for local authentication; plaintext is never persisted. |
+| `password_hash` | One-way password hash used for local authentication; plaintext is never persisted. Null for an account created or activated through Google sign-in until the owner sets a password by password recovery. |
 | `role_code` | Authoritative immutable actor category `USER`, `SPECIALIST`, or `ADMIN`. Public registration writes only `USER` or `SPECIALIST`; the context `seed` changeset `identity-011-staging-admin-seed` creates the sole dev/staging `ADMIN` (`admin@mentalbridge.online`, BCrypt hash only; ADR 0008 amendment), and a partial unique index permits at most one. |
 | `status` | Authoritative lifecycle state: `PENDING_EMAIL_VERIFICATION`, `ACTIVE`, `DISABLED`, `DELETION_PENDING`, or terminal `DELETED`; temporary credential locking is deliberately separate. |
 | `email_verified_at` | UTC instant at which email ownership was verified; null until verification succeeds. |
@@ -57,6 +57,18 @@ Revocable refresh-token session for one account and client device.
 | `revoked_at` | UTC instant at which the session was invalidated; null while active. |
 | `revoke_reason` | Stable reason explaining manual, automatic, rotation, or security revocation. |
 | `created_at` | Immutable UTC instant at which the refresh session was issued. |
+
+### `public.federated_identity`
+
+Link from an external identity provider subject to the account it signs in (Google sign-in). One link per provider subject and per account and provider; deleted when the account is deleted.
+
+| Field | Purpose |
+| --- | --- |
+| `id` | Immutable UUID of the link. |
+| `account_id` | Account the provider identity signs in. |
+| `provider` | Identity provider; only `GOOGLE`. |
+| `subject` | Stable provider subject (`sub` claim), never the email, so a changed provider email still reaches the same account. |
+| `created_at` | UTC instant the link was created. |
 
 ### `public.one_time_token`
 
