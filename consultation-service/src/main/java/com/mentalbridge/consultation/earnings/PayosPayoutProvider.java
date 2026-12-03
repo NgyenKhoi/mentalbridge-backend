@@ -31,7 +31,10 @@ import vn.payos.model.v1.payouts.batch.PayoutBatchRequest;
 class PayosPayoutProvider {
 
 	private static final Logger log = LoggerFactory.getLogger(PayosPayoutProvider.class);
-	private static final Set<String> DEFINITE_REJECTION_CODES = Set.of("607", "623", "636", "624", "217");
+	// PayOS also answers a not-found recipient with a named code instead of a number.
+	private static final Set<String> DEFINITE_REJECTION_CODES = Set.of("607", "623", "636", "624", "217",
+			"PAYOUT_INVALID_TO_ACCOUNT_NUMBER");
+	private static final String SAFE_CODE = "[0-9]{2,3}|[A-Z][A-Z0-9_]{1,63}";
 	private static final Set<String> REJECTED_APPROVALS = Set.of("REJECTED", "CANCELLED", "FAILED");
 	private final PayoutProperties properties;
 	private final PayoutDestinationCipher cipher;
@@ -128,7 +131,7 @@ class PayosPayoutProvider {
 	}
 
 	private void logFailure(String operation, PayoutProvider.Command command, int status, String code) {
-		var safeCode = code.isEmpty() ? "UNAVAILABLE" : code.matches("[0-9]{2,3}") ? code : "UNRECOGNIZED";
+		var safeCode = code.isEmpty() ? "UNAVAILABLE" : code.matches(SAFE_CODE) ? code : "UNRECOGNIZED";
 		log.warn("PayOS payout unresolved or rejected operation={} payoutId={} attemptId={} httpStatus={} payosCode={}",
 				operation, command.payoutId(), command.attemptId(), status, safeCode);
 	}
@@ -189,7 +192,7 @@ class PayosPayoutProvider {
 		var approval = response == null || response.getApprovalState() == null ? "NONE" : response.getApprovalState().name();
 		var state = child == null || child.getState() == null ? "NONE" : child.getState().name();
 		var code = child == null || child.getErrorCode() == null ? "NONE"
-				: child.getErrorCode().matches("[0-9]{2,3}") ? child.getErrorCode() : "UNRECOGNIZED";
+				: child.getErrorCode().matches(SAFE_CODE) ? child.getErrorCode() : "UNRECOGNIZED";
 		log.warn("PayOS payout observation unmatched payoutId={} attemptId={} check={} approvalState={} transactionState={} payosCode={}",
 				command.payoutId(), command.attemptId(), check, approval, state, code);
 		return unknown(outerId);
