@@ -2,6 +2,8 @@ package com.mentalbridge.consultation.earnings;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,6 +55,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	@Autowired ConsultationAdminAuditOutbox audit;
 	@Autowired MockMvc mvc;
 	@MockitoBean PayoutBankDirectory banks;
+	private final PayoutAccountLookup lookup = mock(PayoutAccountLookup.class);
 	private PayoutDestinationService destinations;
 	private PayoutProperties properties;
 
@@ -69,8 +72,9 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 		properties.setEnvironment(environment);
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(clock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
+		when(lookup.lookup(anyString(), anyString())).thenReturn(PayoutAccountLookup.Result.UNAVAILABLE);
 		var service = new PayoutDestinationService(jdbc, properties, new PayoutDestinationCipher(properties),
-				banks, json, clock, transactionManager, audit);
+				banks, json, clock, transactionManager, audit, lookup);
 		var proxy = new ProxyFactory(service);
 		proxy.setProxyTargetClass(true);
 		proxy.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
@@ -263,18 +267,48 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 		assertCode(() -> destinations.detail(UUID.randomUUID(), pending.id()), "PAYOUT_CONFIGURATION_UNAVAILABLE");
 	}
 
+	@Test
+	void bankLookupRefusesMissingOrMisnamedAccountsAndVerifiesOnlyTheSpecialistsOwnName() {
+		var owner = specialist("ThS. Nguyễn Văn Ánh");
+		when(lookup.lookup("970436", "1234567890")).thenReturn(PayoutAccountLookup.Result.NOT_FOUND);
+		assertCode(() -> destinations.save(owner, bank("1234567890", "Nguyễn Văn Ánh")),
+				"PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND");
+		assertThat(destinations.current(owner)).isNull();
+		when(lookup.lookup("970436", "1234567890")).thenReturn(PayoutAccountLookup.Result.found("NGUYEN VAN ANH"));
+		assertCode(() -> destinations.save(owner, bank("1234567890", "NGUYEN VAN AN")),
+				"PAYOUT_DESTINATION_HOLDER_MISMATCH");
+		var verified = destinations.save(owner, bank("1234567890", "Nguyễn Văn Ánh"));
+		assertThat(verified.status()).isEqualTo("VERIFIED");
+		assertThat(verified.verifiedAt()).isNotNull();
+		assertThat(verified.usableForPayout()).isTrue();
+		assertThat(jdbc.sql("select confirmed_by is null and verified_by_bank_lookup from specialist_payout_destination where id=:id")
+				.param("id", verified.id()).query(Boolean.class).single()).isTrue();
+		when(lookup.lookup("970436", "1234567891")).thenReturn(PayoutAccountLookup.Result.found("TRAN THI B"));
+		var someoneElse = destinations.save(owner, bank("1234567891", "Tran Thi B"));
+		assertThat(someoneElse.status()).isEqualTo("PENDING_CONFIRMATION");
+		assertThat(someoneElse.usableForPayout()).isFalse();
+		var other = specialist("Nguyễn Văn Ánh Dương");
+		when(lookup.lookup("970436", "1234567892")).thenReturn(PayoutAccountLookup.Result.found("NGUYEN VAN AN"));
+		assertThat(destinations.save(other, bank("1234567892", "Nguyen Van An")).status())
+				.isEqualTo("PENDING_CONFIRMATION");
+	}
+
 	private SavePayoutDestinationRequest bank(String reference, String holder) {
 		return new SavePayoutDestinationRequest("BANK_ACCOUNT", reference, holder, "970436");
 	}
 
 	private UUID specialist() {
+		return specialist("Synthetic specialist");
+	}
+
+	private UUID specialist(String displayName) {
 		var id = UUID.randomUUID();
 		jdbc.sql("""
 				insert into specialist_profile (account_id,display_name,biography,years_experience,timezone,
 				 approval_status,submitted_at,reviewed_at,reviewed_by)
-				values (:id,'Synthetic specialist','Synthetic profile',5,'Asia/Ho_Chi_Minh',
+				values (:id,:name,'Synthetic profile',5,'Asia/Ho_Chi_Minh',
 				 'APPROVED',now(),now(),:admin)
-				""").param("id", id).param("admin", UUID.randomUUID()).update();
+				""").param("id", id).param("name", displayName).param("admin", UUID.randomUUID()).update();
 		return id;
 	}
 
