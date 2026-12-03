@@ -65,6 +65,8 @@ is never part of the projection.
 | `IDENTITY_BREVO_BASE_URL` | Yes | Brevo API base URL | `https://api.brevo.com` |
 | `IDENTITY_BREVO_API_KEY` | Yes | Brevo API credential | `replace-with-a-development-brevo-key` |
 | `IDENTITY_BREVO_SENDER_EMAIL` | Yes | Verified transactional sender | `no-reply@example.test` |
+| `GOOGLE_OAUTH_CLIENT_ID` | No | Google OAuth web client ID; empty disables Google sign-in (503) | empty |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | No | Google OAuth web client secret, Identity only | empty |
 | `IDENTITY_BREVO_SENDER_NAME` | Yes | Transactional sender display name | `MentalBridge` |
 | `IDENTITY_VERIFICATION_URL` | Yes | Frontend verification URL receiving the challenge query parameter | `http://localhost:3000/verify-email` |
 | `IDENTITY_PASSWORD_RECOVERY_URL` | Yes | Frontend reset-password URL receiving the one-time recovery challenge | `http://localhost:3000/reset-password` |
