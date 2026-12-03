@@ -310,6 +310,23 @@ class PayosPayoutProviderTests {
 	}
 
 	@Test
+	void unmatchedObservationLogsTheFailedCheckAndStatesWithoutValues() throws Exception {
+		try (var logs = new LogCapture(); var fixture = new Fixture()) {
+			fixture.data = payout("SUCCEEDED");
+			transaction(fixture.data).put("toAccountNumber", "9999999999");
+			assertThat(fixture.provider.query(query("outer-payout")).status()).isEqualTo("UNKNOWN");
+			fixture.data = payout("SUCCEEDED");
+			fixture.data.put("approvalState", "REJECTED");
+			assertThat(fixture.provider.query(query("outer-payout")).status()).isEqualTo("UNKNOWN");
+			assertThat(logs.messages()).hasSize(2);
+			assertThat(logs.messages().getFirst()).contains("check=toAccountNumber", "transactionState=SUCCEEDED")
+					.doesNotContain("9999999999");
+			assertThat(logs.messages().getLast()).contains("check=approvalRejected", "approvalState=REJECTED");
+			assertSafeDiagnostics(logs);
+		}
+	}
+
+	@Test
 	void transportDiagnosticsNeverIncludeSdkExceptionText() throws Exception {
 		try (var logs = new LogCapture(); var fixture = new Fixture()) {
 			fixture.disconnect = true;
