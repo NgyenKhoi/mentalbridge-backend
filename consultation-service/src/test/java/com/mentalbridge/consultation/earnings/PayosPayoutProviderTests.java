@@ -266,6 +266,20 @@ class PayosPayoutProviderTests {
 	}
 
 	@Test
+	void notFoundRecipientAccountIsADefiniteNoTransferFailure() throws Exception {
+		try (var fixture = new Fixture()) {
+			fixture.data = payout("FAILED");
+			fixture.data.put("approvalState", "FAILED");
+			transaction(fixture.data).put("errorCode", "PAYOUT_INVALID_TO_ACCOUNT_NUMBER");
+			var rejected = fixture.provider.query(query("outer-payout"));
+			assertThat(rejected.status()).isEqualTo("FAILED");
+			assertThat(rejected.failureCode()).isEqualTo("PAYOUT_PROVIDER_REJECTED");
+			transaction(fixture.data).put("transactionDatetime", "2026-12-03 09:21:30");
+			assertThat(fixture.provider.query(query("outer-payout")).status()).isEqualTo("UNKNOWN");
+		}
+	}
+
+	@Test
 	void recoveryRequiresUniqueMatchingOuterAndCannotCreateAnAttempt() throws Exception {
 		try (var fixture = new Fixture()) {
 			fixture.tamper = true;
