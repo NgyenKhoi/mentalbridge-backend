@@ -69,3 +69,5 @@ databaseChangeLog:
       file: db/changelog/changes/20261104100000-staging-demo-payout.sql
   - include:
       file: db/changelog/changes/20261114150000-subscription-cancellation.sql
+  - include:
+      file: db/changelog/changes/20261204090000-payout-destination-bank-lookup.sql
