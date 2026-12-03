@@ -26,6 +26,7 @@ access or fabricate external owner completion.
 | `role` | identity-service | PostgreSQL | ACTIVE | Physical one-to-many to `account` through `account.role_code`. |
 | `account` | identity-service | PostgreSQL | ACTIVE | Physical role reference; logical/external identity for Care profiles, specialists, entitlements, content actors, Journal/AI owners, and Realtime participants. |
 | `refresh_session` | identity-service | PostgreSQL | ACTIVE | Physical many-to-one to `account`; physical self-reference for token rotation. |
+| `federated_identity` | identity-service | PostgreSQL | ACTIVE | Physical many-to-one to `account` (cascade delete). |
 | `one_time_token` | identity-service | PostgreSQL | ACTIVE | Physical many-to-one to `account`. |
 | `idempotency_record` | identity-service | PostgreSQL | ACTIVE | Optional physical reference to `account`; owns encrypted replay result metadata. |
 | `outbox_event` | identity-service | PostgreSQL | ACTIVE | Logical aggregate ID; no cross-service foreign key. |

@@ -19,6 +19,7 @@ import com.mentalbridge.identity.account.AccountVersionMismatchException;
 import com.mentalbridge.identity.account.DedicatedAdminProtectionException;
 import com.mentalbridge.identity.account.InvalidStateTransitionException;
 import com.mentalbridge.identity.account.InvalidAdminAccountQueryException;
+import com.mentalbridge.identity.authentication.GoogleSignInException;
 import com.mentalbridge.identity.authentication.InvalidCredentialsException;
 import com.mentalbridge.identity.authentication.InvalidSessionException;
 import com.mentalbridge.identity.idempotency.IdempotencyConflictException;
@@ -63,6 +64,19 @@ public class ApiExceptionHandler {
 	ProblemDetail invalidCredentials(InvalidCredentialsException exception, HttpServletRequest request,
 			HttpServletResponse response) {
 		return problem(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Credentials are invalid", request, response);
+	}
+
+	@ExceptionHandler(GoogleSignInException.class)
+	ProblemDetail googleSignIn(GoogleSignInException exception, HttpServletRequest request,
+			HttpServletResponse response) {
+		return switch (exception.reason()) {
+			case REJECTED -> problem(HttpStatus.UNAUTHORIZED, "GOOGLE_SIGN_IN_REJECTED",
+					"Google sign-in could not be verified", request, response);
+			case EMAIL_UNVERIFIED -> problem(HttpStatus.FORBIDDEN, "GOOGLE_EMAIL_UNVERIFIED",
+					"Google has not verified this email address", request, response);
+			case UNAVAILABLE -> problem(HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_SIGN_IN_UNAVAILABLE",
+					"Google sign-in is temporarily unavailable", request, response);
+		};
 	}
 
 	@ExceptionHandler(InvalidSessionException.class)

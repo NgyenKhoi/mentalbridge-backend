@@ -24,17 +24,30 @@ public class AuthenticationController {
 	private final AuthenticateAccountService authentication;
 	private final RefreshSessionService refresh;
 	private final LogoutService logout;
+	private final GoogleTokenExchange googleTokens;
+	private final GoogleSignInService googleSignIn;
 
 	public AuthenticationController(AuthenticateAccountService authentication, RefreshSessionService refresh,
-			LogoutService logout) {
+			LogoutService logout, GoogleTokenExchange googleTokens, GoogleSignInService googleSignIn) {
 		this.authentication = authentication;
 		this.refresh = refresh;
 		this.logout = logout;
+		this.googleTokens = googleTokens;
+		this.googleSignIn = googleSignIn;
 	}
 
 	@PostMapping("/login")
 	TokenPairResponse login(@Valid @RequestBody LoginRequest request) {
 		return response(authentication.authenticate(request.email(), request.password(), request.deviceLabel()));
+	}
+
+	@PostMapping("/google")
+	TokenPairResponse google(@Valid @RequestBody GoogleSignInRequest request,
+			@RequestHeader(name = "X-Correlation-Id", required = false) UUID correlationId) {
+		// Exchange with Google before opening the database transaction.
+		var identity = googleTokens.exchange(request.code(), request.codeVerifier(), request.redirectUri());
+		return response(googleSignIn.signIn(identity, request.deviceLabel(),
+				correlationId == null ? UUID.randomUUID() : correlationId));
 	}
 
 	@PostMapping("/refresh")
@@ -66,6 +79,17 @@ public class AuthenticationController {
 		@Override
 		public String toString() {
 			return "LoginRequest[email=" + email + ", password=[REDACTED], deviceLabel=" + deviceLabel + "]";
+		}
+	}
+
+	public record GoogleSignInRequest(@NotBlank @Size(max = 2048) String code,
+			@NotBlank @Size(min = 43, max = 128) String codeVerifier, @NotBlank @Size(max = 2048) String redirectUri,
+			@Size(min = 1, max = 120) String deviceLabel) {
+
+		@Override
+		public String toString() {
+			return "GoogleSignInRequest[code=[REDACTED], codeVerifier=[REDACTED], redirectUri=" + redirectUri
+					+ ", deviceLabel=" + deviceLabel + "]";
 		}
 	}
 
