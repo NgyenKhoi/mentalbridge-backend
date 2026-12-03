@@ -533,6 +533,7 @@ public class AdminRetentionGovernanceService {
 			if (account.status() != AccountStatus.DELETED) {
 				account.markDeleted(now);
 				authentication.revokeAll(account.id(), "ACCOUNT_DELETED", now);
+				authentication.unlinkFederatedIdentities(account.id());
 				accounts.save(account);
 			}
 			UUID successAuditEventId = UUID.randomUUID();

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.identity.account.AccountStatus;
+import com.mentalbridge.identity.account.RoleCode;
 import com.mentalbridge.identity.security.BCryptPasswordHasher;
 import com.mentalbridge.identity.security.SecureTokenService;
 
@@ -46,12 +47,16 @@ public class AuthenticateAccountService {
 			persistence.recordFailedLogin(credential.accountId(), now);
 			throw new InvalidCredentialsException();
 		}
+		return startSession(credential.accountId(), credential.role(), deviceLabel, now);
+	}
 
+	/** Issues a token pair for an already authenticated ACTIVE account; callers own the transaction. */
+	public TokenPair startSession(UUID accountId, RoleCode role, String deviceLabel, Instant now) {
 		var refreshToken = tokens.generate();
-		var session = new AuthenticationPersistence.RefreshSession(UUID.randomUUID(), UUID.randomUUID(),
-				credential.accountId(), tokens.hash(refreshToken), deviceLabel, now.plus(REFRESH_LIFETIME), null, now);
-		persistence.recordSuccessfulLogin(credential.accountId(), session, now);
-		var accessToken = tokenService.issue(credential.accountId(), credential.role(), now);
+		var session = new AuthenticationPersistence.RefreshSession(UUID.randomUUID(), UUID.randomUUID(), accountId,
+				tokens.hash(refreshToken), deviceLabel, now.plus(REFRESH_LIFETIME), null, now);
+		persistence.recordSuccessfulLogin(accountId, session, now);
+		var accessToken = tokenService.issue(accountId, role, now);
 		return new TokenPair(accessToken.value(), accessToken.expiresInSeconds(), refreshToken, session.expiresAt());
 	}
 
