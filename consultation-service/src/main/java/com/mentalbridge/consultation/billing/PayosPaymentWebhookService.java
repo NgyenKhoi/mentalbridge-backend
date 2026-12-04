@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -267,6 +268,21 @@ class PayosPaymentWebhookService {
             return payment.orderCode();
         });
         if (orderCode != null) cancelExpired(paymentId, orderCode);
+    }
+
+    void cancelByBuyer(UUID paymentId) {
+        var orderCode = jdbc.sql("select order_code from payment_transaction where id=:id and payment_provider='PAYOS' and status='PENDING'")
+                .param("id", paymentId).query(Long.class).optional().orElse(null);
+        if (orderCode == null) return;
+        try {
+            gateway.cancel(orderCode);
+        }
+        catch (ApiException exception) {
+            // PayOS refuses to cancel a link that was already paid or is unreachable: settle from the real status instead.
+            reconcile(paymentId);
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_CANCEL_UNAVAILABLE", "Payment could not be cancelled");
+        }
+        transactions.executeWithoutResult(ignored -> settlement.fail(settlement.lock(paymentId), clock.instant(), "CANCELLED"));
     }
 
     private void retryCancellation(UUID paymentId) {
