@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mentalbridge.identity.registration.RegistrationController.PublicActorType;
+
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthenticationController {
@@ -46,7 +48,7 @@ public class AuthenticationController {
 			@RequestHeader(name = "X-Correlation-Id", required = false) UUID correlationId) {
 		// Exchange with Google before opening the database transaction.
 		var identity = googleTokens.exchange(request.code(), request.codeVerifier(), request.redirectUri());
-		return response(googleSignIn.signIn(identity, request.deviceLabel(),
+		return response(googleSignIn.signIn(identity, request.actorType(), request.deviceLabel(),
 				correlationId == null ? UUID.randomUUID() : correlationId));
 	}
 
@@ -84,7 +86,7 @@ public class AuthenticationController {
 
 	public record GoogleSignInRequest(@NotBlank @Size(max = 2048) String code,
 			@NotBlank @Size(min = 43, max = 128) String codeVerifier, @NotBlank @Size(max = 2048) String redirectUri,
-			@Size(min = 1, max = 120) String deviceLabel) {
+			PublicActorType actorType, @Size(min = 1, max = 120) String deviceLabel) {
 
 		@Override
 		public String toString() {

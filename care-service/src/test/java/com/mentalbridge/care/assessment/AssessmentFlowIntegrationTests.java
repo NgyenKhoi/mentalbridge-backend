@@ -122,6 +122,7 @@ class AssessmentFlowIntegrationTests extends CareTestProperties {
 			"GET /api/v1/specialist/consultation-briefs/{appointmentId}",
 			"POST /api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
 			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning",
 			"POST /api/v1/safety-directory-lookups");
 
 	@Autowired
