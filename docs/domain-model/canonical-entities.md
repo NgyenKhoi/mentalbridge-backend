@@ -251,3 +251,12 @@ PENDING -> ACTIVE/DECLINED and ACTIVE -> REMOVED transitions. CommunityCircleEnt
 is a private text post or one-level comment, with author/group/parent references,
 encrypted body and actor-scoped retry identity. These entities belong solely to
 Community; no Care/Journal/AI profile relation or shared clinical meaning exists.
+
+
+The 2026-12-05 explicit mid-cycle preference refresh preserves the native plan,
+focuses, evaluation and cycle fields. Its existing personalization reference
+records the applied immutable revision; saving preferences alone remains inert.
+Ended actions and occurrences retain history, and `ended_at` may be tomorrow's
+plan-local effective cutover. The current action count excludes ended history.
+The existing schedule-command ledger provides aggregate refresh replay with an
+existing action anchor and no single resulting schedule; no new entity is added.
