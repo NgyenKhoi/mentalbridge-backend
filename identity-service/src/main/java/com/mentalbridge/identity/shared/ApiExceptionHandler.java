@@ -76,6 +76,8 @@ public class ApiExceptionHandler {
 					"Google has not verified this email address", request, response);
 			case UNAVAILABLE -> problem(HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_SIGN_IN_UNAVAILABLE",
 					"Google sign-in is temporarily unavailable", request, response);
+			case ROLE_MISMATCH -> problem(HttpStatus.CONFLICT, "GOOGLE_ACCOUNT_ROLE_MISMATCH",
+					"The existing account has a different registration role", request, response);
 		};
 	}
 

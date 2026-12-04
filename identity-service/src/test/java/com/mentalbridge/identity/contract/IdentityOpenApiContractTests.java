@@ -185,6 +185,10 @@ class IdentityOpenApiContractTests {
 		assertThat(summaryRoles.getMaxItems()).isEqualTo(1);
 		assertThat(detailRoles.getMaxItems()).isEqualTo(1);
 		assertThat(registrationActor.getEnum()).extracting(Object::toString).containsExactly("USER", "SPECIALIST");
+		var googleRequest = result.getOpenAPI().getComponents().getSchemas().get("GoogleSignInRequest");
+		var googleActor = (Schema<?>) googleRequest.getProperties().get("actorType");
+		assertThat(googleActor.getEnum()).extracting(Object::toString).containsExactly("USER", "SPECIALIST");
+		assertThat(googleRequest.getRequired()).doesNotContain("actorType");
 		assertThat(retentionJobStatusSource.getEnum()).extracting(Object::toString).containsExactly(
 				"IDENTITY_POLICY_CATALOG", "IDENTITY_EXECUTION_RECORD", "NO_AUTHORITATIVE_SIGNAL");
 		assertThat(retentionJobStatus.getDescription()).contains("does not by itself mean retries are exhausted");

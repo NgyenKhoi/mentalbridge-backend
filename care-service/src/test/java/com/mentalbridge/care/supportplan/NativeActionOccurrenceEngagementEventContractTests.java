@@ -52,6 +52,7 @@ class NativeActionOccurrenceEngagementEventContractTests {
 		when(plan.status()).thenReturn("ACTIVE");
 		when(actions.findByIdAndUserIdForUpdate(actionId, userId)).thenReturn(Optional.of(action));
 		when(action.status()).thenReturn("ACTIVE");
+		when(action.acceptsEngagement(any())).thenReturn(true);
 		var occurrence = new SupportPlanActivityOccurrenceEntity();
 		ReflectionTestUtils.setField(occurrence, "id", occurrenceId);
 		ReflectionTestUtils.setField(occurrence, "supportPlanId", planId);

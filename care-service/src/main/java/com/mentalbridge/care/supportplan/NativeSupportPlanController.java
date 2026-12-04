@@ -71,6 +71,27 @@ public class NativeSupportPlanController {
 				jwt.getTokenValue(), key, correlation(correlation)));
 	}
 
+	@PostMapping("/{supportPlanId}/preference-refresh-review")
+	NativeSupportPlanService.PreferenceRefreshReview preferenceRefreshReview(@AuthenticationPrincipal Jwt jwt,
+			@PathVariable UUID supportPlanId,
+			@RequestHeader("If-Match") @Pattern(regexp = "^\"[0-9]+\"$") String ifMatch,
+			@RequestHeader(value = "X-Correlation-Id", required = false) UUID correlation,
+			@Valid @RequestBody PreferenceRefreshRequest request) {
+		return plans.reviewPreferenceRefresh(subject(jwt), supportPlanId, version(ifMatch), request.personalizationRevision(),
+				jwt.getTokenValue(), correlation(correlation));
+	}
+
+	@PostMapping("/{supportPlanId}/preference-refresh")
+	ResponseEntity<SupportPlanV3Service.SupportPlanV3View> preferenceRefresh(@AuthenticationPrincipal Jwt jwt,
+			@PathVariable UUID supportPlanId,
+			@RequestHeader("If-Match") @Pattern(regexp = "^\"[0-9]+\"$") String ifMatch,
+			@RequestHeader("Idempotency-Key") @Size(min = 16, max = 128) @Pattern(regexp = "^[!-~]+$") String key,
+			@RequestHeader(value = "X-Correlation-Id", required = false) UUID correlation,
+			@Valid @RequestBody PreferenceRefreshRequest request) {
+		return response(HttpStatus.OK, plans.applyPreferenceRefresh(subject(jwt), supportPlanId, version(ifMatch),
+				request.personalizationRevision(), jwt.getTokenValue(), key, correlation(correlation)));
+	}
+
 	@PostMapping("/{supportPlanId}/replacement-review")
 	NativeSupportPlanService.ReplacementReview review(@AuthenticationPrincipal Jwt jwt,
 			@PathVariable UUID supportPlanId,
@@ -122,6 +143,7 @@ public class NativeSupportPlanController {
 		try { return UUID.fromString(jwt.getSubject()); }
 		catch (IllegalArgumentException exception) { throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Authenticated account identifier is invalid"); }
 	}
+	public record PreferenceRefreshRequest(@NotNull @Min(0) Long personalizationRevision) { }
 	public record ProposalRequest(@NotNull UUID sourceSupportEvaluationId) { }
 	public record ReplacementRequest(@NotNull UUID currentSupportPlanId, @NotNull @Min(0) Long currentVersion,
 			@NotNull UUID reassessmentSummaryId) {
