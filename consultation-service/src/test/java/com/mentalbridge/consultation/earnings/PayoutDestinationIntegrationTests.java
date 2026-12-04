@@ -72,7 +72,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 		properties.setEnvironment(environment);
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(clock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
-		when(lookup.lookup(anyString(), anyString())).thenReturn(PayoutAccountLookup.Result.UNAVAILABLE);
+		when(lookup.lookup(anyString(), anyString())).thenReturn(PayoutAccountLookup.Result.found("NGUYEN VAN A"));
 		var service = new PayoutDestinationService(jdbc, properties, new PayoutDestinationCipher(properties),
 				banks, json, clock, transactionManager, audit, lookup);
 		var proxy = new ProxyFactory(service);
@@ -82,34 +82,35 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	}
 
 	@Test
-	void newHolderEditAndRevertedBankAllRequireIndependentConfirmationWithoutPlaintextStorage() {
+	void materialEditsCreateIndependentBankVerifiedRevisionsAndLegacyPendingNeedsAdminWithoutPlaintextStorage() {
 		var owner = specialist();
 		var admin = UUID.randomUUID();
 		var request = bank("1234567890", "NGUYEN VAN A");
-		var pending = destinations.save(owner, request);
+		var pending = pending(owner, request);
 		assertThat(pending.status()).isEqualTo("PENDING_CONFIRMATION");
 		assertThat(pending.verifiedAt()).isNull();
 		assertThat(pending.version()).isZero();
 		assertThat(pending.usableForPayout()).isFalse();
 		assertThat(pending.bankName()).isEqualTo("Synthetic bank");
-		assertThat(destinations.save(owner, request).id()).isEqualTo(pending.id());
 		var confirmed = destinations.confirm(admin, pending.id(), "confirm-original-bank-01",
 				new ConfirmPayoutDestinationRequest(0L, "ACCOUNT_HOLDER_CHECKED"));
 		assertThat(confirmed.status()).isEqualTo("VERIFIED");
 		assertThat(confirmed.version()).isOne();
 		assertThat(confirmed.usableForPayout()).isTrue();
-		var changed = destinations.save(owner, bank("1234567890", "NGUYEN VAN B"));
+		assertCode(() -> destinations.save(owner, bank("1234567890", "NGUYEN VAN B")), "PAYOUT_DESTINATION_HOLDER_MISMATCH");
+		var changed = destinations.save(owner, bank("1234567891", "NGUYEN VAN A"));
 		assertThat(changed.id()).isNotEqualTo(pending.id());
-		assertThat(changed.status()).isEqualTo("PENDING_CONFIRMATION");
+		assertThat(changed.status()).isEqualTo("VERIFIED");
+		assertThat(changed.usableForPayout()).isTrue();
 		assertThat(destinations.current(owner).id()).isEqualTo(changed.id());
 		var replay = destinations.confirm(admin, pending.id(), "confirm-original-bank-01",
 				new ConfirmPayoutDestinationRequest(0L, "ACCOUNT_HOLDER_CHECKED"));
 		assertThat(replay.status()).isEqualTo("DISABLED");
-		assertThat(destinations.current(owner).status()).isEqualTo("PENDING_CONFIRMATION");
+		assertThat(destinations.current(owner).id()).isEqualTo(changed.id());
 		var reverted = destinations.save(owner, request);
 		assertThat(reverted.id()).isNotIn(pending.id(), changed.id());
-		assertThat(reverted.status()).isEqualTo("PENDING_CONFIRMATION");
-		assertThat(reverted.verifiedAt()).isNull();
+		assertThat(reverted.status()).isEqualTo("VERIFIED");
+		assertThat(destinations.save(owner, request).id()).isEqualTo(reverted.id());
 		assertThat(jdbc.sql("select count(*) from specialist_payout_destination where specialist_account_id=:id")
 				.param("id", owner).query(Long.class).single()).isEqualTo(3);
 		var ciphertext = jdbc.sql("select destination_ciphertext from specialist_payout_destination where id=:id")
@@ -124,12 +125,12 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	void staleConfirmationAndConflictingCommandCannotConfirmAnotherRevision() {
 		var owner = specialist();
 		var admin = UUID.randomUUID();
-		var first = destinations.save(owner, bank("1234567890", "NGUYEN VAN A"));
+		var first = pending(owner, bank("1234567890", "NGUYEN VAN A"));
 		assertCode(() -> destinations.confirm(admin, first.id(), "confirm-stale-version-01",
 				new ConfirmPayoutDestinationRequest(7L, "ACCOUNT_HOLDER_CHECKED")), "PAYOUT_DESTINATION_VERSION_CONFLICT");
 		destinations.confirm(admin, first.id(), "confirm-idempotent-key-01",
 				new ConfirmPayoutDestinationRequest(0L, "ACCOUNT_HOLDER_CHECKED"));
-		var changed = destinations.save(owner, bank("1234567891", "NGUYEN VAN A"));
+		var changed = pending(owner, bank("1234567891", "NGUYEN VAN A"));
 		assertCode(() -> destinations.confirm(admin, changed.id(), "confirm-idempotent-key-01",
 				new ConfirmPayoutDestinationRequest(0L, "ACCOUNT_HOLDER_CHECKED")), "IDEMPOTENCY_KEY_CONFLICT");
 		assertCode(() -> destinations.confirm(admin, first.id(), "confirm-old-revision-01",
@@ -138,9 +139,9 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	}
 
 	@Test
-	void confirmRacingWithEditLeavesOnlyNewUnconfirmedRevisionCurrent() throws Exception {
+	void confirmRacingWithEditLeavesOnlyTheNewRevisionCurrent() throws Exception {
 		var owner = specialist();
-		var pending = destinations.save(owner, bank("1234567890", "NGUYEN VAN A"));
+		var pending = pending(owner, bank("1234567890", "NGUYEN VAN A"));
 		try (var executor = Executors.newFixedThreadPool(2)) {
 			Callable<Object> confirm = () -> {
 				try {
@@ -156,7 +157,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 					|| "PAYOUT_DESTINATION_VERSION_CONFLICT".equals(result)).isTrue();
 			var changed = (SpecialistEarningsResponse.Destination) tasks.get(1).get();
 			assertThat(destinations.current(owner).id()).isEqualTo(changed.id());
-			assertThat(destinations.current(owner).status()).isEqualTo("PENDING_CONFIRMATION");
+			assertThat(destinations.current(owner).status()).isEqualTo("VERIFIED");
 			assertThat(destinations.destination(owner, pending.id()).status()).isEqualTo("DISABLED");
 		}
 	}
@@ -165,7 +166,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	void concurrentConfirmationReplayCreatesOneVersionCommandAndAudit() throws Exception {
 		var owner = specialist();
 		var admin = UUID.randomUUID();
-		var pending = destinations.save(owner, bank("1234567890", "NGUYEN VAN A"));
+		var pending = pending(owner, bank("1234567890", "NGUYEN VAN A"));
 		Callable<SpecialistEarningsResponse.Destination> confirm = () -> destinations.confirm(admin, pending.id(),
 				"confirm-concurrent-replay-01", new ConfirmPayoutDestinationRequest(0L, "ACCOUNT_HOLDER_CHECKED"));
 		try (var executor = Executors.newFixedThreadPool(2)) {
@@ -183,7 +184,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 
 	@Test
 	void everyDestinationAdministrationRouteRejectsUnauthenticatedAndNonAdminCallers() throws Exception {
-		var pending = destinations.save(specialist(), bank("1234567890", "NGUYEN VAN A"));
+		var pending = pending(specialist(), bank("1234567890", "NGUYEN VAN A"));
 		var listPath = "/api/v1/admin/payout-destinations";
 		var detailPath = listPath + "/" + pending.id();
 		var body = "{\"expectedVersion\":0,\"reasonCode\":\"ACCOUNT_HOLDER_CHECKED\"}";
@@ -209,7 +210,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	@Test
 	void inspectionAndConfirmationAreAdminOnlyAuditedAndNeverCached() throws Exception {
 		var owner = specialist();
-		var pending = destinations.save(owner, bank("1234567890", "NGUYEN VAN A"));
+		var pending = pending(owner, bank("1234567890", "NGUYEN VAN A"));
 		var admin = UUID.randomUUID();
 		var path = "/api/v1/admin/payout-destinations/" + pending.id();
 		mvc.perform(get(path).with(jwt().jwt(token -> token.subject(owner.toString()))
@@ -284,13 +285,22 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 		assertThat(jdbc.sql("select confirmed_by is null and verified_by_bank_lookup from specialist_payout_destination where id=:id")
 				.param("id", verified.id()).query(Boolean.class).single()).isTrue();
 		when(lookup.lookup("970436", "1234567891")).thenReturn(PayoutAccountLookup.Result.found("TRAN THI B"));
-		var someoneElse = destinations.save(owner, bank("1234567891", "Tran Thi B"));
-		assertThat(someoneElse.status()).isEqualTo("PENDING_CONFIRMATION");
-		assertThat(someoneElse.usableForPayout()).isFalse();
+		assertCode(() -> destinations.save(owner, bank("1234567891", "Tran Thi B")), "PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST");
+		when(lookup.lookup("970436", "1234567893")).thenReturn(PayoutAccountLookup.Result.UNAVAILABLE);
+		assertCode(() -> destinations.save(owner, bank("1234567893", "Nguyễn Văn Ánh")), "PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE");
+		assertThat(destinations.current(owner).id()).isEqualTo(verified.id());
 		var other = specialist("Nguyễn Văn Ánh Dương");
 		when(lookup.lookup("970436", "1234567892")).thenReturn(PayoutAccountLookup.Result.found("NGUYEN VAN AN"));
-		assertThat(destinations.save(other, bank("1234567892", "Nguyen Van An")).status())
-				.isEqualTo("PENDING_CONFIRMATION");
+		assertCode(() -> destinations.save(other, bank("1234567892", "Nguyen Van An")), "PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST");
+		assertThat(destinations.current(other)).isNull();
+	}
+
+	/** New saves are bank-verified; revisions saved before 2026-12-04 may still wait for the ADMIN holder check. */
+	private SpecialistEarningsResponse.Destination pending(UUID owner, SavePayoutDestinationRequest request) {
+		var saved = destinations.save(owner, request);
+		jdbc.sql("update specialist_payout_destination set status='PENDING_CONFIRMATION',verified_at=null,verified_by_bank_lookup=false where id=:id")
+				.param("id", saved.id()).update();
+		return destinations.destination(owner, saved.id());
 	}
 
 	private SavePayoutDestinationRequest bank(String reference, String holder) {
@@ -298,7 +308,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 	}
 
 	private UUID specialist() {
-		return specialist("Synthetic specialist");
+		return specialist("Nguyễn Văn A");
 	}
 
 	private UUID specialist(String displayName) {

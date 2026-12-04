@@ -10,15 +10,20 @@ class PayoutReconciliationScheduler {
 
 	private final PayoutTransactions transactions;
 	private final PayoutProvider provider;
+	private final PayoutProperties properties;
 
-	PayoutReconciliationScheduler(PayoutTransactions transactions, PayoutProvider provider) {
+	PayoutReconciliationScheduler(PayoutTransactions transactions, PayoutProvider provider, PayoutProperties properties) {
 		this.transactions = transactions;
 		this.provider = provider;
+		this.properties = properties;
 	}
 
 	@Scheduled(fixedDelayString = "${mentalbridge.consultation.payout.reconciliation-interval:PT5S}")
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void reconcile() {
+		// An instance that cannot ask PayOS (no keys, not the staging profile) must not claim polls: it would only
+		// record PAYOUT_PROVIDER_UNAVAILABLE and push the real observation back, e.g. a dev run on the shared database.
+		if (!properties.verificationReady("PAYOS")) return;
 		for (int i = 0; i < 20; i++) {
 			var poll = transactions.claimPoll();
 			if (poll == null) return;
