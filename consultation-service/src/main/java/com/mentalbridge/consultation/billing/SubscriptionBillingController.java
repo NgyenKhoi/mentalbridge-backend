@@ -59,6 +59,11 @@ public class SubscriptionBillingController {
 		return billing.payment(RequestIdentity.subject(jwt), paymentId);
 	}
 
+	@PostMapping("/api/v1/payments/{paymentId}/cancellation")
+	PaymentResponse cancelPayment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID paymentId) {
+		return billing.cancelPending(RequestIdentity.subject(jwt), paymentId);
+	}
+
 	@GetMapping("/api/v1/payments")
 	PaymentResponse.History history(@AuthenticationPrincipal Jwt jwt) {
 		return billing.history(RequestIdentity.subject(jwt));

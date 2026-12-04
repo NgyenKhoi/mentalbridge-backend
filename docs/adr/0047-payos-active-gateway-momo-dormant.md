@@ -322,3 +322,18 @@ Only an outcome and a safe code reach logs; the token, account and holder names
 never do. An identical save of the current revision is a no-op and makes no
 lookup. Bank confirmation remains separate from PayOS `validateDestination`,
 which still runs on every batch create.
+
+## Amendment (2026-12-04): payout bank list and buyer cancellation
+
+- The payout bank list keeps only VietQR entries with `transferSupported=1`
+  (Napas 247 fast transfer), because PayOS payouts cannot reach the others.
+  Saving a destination validates the bank against this list, so those banks
+  can no longer be chosen. Banks that support transfer but not account lookup
+  (for example ZaloPay, Timo) stay selectable: Casso answers code 41, and the
+  revision waits for the ADMIN check.
+- `POST /api/v1/payments/{paymentId}/cancellation` lets the buyer abandon a
+  PENDING checkout before the QR expires. The PayOS payment link is cancelled
+  first; only when PayOS accepts does the attempt become `FAILED` with
+  `terminalReason=CANCELLED`, ending a pending purchase or restoring the
+  credits an upgrade held. If PayOS refuses, the attempt is reconciled from the
+  provider status and the call returns 409 `PAYMENT_CANCEL_UNAVAILABLE`.
