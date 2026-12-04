@@ -311,3 +311,43 @@ The adapter does not create native v3 rows and does not change v2 write rules.
 Contracts and events expose the model version and distinguish native Care
 orchestration fields from source-owner facts. Removing the compatibility path
 or materializing v2 state requires a separate accepted migration and exit plan.
+
+
+## Amendment (2026-12-05): mid-cycle preference refresh
+
+Saving personalization remains append-only and never mutates an ACTIVE or
+PAUSED plan. The owner may separately review and explicitly accept the current
+personalization revision for an ACTIVE native proposal plan. PAUSED and DRAFT
+plans are rejected; REVIEW_DUE belongs to reassessment and cycle continuation.
+The review is read-only. Acceptance requires the strong plan ETag and an
+idempotency key, and rechecks current Plus/Premium entitlement, evaluation,
+Content source eligibility with the owner's bearer, safety and professional
+support precedence through the proposal and activation admission rules.
+
+The same plan, focuses, evaluation, cycle number, start date, pause accounting
+and computed cycle day remain. Care compares action intent within each focus
+(type and exact source owner/kind/ID/revision). An unchanged intent keeps its
+action identity and original admission provenance. Changed cadence, daypart or
+daily budget may replace its schedule. Reassessment timing is retained.
+
+Changes take effect tomorrow in the plan's cycle timezone. An ended action
+records ENDED with that future effective end instant; it still accepts today's
+open occurrence until that instant. All its schedule revisions, including a
+predecessor still generating before a pending future schedule change, stop
+generating after today.
+Only open occurrences from tomorrow's local midnight are cancelled, using
+SCHEDULE_CHANGED. Completed, skipped, elapsed and today's open history stay
+unchanged. An added action is ACTIVE in the same focus with a new ordinal; its
+schedule starts tomorrow and the existing generator fills the rolling horizon
+within the existing cycle bounds. Kept action schedule replacements retain
+reminder choices and an earlier explicit end date.
+
+Acceptance advances the parent plan once and updates the existing exact
+personalization reference to the applied immutable revision, clearing the live
+preference-review flag. Earlier action/occurrence provenance remains immutable.
+The existing schedule-command ledger records the aggregate refresh fingerprint
+(plan ID/version and preference revision), resulting plan version, an existing
+action anchor and no single resulting schedule. Exact replay precedes fresh
+precondition and dependency checks and never adds another revision or action.
+An unchanged diff is reported by review and rejected by acceptance without a
+write. No new database columns or tables are required.

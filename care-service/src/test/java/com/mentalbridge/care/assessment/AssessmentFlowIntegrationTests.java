@@ -45,6 +45,8 @@ class AssessmentFlowIntegrationTests extends CareTestProperties {
 	private static final UUID RETIRED_VI_DEFINITION_ID = UUID.fromString("10000000-0000-0000-0000-000000000002");
 	private static final UUID VI_DEFINITION_ID = UUID.fromString("10000000-0000-0000-0000-000000000004");
 	private static final Set<String> IMPLEMENTED_OPERATIONS = Set.of(
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh-review",
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh",
 			"GET /api/v1/ai-voice-processing-disclosure",
 			"GET /api/v1/consents/ai-voice-processing",
 			"POST /api/v1/consents/ai-voice-processing",
@@ -413,7 +415,8 @@ class AssessmentFlowIntegrationTests extends CareTestProperties {
 				.flatMap(mapping -> mapping.getPatternValues().stream()
 						.flatMap(path -> mapping.getMethodsCondition().getMethods().stream()
 								.map(method -> method.name() + " " + path)))
-				.filter(operation -> operation.contains(" /api/v1/"))
+				.filter(operation -> operation.contains(" /api/v1/")
+						|| operation.endsWith("/preference-refresh") || operation.endsWith("/preference-refresh-review"))
 				.collect(java.util.stream.Collectors.toSet());
 
 		assertThat(operations).isEqualTo(IMPLEMENTED_OPERATIONS);
