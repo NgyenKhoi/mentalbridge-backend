@@ -77,7 +77,8 @@ public class PayoutDestinationService {
 				""").param("owner", specialistId).query(this::row).optional()
 				.filter(row -> row.fingerprint().equals(fingerprint));
 		if (unchanged.isPresent()) return view(unchanged.orElseThrow());
-		var bankVerified = "PAYOS".equals(provider) && bankVerified(specialistId, bankCode, reference, holder);
+		var bankVerified = "PAYOS".equals(provider);
+		if (bankVerified) verifyWithBank(specialistId, bankCode, reference, holder);
 		return transaction.execute(status -> {
 			assertApproved(specialistId, true);
 			assertReady();
@@ -108,25 +109,28 @@ public class PayoutDestinationService {
 					""").param("id", id).param("owner", specialistId).param("provider", provider).param("type", type)
 					.param("ciphertext", encrypted).param("keyVersion", properties.getEncryptionKeyVersion())
 					.param("fingerprint", fingerprint).param("hint", "\u2022\u2022\u2022\u2022 " + reference.substring(reference.length() - 4))
-					.param("status", "PAYOS".equals(provider) && !bankVerified ? "PENDING_CONFIRMATION" : "VERIFIED")
-					.param("verifiedAt", "PAYOS".equals(provider) && !bankVerified ? null : now).param("now", now)
+					.param("status", "VERIFIED")
+					.param("verifiedAt", now).param("now", now)
 					.param("bankVerified", bankVerified).update();
 			return destination(specialistId, id);
 		});
 	}
 
 	/**
-	 * Bank lookup outside any transaction: a missing account or a holder name the bank does not hold is refused;
-	 * the revision is verified without an admin only when the bank's holder is also the specialist's profile name.
-	 * An unavailable lookup leaves the admin holder check in place.
+	 * Bank lookup outside any transaction. A PAYOS revision is saved only when the bank holds the entered holder and
+	 * that holder is the specialist's own profile name; every other outcome is refused, so no revision waits for an
+	 * admin holder check (owner decision 2026-12-04).
 	 */
-	private boolean bankVerified(UUID specialistId, String bankCode, String reference, String holder) {
+	private void verifyWithBank(UUID specialistId, String bankCode, String reference, String holder) {
 		var result = lookup.lookup(bankCode, reference);
 		if (result.outcome() == PayoutAccountLookup.Outcome.NOT_FOUND) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND",
 					"Payout bank account was not found");
 		}
-		if (result.outcome() != PayoutAccountLookup.Outcome.FOUND) return false;
+		if (result.outcome() != PayoutAccountLookup.Outcome.FOUND) {
+			throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE",
+					"Payout bank account could not be checked");
+		}
 		var bankHolder = PayoutAccountLookup.normalize(result.accountName());
 		if (!bankHolder.equals(PayoutAccountLookup.normalize(holder))) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_HOLDER_MISMATCH",
@@ -134,7 +138,10 @@ public class PayoutDestinationService {
 		}
 		var profileName = jdbc.sql("select display_name from specialist_profile where account_id=:id")
 				.param("id", specialistId).query(String.class).optional().map(PayoutAccountLookup::normalize).orElse("");
-		return (" " + profileName + " ").contains(" " + bankHolder + " ");
+		if (!(" " + profileName + " ").contains(" " + bankHolder + " ")) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST",
+					"Payout account holder is not the specialist");
+		}
 	}
 
 	public SpecialistEarningsResponse.Destination current(UUID specialistId) {

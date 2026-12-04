@@ -1744,7 +1744,7 @@ paths:
     x-mentalbridge-status: implemented
     put:
       operationId: "saveSpecialistPayoutDestination"
-      description: "SPECIALIST-only save of the JWT-owned encrypted destination. PAYOS requires BANK_ACCOUNT with a six-digit listed BIN, 6-32 digit accountReference and trimmed 1-100 character holder. Legacy MoMo inputs remain supported in MOMO mode. Material changes including holder-only edits or reverting to an old bank create a new immutable revision; exact unchanged input is a no-op. PAYOS saves are checked with a bank account-holder lookup (ADR 0047 MB-PAYOS-PAYOUT-002): no such account returns 400 PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND, a holder the bank does not hold returns 400 PAYOUT_DESTINATION_HOLDER_MISMATCH, a bank holder equal to the specialist profile name returns VERIFIED, and every other outcome (including an unavailable lookup) returns PENDING_CONFIRMATION for the ADMIN check. Broad projections remain masked; no previous confirmation is inherited."
+      description: "SPECIALIST-only save of the JWT-owned encrypted destination. PAYOS requires BANK_ACCOUNT with a six-digit listed BIN, 6-32 digit accountReference and trimmed 1-100 character holder. Legacy MoMo inputs remain supported in MOMO mode. Material changes including holder-only edits or reverting to an old bank create a new immutable revision; exact unchanged input is a no-op. PAYOS saves are checked with a bank account-holder lookup (ADR 0047 MB-PAYOS-PAYOUT-002): no such account returns 400 PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND, a holder the bank does not hold returns 400 PAYOUT_DESTINATION_HOLDER_MISMATCH, a bank holder that is not the specialist profile name returns 400 PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST, an unavailable lookup returns 503 PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE and stores nothing, and a bank holder equal to the specialist profile name returns VERIFIED. New PAYOS saves never wait for an ADMIN check (2026-12-04); the payout bank list holds only banks with both fast transfer and holder lookup. Broad projections remain masked; no previous confirmation is inherited."
       security:
         -
           bearerAuth: []
@@ -1862,6 +1862,14 @@ paths:
                     status: 400
                     code: "PAYOUT_DESTINATION_HOLDER_MISMATCH"
                     correlationId: "78700000-0000-4000-8000-000000000006"
+                holderNotSpecialist:
+                  summary: "Bank holder is not the specialist profile name"
+                  value:
+                    type: "about:blank"
+                    title: "Invalid payout request"
+                    status: 400
+                    code: "PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
         "401":
           description: "Safe Problem Details; no raw provider or bank data."
           content:
@@ -1906,6 +1914,14 @@ paths:
                     title: "Payout unavailable"
                     status: 503
                     code: "REAL_PAYOUT_DISABLED"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                lookupUnavailable:
+                  summary: "Bank account-holder lookup unavailable; nothing stored"
+                  value:
+                    type: "about:blank"
+                    title: "Payout unavailable"
+                    status: 503
+                    code: "PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE"
                     correlationId: "78700000-0000-4000-8000-000000000006"
                 outage:
                   summary: "Synthetic MB-787 outage"

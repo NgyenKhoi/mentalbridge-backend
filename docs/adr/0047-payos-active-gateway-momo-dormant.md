@@ -337,3 +337,24 @@ which still runs on every batch create.
   `terminalReason=CANCELLED`, ending a pending purchase or restoring the
   credits an upgrade held. If PayOS refuses, the attempt is reconciled from the
   provider status and the call returns 409 `PAYMENT_CANCEL_UNAVAILABLE`.
+
+## Amendment (2026-12-04, later): no admin holder check for new PAYOS destinations
+
+Owner decision after a ZaloPay payout was rejected by PayOS with
+`PAYOUT_INVALID_TO_ACCOUNT_NUMBER`: remove every path that leaves a new PAYOS
+destination waiting for the ADMIN holder check.
+
+- The payout bank list keeps only VietQR banks with both `transferSupported=1`
+  and `lookupSupported=1`. Wallet BINs such as ZaloPay `971101` and banks the
+  lookup cannot answer drop out.
+- The bank-lookup rules above change for the "any other result" row: a holder
+  that is not the specialist's profile name is refused with
+  `PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST`, and an unavailable lookup
+  (missing keys, quota, unsupported bank, timeout) is refused with 503
+  `PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE`. Nothing is stored in either case;
+  every stored PAYOS revision is `VERIFIED` with `verified_by_bank_lookup=true`.
+- Revisions already `PENDING_CONFIRMATION` keep the audited ADMIN confirm path.
+- The payout reconciliation scheduler claims no poll on an instance where
+  PAYOS verification is not ready (no keys or not the staging profile). A
+  developer run against the shared database therefore cannot record
+  `PAYOUT_PROVIDER_UNAVAILABLE` in place of the real PayOS observation.

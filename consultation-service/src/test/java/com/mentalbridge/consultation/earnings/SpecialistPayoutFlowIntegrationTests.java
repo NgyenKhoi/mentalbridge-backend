@@ -84,7 +84,7 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
 		var destinationProxy = new ProxyFactory(new PayoutDestinationService(jdbc, payosProperties,
 				new PayoutDestinationCipher(payosProperties), banks, json, payosClock, transactionManager, audit,
-				new PayoutAccountLookup(json, payosClock, new PayoutProperties())));
+				lookupFinding("PAYOUT SPECIALIST")));
 		destinationProxy.setProxyTargetClass(true);
 		destinationProxy.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
 		var payosDestinations = (PayoutDestinationService) destinationProxy.getProxy();
@@ -100,8 +100,8 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		var owner = UUID.randomUUID();
 		ordinaryPricingEarning(owner);
 		assertThat(payosPayouts.earnings(owner).balance().availableVnd()).isEqualTo(210_000);
-		var pending = payosPayouts.saveDestination(owner,
-				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "SYNTHETIC HOLDER", "970436"));
+		var pending = legacyPending(payosDestinations, owner, payosPayouts.saveDestination(owner,
+				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "PAYOUT SPECIALIST", "970436")));
 		assertThat(pending.provider()).isEqualTo("PAYOS");
 		assertThat(pending.status()).isEqualTo("PENDING_CONFIRMATION");
 		assertThat(pending.usableForPayout()).isFalse();
@@ -140,8 +140,8 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		assertThat(jdbc.sql("select count(*) from specialist_payout where specialist_account_id=:owner and requested_on=:day")
 				.param("owner", owner).param("day", LocalDate.now(payosClock)).query(Long.class).single()).isZero();
 		assertThat(payosPayouts.earnings(owner).balance().availableVnd()).isEqualTo(210_000);
-		var edited = payosPayouts.saveDestination(owner,
-				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567891", "SYNTHETIC HOLDER", "970436"));
+		var edited = legacyPending(payosDestinations, owner, payosPayouts.saveDestination(owner,
+				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567891", "PAYOUT SPECIALIST", "970436")));
 		assertThat(edited.id()).isNotEqualTo(confirmed.id());
 		assertThat(edited.status()).isEqualTo("PENDING_CONFIRMATION");
 		assertThat(edited.usableForPayout()).isFalse();
@@ -157,6 +157,22 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 					.param("id", nextEarning.creditId()).query(Long.class).single()).isZero();
 			verifyNoMoreInteractions(provider);
 		}
+	}
+
+	private static PayoutAccountLookup lookupFinding(String holder) {
+		var lookup = mock(PayoutAccountLookup.class);
+		when(lookup.lookup(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+				.thenReturn(PayoutAccountLookup.Result.found(holder));
+		return lookup;
+	}
+
+	/** New saves are bank-verified; revisions saved before 2026-12-04 may still wait for the ADMIN holder check. */
+	private SpecialistEarningsResponse.Destination legacyPending(PayoutDestinationService destinations, UUID owner,
+			SpecialistEarningsResponse.Destination saved) {
+		assertThat(saved.status()).isEqualTo("VERIFIED");
+		jdbc.sql("update specialist_payout_destination set status='PENDING_CONFIRMATION',verified_at=null,verified_by_bank_lookup=false where id=:id")
+				.param("id", saved.id()).update();
+		return destinations.destination(owner, saved.id());
 	}
 
 	private Fixture ordinaryPricingEarning(UUID specialistId) {
