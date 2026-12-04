@@ -100,3 +100,14 @@ Stitch prototype before publishing any branch, PR or deployed runtime.
 - Focused tests prove catalogue coverage, source ownership, safety precedence,
   stable read-only behavior and old response compatibility.
 - No deployment into the shared appointment demo stack while these gates remain.
+
+## Amendment (2026-12-04): anonymous session pair
+
+`GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning?phq9AssessmentId&gad7AssessmentId`
+gives the same draft presentation for a PHQ-9/GAD-7 pair taken in one unexpired
+anonymous session (session token required). There is no stored SupportEvaluation,
+so Care applies the current supported routing policy (`mb-support-routing-capstone-v1`)
+to that exact pair on read, with the same eligibility, instrument and safety checks.
+Nothing is saved and no account, Guide, plan, history or event is involved. Safety
+precedence and the 503 `COMBINED_SCREENING_MEANING_UNAVAILABLE` rule are unchanged.
+The client still never derives the meaning itself.
