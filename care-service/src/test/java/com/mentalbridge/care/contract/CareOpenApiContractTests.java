@@ -120,6 +120,7 @@ class CareOpenApiContractTests {
 			"POST /api/v1/anonymous-assessment-sessions",
 			"POST /api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
 			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning",
 			"POST /api/v1/safety-directory-lookups");
 
 	private static final Set<String> IMPLEMENTED_PATHS = Set.of(
@@ -212,6 +213,7 @@ class CareOpenApiContractTests {
 			"/api/v1/anonymous-assessment-sessions",
 			"/api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
 			"/api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"/api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning",
 			"/api/v1/safety-directory-lookups");
 
 	private static final Set<String> BEARER_OPERATIONS = Set.of(
@@ -307,7 +309,8 @@ class CareOpenApiContractTests {
 
 	private static final Set<String> ANONYMOUS_TOKEN_OPERATIONS = Set.of(
 			"POST /api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
-			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}");
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning");
 
 	private static final Set<String> IDEMPOTENT_OPERATIONS = Set.of(
 			"POST /api/v1/consents/ai-voice-processing",

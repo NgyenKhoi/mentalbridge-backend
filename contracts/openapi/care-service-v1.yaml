@@ -3104,6 +3104,47 @@ paths:
         "404": { $ref: "#/components/responses/NotFoundProblem" }
         "410": { $ref: "#/components/responses/ExpiredAnonymousSessionProblem" }
         "429": { $ref: "#/components/responses/RateLimitProblem" }
+  /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning:
+    x-mentalbridge-status: implemented
+    get:
+      tags: [Anonymous assessment]
+      operationId: getAnonymousCombinedScreeningMeaning
+      summary: Read the combined meaning of one PHQ-9/GAD-7 pair taken in the same anonymous session
+      description: |
+        Both assessments must belong to this unexpired session. Care applies the current
+        support routing policy and the same draft meaning catalogue as the signed-in
+        combined meaning to this exact pair. Nothing is saved: no SupportEvaluation,
+        Guide, plan, history or event is created, and no account is involved. A positive
+        independent PHQ-9 safety result takes presentation precedence while both
+        instrument levels remain unchanged. Incompatible or ineligible evidence returns 503.
+      security:
+        - anonymousSessionToken: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - name: phq9AssessmentId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: gad7AssessmentId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Draft combined meaning for the session's own pair
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnonymousCombinedScreeningMeaning" }
+        "400": { $ref: "#/components/responses/ValidationProblem" }
+        "401": { $ref: "#/components/responses/InvalidAnonymousSessionProblem" }
+        "404": { $ref: "#/components/responses/NotFoundProblem" }
+        "410": { $ref: "#/components/responses/ExpiredAnonymousSessionProblem" }
+        "429": { $ref: "#/components/responses/RateLimitProblem" }
+        "503": { $ref: "#/components/responses/CombinedScreeningMeaningUnavailableProblem" }
   /api/v1/safety-directory-lookups:
     x-mentalbridge-status: implemented
     post:
@@ -5715,6 +5756,38 @@ components:
           minLength: 1
           maxLength: 1000
           description: Existing reviewed safety guidance for the stored safety tier; null otherwise.
+        disclaimerCode: { type: string, const: SCREENING_NOT_DIAGNOSIS }
+        disclaimer:
+          type: string
+          const: Đây là kết quả sàng lọc triệu chứng, không phải chẩn đoán y khoa. MentalBridge không cung cấp dịch vụ ứng cứu khẩn cấp, không giám sát con người 24/7 và không tự động liên hệ bên thứ ba.
+    AnonymousCombinedScreeningMeaning:
+      type: object
+      additionalProperties: false
+      description: Draft presentation for an anonymous session's own PHQ-9/GAD-7 pair; computed on read, never saved.
+      required: [sourcePolicyVersion, presentationPolicyVersion, contentVersion, referencePeriodDays, evidence, supportTier, baseMeaning, presentationPriority, nextStep, safetyGuidance, disclaimerCode, disclaimer]
+      properties:
+        sourcePolicyVersion: { type: string, const: mb-support-routing-capstone-v1 }
+        presentationPolicyVersion: { type: string, const: mb-combined-screening-meaning-v1 }
+        contentVersion: { type: string, const: mb-combined-screening-meaning-vi-vn-v1-draft.3 }
+        referencePeriodDays: { type: integer, const: 14 }
+        evidence:
+          type: array
+          minItems: 2
+          maxItems: 2
+          description: PHQ9 then GAD7, the exact pair named in the request.
+          items: { $ref: '#/components/schemas/CombinedScreeningMeaningEvidence' }
+        supportTier: { $ref: '#/components/schemas/SupportTier' }
+        baseMeaning: { $ref: '#/components/schemas/CombinedScreeningBaseMeaning' }
+        presentationPriority:
+          type: string
+          description: Safety precedes ordinary meaning and CTA; this never changes an instrument level.
+          enum: [SAFETY, PROFESSIONAL_SUPPORT, SELF_GUIDED]
+        nextStep: { $ref: '#/components/schemas/SupportNextStep' }
+        safetyGuidance:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 1000
+          description: Reviewed safety guidance when PHQ-9 item 9 is positive; null otherwise.
         disclaimerCode: { type: string, const: SCREENING_NOT_DIAGNOSIS }
         disclaimer:
           type: string
