@@ -35,9 +35,9 @@ public class RegistrationPersistence {
 		return new RegistrationRecord(account.id(), account.status(), account.createdAt());
 	}
 
-	/** Creates a passwordless USER whose email an identity provider has already verified. */
-	public AccountEntity createVerified(String normalizedEmail, UUID correlationId, Instant now) {
-		var account = accounts.saveAndFlush(AccountEntity.pending(normalizedEmail, null, RoleCode.USER, now));
+	/** Creates a passwordless public account whose email an identity provider has already verified. */
+	public AccountEntity createVerified(String normalizedEmail, RoleCode role, UUID correlationId, Instant now) {
+		var account = accounts.saveAndFlush(AccountEntity.pending(normalizedEmail, null, role, now));
 		publishRegistered(account, correlationId, now);
 		activateAndPublish(account, correlationId, now);
 		return account;

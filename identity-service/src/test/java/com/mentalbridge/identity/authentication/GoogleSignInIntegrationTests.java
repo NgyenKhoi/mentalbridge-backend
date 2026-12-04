@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -86,6 +88,86 @@ class GoogleSignInIntegrationTests extends IdentityTestProperties {
 	}
 
 	@Test
+	void newGoogleSpecialistGetsTheSelectedRoleAndKeepsItOnGenericLogin() throws Exception {
+		googleReturns("code-specialist", "sub-specialist", "specialist@example.com");
+
+		google("code-specialist", "SPECIALIST").andExpect(status().isOk());
+		var account = account("specialist@example.com");
+		assertThat(account.role()).isEqualTo("SPECIALIST");
+		assertThat(account.status()).isEqualTo("ACTIVE");
+		assertThat(account.verified()).isTrue();
+		assertThat(account.passwordHash()).isNull();
+		assertThat(linkedAccount("sub-specialist")).isEqualTo(account.id());
+		assertThat(jdbc.sql("select payload ->> 'actorType' from outbox_event where aggregate_id = :id and message_type = 'identity.account.registered'")
+				.param("id", account.id()).query(String.class).single()).isEqualTo("SPECIALIST");
+
+		google("code-specialist").andExpect(status().isOk());
+		assertThat(account("specialist@example.com").id()).isEqualTo(account.id());
+		assertThat(account("specialist@example.com").role()).isEqualTo("SPECIALIST");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void existingSpecialistByEmailKeepsItsRoleDuringGoogleLogin(boolean verified) throws Exception {
+		var email = "existing-specialist-" + verified + "@example.com";
+		register(email, "google-specialist-key-" + verified, "SPECIALIST");
+		if (verified) verify();
+		var before = account(email);
+		googleReturns("specialist-" + verified, "sub-existing-specialist-" + verified, email);
+
+		google("specialist-" + verified).andExpect(status().isOk());
+
+		var after = account(email);
+		assertThat(after.id()).isEqualTo(before.id());
+		assertThat(after.role()).isEqualTo("SPECIALIST");
+		assertThat(after.status()).isEqualTo("ACTIVE");
+		assertThat(linkedAccount("sub-existing-specialist-" + verified)).isEqualTo(before.id());
+		if (verified) login(email, PASSWORD).andExpect(status().isOk());
+		else assertThat(after.passwordHash()).isNull();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void conflictingRoleDoesNotActivateOrLinkAnEmailMatchedAccount(boolean verified) throws Exception {
+		var email = "role-conflict-" + verified + "@example.com";
+		register(email, "google-conflict-key-" + verified);
+		if (verified) verify();
+		var before = account(email);
+		var events = countForAccount("outbox_event", "aggregate_id", before.id());
+		googleReturns("conflict-" + verified, "sub-conflict-" + verified, email);
+
+		google("conflict-" + verified, "SPECIALIST").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("GOOGLE_ACCOUNT_ROLE_MISMATCH"));
+
+		assertThat(account(email)).isEqualTo(before);
+		assertThat(countForAccount("federated_identity", "account_id", before.id())).isZero();
+		assertThat(countForAccount("refresh_session", "account_id", before.id())).isZero();
+		assertThat(countForAccount("outbox_event", "aggregate_id", before.id())).isEqualTo(events);
+	}
+
+	@Test
+	void conflictingRoleOnLinkedAccountCreatesNoAdditionalSession() throws Exception {
+		googleReturns("code-linked-user", "sub-linked-user", "linked-user@example.com");
+		google("code-linked-user").andExpect(status().isOk());
+		var before = account("linked-user@example.com");
+		var sessions = countForAccount("refresh_session", "account_id", before.id());
+
+		google("code-linked-user", "SPECIALIST").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("GOOGLE_ACCOUNT_ROLE_MISMATCH"));
+
+		assertThat(account("linked-user@example.com")).isEqualTo(before);
+		assertThat(linkedAccount("sub-linked-user")).isEqualTo(before.id());
+		assertThat(countForAccount("refresh_session", "account_id", before.id())).isEqualTo(sessions);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "ADMIN", "UNKNOWN", "" })
+	void googleCannotProvisionPrivilegedOrUnknownRoles(String actorType) throws Exception {
+		google("invalid-role", actorType).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+	}
+
+	@Test
 	void pendingAccountIsActivatedAndItsUnprovenPasswordRemoved() throws Exception {
 		register("pending@example.com", "google-pending-key-01");
 		googleReturns("code-pending", "sub-pending", "pending@example.com");
@@ -136,9 +218,14 @@ class GoogleSignInIntegrationTests extends IdentityTestProperties {
 	}
 
 	private ResultActions google(String code) throws Exception {
+		return google(code, null);
+	}
+
+	private ResultActions google(String code, String actorType) throws Exception {
+		var roleField = actorType == null ? "" : ",\"actorType\":\"" + actorType + "\"";
 		return mvc.perform(post("/api/v1/auth/google").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"code\":\"" + code + "\",\"codeVerifier\":\"" + "v".repeat(43)
-						+ "\",\"redirectUri\":\"http://localhost:3000/api/identity/google/callback\"}"));
+						+ "\",\"redirectUri\":\"http://localhost:3000/api/identity/google/callback\"" + roleField + "}"));
 	}
 
 	private ResultActions login(String email, String password) throws Exception {
@@ -147,9 +234,13 @@ class GoogleSignInIntegrationTests extends IdentityTestProperties {
 	}
 
 	private void register(String email, String idempotencyKey) throws Exception {
+		register(email, idempotencyKey, "USER");
+	}
+
+	private void register(String email, String idempotencyKey, String actorType) throws Exception {
 		mvc.perform(post("/api/v1/auth/registrations").header("Idempotency-Key", idempotencyKey)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\",\"actorType\":\"USER\"}"))
+				.content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\",\"actorType\":\"" + actorType + "\"}"))
 				.andExpect(status().isCreated());
 	}
 
@@ -170,6 +261,11 @@ class GoogleSignInIntegrationTests extends IdentityTestProperties {
 	private UUID linkedAccount(String subject) {
 		return jdbc.sql("select account_id from federated_identity where provider = 'GOOGLE' and subject = :subject")
 				.param("subject", subject).query(UUID.class).single();
+	}
+
+	private long countForAccount(String table, String column, UUID accountId) {
+		return jdbc.sql("select count(*) from " + table + " where " + column + " = :id")
+				.param("id", accountId).query(Long.class).single();
 	}
 
 	private record AccountRow(UUID id, String status, String role, String passwordHash, boolean verified) {
