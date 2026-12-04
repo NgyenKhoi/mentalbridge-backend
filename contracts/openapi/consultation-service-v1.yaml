@@ -768,6 +768,27 @@ paths:
         '401': { $ref: '#/components/responses/UnauthorizedProblem' }
         '403': { $ref: '#/components/responses/ForbiddenProblem' }
         '404': { $ref: '#/components/responses/NotFoundProblem' }
+  /api/v1/payments/{paymentId}/cancellation:
+    x-mentalbridge-status: implemented
+    post:
+      operationId: cancelOwnPendingPlanPayment
+      description: The authenticated owner abandons a PENDING checkout before its QR expires. For PayOS the provider payment link is cancelled first; only after PayOS accepts does the attempt become FAILED with terminalReason CANCELLED, which ends a pending purchase or restores the credits an upgrade held. When PayOS refuses (for example the link was already paid) the attempt is reconciled from the real provider status and 409 PAYMENT_CANCEL_UNAVAILABLE is returned. A non-pending attempt is returned unchanged.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Payment state after the cancellation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanPayment' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '409': { $ref: '#/components/responses/ConflictProblem' }
   /internal/v1/payments/momo/ipn:
     x-mentalbridge-status: implemented
     post:

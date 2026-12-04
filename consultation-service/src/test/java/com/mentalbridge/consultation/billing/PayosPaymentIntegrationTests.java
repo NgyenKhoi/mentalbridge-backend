@@ -347,6 +347,34 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
     }
 
     @Test
+    void buyerCancelClosesThePayosLinkFirstAndRestoresHeldUpgradeCredits() throws Exception {
+        var plus = checkout(PLUS);
+        send(event(plus, "buyer-cancel-plus"), 204);
+        var upgrade = checkout(plus.userId(), PREMIUM);
+        assertThat(credits.current(plus.userId()).balance().available()).isZero();
+        assertThatThrownBy(() -> billing.cancelPending(UUID.randomUUID(), upgrade.original().paymentId()))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("PAYMENT_NOT_FOUND"));
+        var cancelled = billing.cancelPending(plus.userId(), upgrade.original().paymentId());
+        assertThat(cancelled.status()).isEqualTo("FAILED");
+        assertThat(cancelled.terminalReason()).isEqualTo("CANCELLED");
+        assertThat(credits.current(plus.userId()).balance().available()).isEqualTo(4);
+        assertThat(billing.cancelPending(plus.userId(), upgrade.original().paymentId())).isEqualTo(cancelled);
+        verify(gateway, times(1)).cancel(upgrade.orderCode());
+    }
+
+    @Test
+    void buyerCancelOfALinkPayosWillNotCloseSettlesFromItsStatusAndReportsConflict() throws Exception {
+        var payment = checkout(PLUS);
+        due(payment);
+        doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYOS_STATUS_UNAVAILABLE", "Unavailable"))
+                .when(gateway).cancel(payment.orderCode());
+        doReturn(paid(payment, "paid-before-cancel")).when(gateway).query(payment.orderCode());
+        assertThatThrownBy(() -> billing.cancelPending(payment.userId(), payment.original().paymentId()))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("PAYMENT_CANCEL_UNAVAILABLE"));
+        assertThat(current(payment).status()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
     void authenticatedFailureUsesProviderReasonAndConflictingCancellationLinkStaysPending() throws Exception {
         var failed = checkout(PLUS);
         due(failed);
