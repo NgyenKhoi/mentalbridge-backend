@@ -816,10 +816,11 @@ never in events, logs, list responses or the specialist read model.
 | `encryption_key_version` | Key identifier needed for controlled rotation and decryption. |
 | `destination_fingerprint` | One-way fingerprint over provider/type/normalized BIN/account/holder for current-revision no-op detection. It is intentionally not owner-unique across history because reverting an account must create a pending revision. |
 | `display_hint` | Safe masked label, such as a last-four hint, for specialist confirmation. |
-| `status` | `PENDING_CONFIRMATION`, `VERIFIED` or `DISABLED`. PAYOS saves start pending; ADMIN confirms only the expected current pending revision. |
-| `verified_at` | UTC manual confirmation instant for PAYOS, or retained legacy verification instant; null for pending revisions and required for VERIFIED. |
+| `status` | `PENDING_CONFIRMATION`, `VERIFIED` or `DISABLED`. A PAYOS save is refused when the Casso bank lookup finds no account or a different holder; it starts VERIFIED when the bank holder equals the specialist's profile name, otherwise pending (also when the lookup is unavailable). ADMIN confirms only the expected current pending revision. |
+| `verified_at` | UTC manual or bank-lookup confirmation instant for PAYOS, or retained legacy verification instant; null for pending revisions and required for VERIFIED. |
 | `is_current` | Authoritative current revision flag; partial uniqueness permits one current row per specialist. Historical revisions remain immutable payout snapshots. |
-| `confirmed_by` | External Identity ADMIN account UUID who manually checked the holder; nullable for pending and legacy FAKE/MOMO rows, required for VERIFIED PAYOS rows. |
+| `confirmed_by` | External Identity ADMIN account UUID who manually checked the holder; nullable for pending, bank-lookup and legacy FAKE/MOMO rows. A VERIFIED PAYOS row needs it or `verified_by_bank_lookup`. |
+| `verified_by_bank_lookup` | True when a Casso PayKit lookup returned this account's holder and it equalled the specialist's profile name, so no ADMIN check was needed; false for pending and admin-confirmed rows. |
 | `created_at` | Immutable UTC insertion instant. |
 | `updated_at` | UTC instant of the latest verification or disablement change. |
 | `version` | Optimistic-lock counter protecting concurrent destination changes. |

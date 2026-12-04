@@ -175,6 +175,21 @@ safety, consent, entitlement and suggestion boundaries continue to apply.
 Voice retains its independent rule above. See the
 [ADR 0049 MB-846 amendment](../adr/0049-ai-companion-friend-voice-and-suggestions.md#mb-846-amendment--mầm-text-response-mode-2026-11-22-owner-wording-review-pending).
 
+## Journal reply (D4) exception
+
+Owner amendment 2026-12-02: only `POST /api/v1/ai-companion/journal-replies`
+may echo a few of the user's own journal words to name what happened and gently
+answer self-blame. This exception does not change conversation or chat rules.
+Mầm speaks as “Mầm” to “bạn”, aims for exactly two sentences within 160 characters,
+and stays with the user without advice, questions, diagnosis or promises.
+Validation permits at most 200 characters and a third sentence only when the
+first is a short lead-in of at most 20 characters. Effective L2 is required
+before reading text and immediately before the single provider attempt;
+crisis cues suppress generation and return `SAFETY` for existing crisis support.
+The call uses the approved companion Free/Plus route with an eight-second
+deadline, no plan/quota gate, history or reply persistence. Other failures return
+a template reason for client-owned copy. Entry and reply text are never logged.
+
 ## Runtime gates
 
 Runtime requires a versioned chat/quota contract, entitlement checks,

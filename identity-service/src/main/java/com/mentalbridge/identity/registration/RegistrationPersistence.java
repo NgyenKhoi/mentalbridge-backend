@@ -31,10 +31,32 @@ public class RegistrationPersistence {
 			Instant tokenExpiresAt, UUID correlationId, Instant now) {
 		var account = accounts.save(AccountEntity.pending(normalizedEmail, passwordHash, role, now));
 		tokens.save(new OneTimeTokenEntity(account.id(), "VERIFY_EMAIL", tokenHash, tokenExpiresAt, now));
-		outbox.save(new OutboxEventEntity("identity.account.registered", account.id(), account.version(), correlationId,
-				Map.of("accountId", account.id().toString(), "actorType", role.name(), "status", account.status().name()),
-				now));
+		publishRegistered(account, correlationId, now);
 		return new RegistrationRecord(account.id(), account.status(), account.createdAt());
+	}
+
+	/** Creates a passwordless USER whose email an identity provider has already verified. */
+	public AccountEntity createVerified(String normalizedEmail, UUID correlationId, Instant now) {
+		var account = accounts.saveAndFlush(AccountEntity.pending(normalizedEmail, null, RoleCode.USER, now));
+		publishRegistered(account, correlationId, now);
+		activateAndPublish(account, correlationId, now);
+		return account;
+	}
+
+	/** Activates a pending account whose email an identity provider has verified. */
+	public void activateByProvider(AccountEntity account, UUID correlationId, Instant now) {
+		// The pending password was never proven by the mailbox owner; drop it so a pre-registered
+		// password cannot take over the account the provider-verified owner now uses.
+		tokens.findActiveForUpdate(account.id(), "VERIFY_EMAIL").forEach(token -> token.invalidate(now));
+		account.replacePassword(null, now);
+		activateAndPublish(account, correlationId, now);
+	}
+
+	private void publishRegistered(AccountEntity account, UUID correlationId, Instant now) {
+		outbox.save(new OutboxEventEntity("identity.account.registered", account.id(), account.version(), correlationId,
+				Map.of("accountId", account.id().toString(), "actorType", account.role().name(), "status",
+						account.status().name()),
+				now));
 	}
 
 	public Optional<VerificationRecord> findVerificationByTokenHash(String tokenHash) {
@@ -54,6 +76,10 @@ public class RegistrationPersistence {
 		var account = accounts.findByIdForUpdate(accountId).filter(existing -> existing.status() == AccountStatus.PENDING_EMAIL_VERIFICATION)
 				.orElseThrow(InvalidVerificationChallengeException::new);
 		token.consume(verifiedAt);
+		activateAndPublish(account, correlationId, verifiedAt);
+	}
+
+	private void activateAndPublish(AccountEntity account, UUID correlationId, Instant verifiedAt) {
 		account.activate(verifiedAt);
 		accounts.flush();
 		outbox.save(new OutboxEventEntity("identity.account.email-verified", account.id(), account.version(), correlationId,

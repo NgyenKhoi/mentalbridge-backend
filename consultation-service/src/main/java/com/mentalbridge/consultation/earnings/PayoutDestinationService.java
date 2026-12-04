@@ -34,10 +34,11 @@ public class PayoutDestinationService {
 	private final Clock clock;
 	private final TransactionTemplate transaction;
 	private final ConsultationAdminAuditOutbox audit;
+	private final PayoutAccountLookup lookup;
 
 	public PayoutDestinationService(JdbcClient jdbc, PayoutProperties properties, PayoutDestinationCipher cipher,
 			PayoutBankDirectory banks, ObjectMapper json, Clock clock, PlatformTransactionManager transactionManager,
-			ConsultationAdminAuditOutbox audit) {
+			ConsultationAdminAuditOutbox audit, PayoutAccountLookup lookup) {
 		this.jdbc = jdbc;
 		this.properties = properties;
 		this.cipher = cipher;
@@ -46,6 +47,7 @@ public class PayoutDestinationService {
 		this.clock = clock;
 		this.transaction = new TransactionTemplate(transactionManager);
 		this.audit = audit;
+		this.lookup = lookup;
 	}
 
 	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -70,6 +72,12 @@ public class PayoutDestinationService {
 		var encrypted = cipher.encrypt(encoded);
 		var provider = properties.getMode();
 		var fingerprint = cipher.fingerprint(provider + ":" + type + ":" + bankCode + ":" + reference + ":" + holder);
+		var unchanged = jdbc.sql("""
+				select * from specialist_payout_destination where specialist_account_id=:owner and is_current
+				""").param("owner", specialistId).query(this::row).optional()
+				.filter(row -> row.fingerprint().equals(fingerprint));
+		if (unchanged.isPresent()) return view(unchanged.orElseThrow());
+		var bankVerified = "PAYOS".equals(provider) && bankVerified(specialistId, bankCode, reference, holder);
 		return transaction.execute(status -> {
 			assertApproved(specialistId, true);
 			assertReady();
@@ -94,16 +102,39 @@ public class PayoutDestinationService {
 			jdbc.sql("""
 					insert into specialist_payout_destination (id,specialist_account_id,payout_provider,destination_type,
 					 destination_ciphertext,encryption_key_version,destination_fingerprint,display_hint,status,
-					 verified_at,created_at,updated_at,is_current)
+					 verified_at,created_at,updated_at,is_current,verified_by_bank_lookup)
 					values (:id,:owner,:provider,:type,:ciphertext,:keyVersion,:fingerprint,:hint,:status,
-					 :verifiedAt,:now,:now,true)
+					 :verifiedAt,:now,:now,true,:bankVerified)
 					""").param("id", id).param("owner", specialistId).param("provider", provider).param("type", type)
 					.param("ciphertext", encrypted).param("keyVersion", properties.getEncryptionKeyVersion())
 					.param("fingerprint", fingerprint).param("hint", "\u2022\u2022\u2022\u2022 " + reference.substring(reference.length() - 4))
-					.param("status", "PAYOS".equals(provider) ? "PENDING_CONFIRMATION" : "VERIFIED")
-					.param("verifiedAt", "PAYOS".equals(provider) ? null : now).param("now", now).update();
+					.param("status", "PAYOS".equals(provider) && !bankVerified ? "PENDING_CONFIRMATION" : "VERIFIED")
+					.param("verifiedAt", "PAYOS".equals(provider) && !bankVerified ? null : now).param("now", now)
+					.param("bankVerified", bankVerified).update();
 			return destination(specialistId, id);
 		});
+	}
+
+	/**
+	 * Bank lookup outside any transaction: a missing account or a holder name the bank does not hold is refused;
+	 * the revision is verified without an admin only when the bank's holder is also the specialist's profile name.
+	 * An unavailable lookup leaves the admin holder check in place.
+	 */
+	private boolean bankVerified(UUID specialistId, String bankCode, String reference, String holder) {
+		var result = lookup.lookup(bankCode, reference);
+		if (result.outcome() == PayoutAccountLookup.Outcome.NOT_FOUND) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND",
+					"Payout bank account was not found");
+		}
+		if (result.outcome() != PayoutAccountLookup.Outcome.FOUND) return false;
+		var bankHolder = PayoutAccountLookup.normalize(result.accountName());
+		if (!bankHolder.equals(PayoutAccountLookup.normalize(holder))) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_HOLDER_MISMATCH",
+					"Payout account holder does not match the bank");
+		}
+		var profileName = jdbc.sql("select display_name from specialist_profile where account_id=:id")
+				.param("id", specialistId).query(String.class).optional().map(PayoutAccountLookup::normalize).orElse("");
+		return (" " + profileName + " ").contains(" " + bankHolder + " ");
 	}
 
 	public SpecialistEarningsResponse.Destination current(UUID specialistId) {

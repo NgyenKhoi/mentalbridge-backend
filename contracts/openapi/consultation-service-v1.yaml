@@ -768,6 +768,27 @@ paths:
         '401': { $ref: '#/components/responses/UnauthorizedProblem' }
         '403': { $ref: '#/components/responses/ForbiddenProblem' }
         '404': { $ref: '#/components/responses/NotFoundProblem' }
+  /api/v1/payments/{paymentId}/cancellation:
+    x-mentalbridge-status: implemented
+    post:
+      operationId: cancelOwnPendingPlanPayment
+      description: The authenticated owner abandons a PENDING checkout before its QR expires. For PayOS the provider payment link is cancelled first; only after PayOS accepts does the attempt become FAILED with terminalReason CANCELLED, which ends a pending purchase or restores the credits an upgrade held. When PayOS refuses (for example the link was already paid) the attempt is reconciled from the real provider status and 409 PAYMENT_CANCEL_UNAVAILABLE is returned. A non-pending attempt is returned unchanged.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Payment state after the cancellation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanPayment' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '409': { $ref: '#/components/responses/ConflictProblem' }
   /internal/v1/payments/momo/ipn:
     x-mentalbridge-status: implemented
     post:
@@ -1723,7 +1744,7 @@ paths:
     x-mentalbridge-status: implemented
     put:
       operationId: "saveSpecialistPayoutDestination"
-      description: "SPECIALIST-only save of the JWT-owned encrypted destination. PAYOS requires BANK_ACCOUNT with a six-digit listed BIN, 6-32 digit accountReference and trimmed 1-100 character holder. Legacy MoMo inputs remain supported in MOMO mode. Material changes including holder-only edits or reverting to an old bank create a new immutable PENDING_CONFIRMATION revision; exact unchanged input is a no-op. Broad projections remain masked; no previous confirmation is inherited."
+      description: "SPECIALIST-only save of the JWT-owned encrypted destination. PAYOS requires BANK_ACCOUNT with a six-digit listed BIN, 6-32 digit accountReference and trimmed 1-100 character holder. Legacy MoMo inputs remain supported in MOMO mode. Material changes including holder-only edits or reverting to an old bank create a new immutable revision; exact unchanged input is a no-op. PAYOS saves are checked with a bank account-holder lookup (ADR 0047 MB-PAYOS-PAYOUT-002): no such account returns 400 PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND, a holder the bank does not hold returns 400 PAYOUT_DESTINATION_HOLDER_MISMATCH, a bank holder equal to the specialist profile name returns VERIFIED, and every other outcome (including an unavailable lookup) returns PENDING_CONFIRMATION for the ADMIN check. Broad projections remain masked; no previous confirmation is inherited."
       security:
         -
           bearerAuth: []
@@ -1824,6 +1845,22 @@ paths:
                     title: "Invalid payout request"
                     status: 400
                     code: "PAYOUT_DESTINATION_INVALID"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                accountNotFound:
+                  summary: "Bank lookup found no such account"
+                  value:
+                    type: "about:blank"
+                    title: "Invalid payout request"
+                    status: 400
+                    code: "PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                holderMismatch:
+                  summary: "Bank holder differs from the entered holder"
+                  value:
+                    type: "about:blank"
+                    title: "Invalid payout request"
+                    status: 400
+                    code: "PAYOUT_DESTINATION_HOLDER_MISMATCH"
                     correlationId: "78700000-0000-4000-8000-000000000006"
         "401":
           description: "Safe Problem Details; no raw provider or bank data."

@@ -110,6 +110,8 @@ mentalbridge:
       payos-api-key: ${PAYOS_PAYOUT_API_KEY:}
       payos-checksum-key: ${PAYOS_PAYOUT_CHECKSUM_KEY:}
       payos-base-url: ${PAYOS_PAYOUT_BASE_URL:https://api-merchant.payos.vn}
+      casso-lookup-client-id: ${CASSO_LOOKUP_CLIENT_ID:}
+      casso-lookup-client-secret: ${CASSO_LOOKUP_CLIENT_SECRET:}
     billing:
       mode: ${CONSULTATION_BILLING_MODE:DISABLED}
       production-approved: ${MOMO_PAYMENT_PRODUCTION_APPROVED:false}

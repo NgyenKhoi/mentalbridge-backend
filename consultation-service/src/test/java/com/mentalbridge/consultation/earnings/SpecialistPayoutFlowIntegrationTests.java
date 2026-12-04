@@ -83,7 +83,8 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(payosClock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
 		var destinationProxy = new ProxyFactory(new PayoutDestinationService(jdbc, payosProperties,
-				new PayoutDestinationCipher(payosProperties), banks, json, payosClock, transactionManager, audit));
+				new PayoutDestinationCipher(payosProperties), banks, json, payosClock, transactionManager, audit,
+				new PayoutAccountLookup(json, payosClock, new PayoutProperties())));
 		destinationProxy.setProxyTargetClass(true);
 		destinationProxy.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
 		var payosDestinations = (PayoutDestinationService) destinationProxy.getProxy();

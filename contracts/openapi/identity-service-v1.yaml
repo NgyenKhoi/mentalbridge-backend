@@ -224,6 +224,45 @@ paths:
         '400': { $ref: '#/components/responses/ValidationProblem' }
         '401': { $ref: '#/components/responses/InvalidCredentialsProblem' }
         '429': { $ref: '#/components/responses/RateLimitProblem' }
+  /api/v1/auth/google:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Authentication]
+      operationId: signInWithGoogle
+      summary: Sign in with a Google authorization code
+      description: Identity exchanges the code with Google using PKCE and its own client secret, verifies the ID token (issuer, audience, expiry, signature) and requires email_verified (SRS BR-29). It signs in the account linked to the Google subject; otherwise it links the account with the same email, activating a pending one and removing its unproven password; otherwise it creates an active USER account without a password. Disabled, deletion-pending and deleted accounts get INVALID_CREDENTIALS.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleSignInRequest'
+      responses:
+        '200':
+          description: Access and refresh credentials issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401':
+          description: GOOGLE_SIGN_IN_REJECTED when Google refuses the code or the ID token fails verification; INVALID_CREDENTIALS when the account cannot authenticate
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403':
+          description: GOOGLE_EMAIL_UNVERIFIED when Google has not verified the email address
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409': { $ref: '#/components/responses/ConflictProblem' }
+        '503':
+          description: GOOGLE_SIGN_IN_UNAVAILABLE when Google sign-in is not configured or Google cannot be reached
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/v1/auth/refresh:
     x-mentalbridge-status: implemented
     post:
@@ -1268,6 +1307,15 @@ components:
       properties:
         email: { type: string, format: email, maxLength: 254 }
         password: { type: string, minLength: 1, maxLength: 128 }
+        deviceLabel: { type: string, minLength: 1, maxLength: 120 }
+    GoogleSignInRequest:
+      type: object
+      additionalProperties: false
+      required: [code, codeVerifier, redirectUri]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 2048 }
+        codeVerifier: { type: string, minLength: 43, maxLength: 128 }
+        redirectUri: { type: string, format: uri, minLength: 1, maxLength: 2048 }
         deviceLabel: { type: string, minLength: 1, maxLength: 120 }
     RefreshRequest:
       type: object
