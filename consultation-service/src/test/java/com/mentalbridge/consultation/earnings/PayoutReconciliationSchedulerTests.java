@@ -38,7 +38,7 @@ class PayoutReconciliationSchedulerTests {
 		var dataSource = mock(DataSource.class);
 		when(dataSource.getConnection()).thenReturn(mock(Connection.class));
 		var manager = new DataSourceTransactionManager(dataSource);
-		var factory = new ProxyFactory(new PayoutReconciliationScheduler(transactions, provider));
+		var factory = new ProxyFactory(new PayoutReconciliationScheduler(transactions, provider, ready()));
 		factory.setProxyTargetClass(true);
 		factory.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
 		var scheduler = (PayoutReconciliationScheduler) factory.getProxy();
@@ -59,10 +59,24 @@ class PayoutReconciliationSchedulerTests {
 		var transactions = mock(PayoutTransactions.class);
 		var provider = mock(PayoutProvider.class);
 		when(transactions.claimPoll()).thenReturn(new PayoutTransactions.Poll(null, null, null));
-		new PayoutReconciliationScheduler(transactions, provider).reconcile();
+		new PayoutReconciliationScheduler(transactions, provider, ready()).reconcile();
 		verify(transactions, times(20)).claimPoll();
 		verifyNoInteractions(provider);
 		org.mockito.Mockito.verify(transactions, org.mockito.Mockito.never()).finishPoll(any(), any());
+	}
+
+	@Test
+	void anInstanceThatCannotAskPayosClaimsNoPoll() {
+		var transactions = mock(PayoutTransactions.class);
+		var provider = mock(PayoutProvider.class);
+		new PayoutReconciliationScheduler(transactions, provider, mock(PayoutProperties.class)).reconcile();
+		verifyNoInteractions(transactions, provider);
+	}
+
+	private static PayoutProperties ready() {
+		var properties = mock(PayoutProperties.class);
+		when(properties.verificationReady("PAYOS")).thenReturn(true);
+		return properties;
 	}
 
 	private PayoutTransactions.Poll poll() {
