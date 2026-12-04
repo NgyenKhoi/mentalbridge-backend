@@ -254,9 +254,15 @@ class SupportPlanActivityScheduleEntity {
 
 	void end(LocalDate lastLocalDate, Instant now) {
 		if ("ENDED".equals(status)) return;
+		endGeneration(lastLocalDate, now);
+	}
+
+	void endGeneration(LocalDate lastLocalDate, Instant now) {
+		LocalDate previousEnd = occurrenceGenerationUntil == null ? effectiveUntil : occurrenceGenerationUntil;
+		if ("ENDED".equals(status) && previousEnd != null && !previousEnd.isAfter(lastLocalDate)) return;
 		this.status = "ENDED";
-		this.occurrenceGenerationUntil = effectiveUntil == null || lastLocalDate.isBefore(effectiveUntil)
-				? lastLocalDate : effectiveUntil;
+		this.occurrenceGenerationUntil = previousEnd == null || lastLocalDate.isBefore(previousEnd)
+				? lastLocalDate : previousEnd;
 		this.effectiveUntil = occurrenceGenerationUntil.isBefore(effectiveFrom)
 				? effectiveFrom : occurrenceGenerationUntil;
 		this.updatedAt = now;

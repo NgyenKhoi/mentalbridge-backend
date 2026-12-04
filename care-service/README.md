@@ -815,3 +815,20 @@ timezone equals `asOf`'s local date, whose schedule is ACTIVE with
 `reminderEnabled`, and whose native action (v3) is ACTIVE. The read reuses the Today
 window, so it may idempotently generate occurrences like a Today read; it never
 changes occurrence state.
+
+
+## Mid-cycle preference refresh (2026-12-05)
+
+`POST /api/v2/support-plans/{supportPlanId}/preference-refresh-review` is a
+read-only action/rhythm diff for the current personalization revision.
+`POST .../preference-refresh` explicitly accepts it using `If-Match` and
+`Idempotency-Key`. ACTIVE native proposal plans only; REVIEW_DUE uses the
+reassessment/continuation flow. Admission reuses proposal composition and
+activation revalidation outside the mutation transaction. Changes start tomorrow
+in the plan timezone, preserving today's occurrences, original action admission
+provenance and the same cycle. The existing preference reference and schedule
+command ledger suffice, so no migration or shared database action is needed.
+
+The web consumer named in `.artifacts/dec05-midcycle-brief.md` must run
+`npm run contracts:sync` against this backend worktree before implementing the
+BFF/client operations. Mobile is outside this slice.

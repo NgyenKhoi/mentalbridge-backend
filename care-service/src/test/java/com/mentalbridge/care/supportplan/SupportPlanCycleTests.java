@@ -42,7 +42,7 @@ class SupportPlanCycleTests {
 	void writer() {
 		writer = new NativeSupportPlanWriter(plans, mock(SupportPlanTemplateFamilyRepository.class),
 				mock(SupportPlanFocusRepository.class), actions, profiles, activities,
-				mock(SupportPlanScheduleCommandRepository.class), mock(SupportPlanScheduleService.class), new ObjectMapper());
+				mock(SupportPlanScheduleCommandRepository.class), mock(SupportPlanScheduleService.class), new ObjectMapper(), mock(SupportPlanActivityScheduleRepository.class), mock(SupportPlanPersonalizationService.class));
 		when(profiles.findByIdForUpdate(userId)).thenReturn(Optional.of(mock(UserProfileEntity.class)));
 	}
 
