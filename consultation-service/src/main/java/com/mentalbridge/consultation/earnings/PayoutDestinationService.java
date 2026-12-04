@@ -76,7 +76,14 @@ public class PayoutDestinationService {
 				select * from specialist_payout_destination where specialist_account_id=:owner and is_current
 				""").param("owner", specialistId).query(this::row).optional()
 				.filter(row -> row.fingerprint().equals(fingerprint));
-		if (unchanged.isPresent()) return view(unchanged.orElseThrow());
+		if (unchanged.isPresent()) {
+			try {
+				return view(unchanged.orElseThrow());
+			}
+			catch (ApiException exception) {
+				if (!"PAYOUT_CONFIGURATION_UNAVAILABLE".equals(exception.code())) throw exception;
+			}
+		}
 		var bankVerified = "PAYOS".equals(provider);
 		if (bankVerified) verifyWithBank(specialistId, bankCode, reference, holder);
 		return transaction.execute(status -> {
