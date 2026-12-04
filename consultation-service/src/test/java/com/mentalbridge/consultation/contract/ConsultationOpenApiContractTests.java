@@ -46,6 +46,7 @@ class ConsultationOpenApiContractTests {
 			"POST /api/v1/subscriptions/{subscriptionId}/cancellation",
 			"GET /api/v1/payments",
 			"GET /api/v1/payments/{paymentId}",
+			"POST /api/v1/payments/{paymentId}/cancellation",
 			"POST /internal/v1/payments/momo/ipn",
 			"POST /internal/v1/payments/payos/webhook",
 			"GET /internal/v1/entitlements/current",

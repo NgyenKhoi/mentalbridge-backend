@@ -33,7 +33,9 @@ class PayoutBankDirectoryTests {
 		var client = mock(HttpClient.class);
 		var response = response(200, """
 				{"code":"00","data":[{"bin":"970436","name":"Synthetic bank","shortName":"SYN",
-				"transferSupported":1,"logo":"https://irrelevant.invalid","code":"UNUSED"}]}
+				"transferSupported":1,"logo":"https://irrelevant.invalid","code":"UNUSED"},
+				{"bin":"971005","name":"No fast transfer","shortName":"NFT","transferSupported":0},
+				{"bin":"971011","name":"Unknown transfer","shortName":"UNK"}]}
 				""");
 		doReturn(response).when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 		var now = new AtomicReference<>(Instant.parse("2026-11-04T00:00:00Z"));
@@ -56,7 +58,7 @@ class PayoutBankDirectoryTests {
 	@Test
 	void expiredDirectoryOutageFailsClosedAndNeverServesStaleBankData() throws Exception {
 		var client = mock(HttpClient.class);
-		doReturn(response(200, "{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}"))
+		doReturn(response(200, "{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\",\"transferSupported\":1}]}"))
 				.when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 		var now = new AtomicReference<>(Instant.parse("2026-11-04T00:00:00Z"));
 		var clock = mock(Clock.class);
