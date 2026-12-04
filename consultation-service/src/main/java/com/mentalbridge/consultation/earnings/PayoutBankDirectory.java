@@ -71,8 +71,10 @@ public class PayoutBankDirectory {
 					var shortName = item.path("shortName").textValue().trim();
 					if (!bin.matches("[0-9]{6}") || name.isBlank() || shortName.isBlank()
 							|| name.length() > 300 || shortName.length() > 100 || !bins.add(bin)) throw unavailable();
-					items.add(new Bank(bin, name, shortName));
+					// PayOS payouts go over Napas 247 fast transfer; banks without it cannot receive one.
+					if (item.path("transferSupported").asInt() == 1) items.add(new Bank(bin, name, shortName));
 				}
+				if (items.isEmpty()) throw unavailable();
 				cached = new BankList(clock.instant(), List.copyOf(items));
 				return cached;
 			}
