@@ -439,12 +439,14 @@ CREATE TABLE care.support_plan (
     version bigint NOT NULL,
     model_version integer NOT NULL,
     plan_policy_version varchar(128),
+    -- Current admitted set; ended native action rows retain history.
     action_count smallint NOT NULL,
     evaluation_policy_version varchar(64) NOT NULL,
     evaluated_at timestamptz NOT NULL,
     selection_policy_version varchar(64),
     resource_policy_version varchar(64),
     resources_resolved_at timestamptz,
+    -- Exact composed or explicitly applied mid-cycle preference revision; saving alone never changes it.
     personalization_id uuid,
     personalization_revision bigint,
     personalization_schema_version varchar(64),
@@ -1039,3 +1041,8 @@ CREATE TABLE care.consultation_brief_ai_draft_job (
     completed_at timestamptz,
     UNIQUE (user_id, idempotency_key)
 );
+
+-- Mid-cycle preference refresh reuses support_plan_schedule_command: a namespaced
+-- plan/version/preference-revision hash, persisted action anchor, resulting plan
+-- version and null resulting_schedule_id/version. Action ended_at may represent
+-- tomorrow's plan-local cutover; existing occurrence provenance remains immutable.

@@ -231,6 +231,20 @@ public class SupportPlanActivityOccurrenceService {
 		var values = actions.findBySupportPlanIdAndUserIdOrderByPlanFocusIdAscOrdinalAsc(plan.id(), plan.userId())
 				.stream().filter(action -> List.of("RESOURCE", "EMOTION_CHECK_IN", "JOURNAL", "REASSESSMENT_SCREENING")
 						.contains(action.actionType())).sorted(java.util.Comparator.comparingInt(PlanActionEntity::ordinal)).toList();
+		var existing = schedules.findBySupportPlanIdOrderByOrdinal(plan.id()).stream()
+				.filter(schedule -> !"ENDED".equals(schedule.status())).map(SupportPlanActivityScheduleEntity::sourceActionId)
+				.collect(java.util.stream.Collectors.toSet());
+		proposalSchedules(plan, preferences, values, start, timezone, now).stream()
+				.filter(schedule -> !existing.contains(schedule.sourceActionId())).forEach(schedules::save);
+		schedules.flush();
+	}
+
+	List<SupportPlanActivityScheduleEntity> proposalSchedules(SupportPlanEntity plan,
+			SupportPlanPersonalizationService.PersonalizationSnapshot preferences, List<PlanActionEntity> values,
+			LocalDate start, String timezone, Instant now) {
+		values = values.stream().filter(action -> List.of("RESOURCE", "EMOTION_CHECK_IN", "JOURNAL", "REASSESSMENT_SCREENING")
+				.contains(action.actionType())).sorted(java.util.Comparator.comparingInt(PlanActionEntity::ordinal)).toList();
+		var result = new java.util.ArrayList<SupportPlanActivityScheduleEntity>();
 		int budget = preferences == null || preferences.dailyTimeBudgetMinutes() == null
 				? 10 : preferences.dailyTimeBudgetMinutes();
 		boolean emotion = values.stream().anyMatch(action -> "EMOTION_CHECK_IN".equals(action.actionType()));
@@ -246,12 +260,8 @@ public class SupportPlanActivityOccurrenceService {
 		String recurrence = !reduced && preferences != null
 				&& preferences.desiredPace() == SupportPlanPersonalizationService.DesiredPace.ACTIVE ? "DAILY" : "WEEKLY";
 		String daypart = preferences == null || preferences.preferredDaypart() == null ? null : preferences.preferredDaypart().name();
-		var existing = schedules.findBySupportPlanIdOrderByOrdinal(plan.id()).stream()
-				.filter(schedule -> !"ENDED".equals(schedule.status())).map(SupportPlanActivityScheduleEntity::sourceActionId)
-				.collect(java.util.stream.Collectors.toSet());
 		int recurringIndex = 0;
 		for (var action : values) {
-			if (existing.contains(action.id())) continue;
 			boolean checkIn = "EMOTION_CHECK_IN".equals(action.actionType());
 			boolean review = "REASSESSMENT_SCREENING".equals(action.actionType());
 			String cadence = review ? "ONCE" : checkIn ? "DAILY" : recurrence;
@@ -260,12 +270,12 @@ public class SupportPlanActivityOccurrenceService {
 			int position = reduced ? recurringIndex % perDay : recurringIndex;
 			LocalTime time = defaultTime(preferences).plusMinutes(checkIn ? 0 : (emotion ? 5 : 0) + (long) position * duration);
 			LocalDate due = review ? start.plusDays(SupportPlanCycle.LENGTH_DAYS - 1) : start;
-			schedules.save(SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
+			result.add(SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
 					SCHEDULE_POLICY_VERSION_V2, cadence, days, daypart, minutes, time, timezone, due,
 					review ? due : null, false, "DRAFT", now));
 			if (!checkIn && !review) recurringIndex++;
 		}
-		schedules.flush();
+		return List.copyOf(result);
 	}
 
 	@Transactional

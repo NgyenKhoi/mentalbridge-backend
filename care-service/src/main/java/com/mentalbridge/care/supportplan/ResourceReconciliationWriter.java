@@ -105,7 +105,7 @@ public class ResourceReconciliationWriter {
 			throw conflict("RESOURCE_ACTION_REQUIRED", "A native resource action is required");
 		}
 		if (accepted(occurrence)) return;
-		if (!"ACTIVE".equals(plan.status()) || !"ACTIVE".equals(action.status())) {
+		if (!"ACTIVE".equals(plan.status()) || !action.acceptsEngagement(clock.instant())) {
 			throw conflict("SUPPORT_PLAN_NOT_ACTIVE", "Only an active plan action accepts new completion");
 		}
 		if (!"SCHEDULED".equals(occurrence.state())) {
