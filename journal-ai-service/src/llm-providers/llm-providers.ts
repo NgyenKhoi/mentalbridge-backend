@@ -36,6 +36,10 @@ import {
   type ConsultationBriefDraftSource,
 } from "../prompts/consultation-brief-draft.js";
 import {
+  journalReplyPrompt,
+  type JournalReplyPrompt,
+} from "../prompts/journal-reply.js";
+import {
   bedrockConverseRequest,
   bedrockConverseUrl,
   parseBedrockConverseResponse,
@@ -71,6 +75,14 @@ export interface SupportGuidePhrasingProvider {
 
 export interface SupportPlanCompanionProvider {
   phrase(source: SupportPlanCompanionPromptSource): Promise<ProviderAnalysis>;
+}
+
+export interface JournalReplyProvider {
+  reply(
+    entryText: string,
+    route: Pick<AnalysisRoute, "provider" | "model">,
+    signal: AbortSignal,
+  ): Promise<ProviderAnalysis>;
 }
 
 export interface ConsultationBriefDraftProvider {
@@ -110,13 +122,16 @@ interface LlmProvider {
       | LongitudinalPrompt
       | SupportGuidePhrasingPrompt
       | SupportPlanCompanionPrompt
+      | JournalReplyPrompt
       | ConsultationBriefDraftPrompt,
     route:
       | AnalysisRoute
       | LongitudinalAnalysisRoute
       | SupportGuideProviderRoute
       | SupportPlanCompanionProviderRoute
+      | JournalReplyProviderRoute
       | ConsultationBriefDraftRoute,
+    signal?: AbortSignal,
   ): Promise<ProviderAnalysis>;
 }
 
@@ -130,6 +145,14 @@ interface SupportGuideProviderRoute {
 
 interface SupportPlanCompanionProviderRoute {
   readonly workload: "SUPPORT_PLAN_COMPANION";
+  readonly provider: AiProviderId;
+  readonly model: string;
+  readonly inputCostMicroUsdPerMillionTokens: number;
+  readonly outputCostMicroUsdPerMillionTokens: number;
+}
+
+interface JournalReplyProviderRoute {
+  readonly workload: "JOURNAL_REPLY";
   readonly provider: AiProviderId;
   readonly model: string;
   readonly inputCostMicroUsdPerMillionTokens: number;
@@ -315,6 +338,7 @@ const structuredOutputName = (
     | LongitudinalAnalysisRoute["workload"]
     | SupportGuideProviderRoute["workload"]
     | SupportPlanCompanionProviderRoute["workload"]
+    | JournalReplyProviderRoute["workload"]
     | ConsultationBriefDraftRoute["workload"],
 ): string =>
   workload === "LONGITUDINAL"
@@ -323,9 +347,11 @@ const structuredOutputName = (
       ? "mentalbridge_consultation_brief_draft"
       : workload === "SUPPORT_PLAN_COMPANION"
         ? "mentalbridge_support_plan_companion"
-        : workload === "SUPPORT_GUIDE_PHRASING"
-          ? "mentalbridge_support_guide_phrasing"
-          : "mentalbridge_exact_revision";
+        : workload === "JOURNAL_REPLY"
+          ? "mentalbridge_journal_reply"
+          : workload === "SUPPORT_GUIDE_PHRASING"
+            ? "mentalbridge_support_guide_phrasing"
+            : "mentalbridge_exact_revision";
 
 abstract class HttpLlmProvider {
   constructor(protected readonly configuration: ServiceConfiguration) {}
@@ -334,6 +360,7 @@ abstract class HttpLlmProvider {
     url: URL,
     headers: HeadersInit,
     body: unknown,
+    signal?: AbortSignal,
   ): Promise<Response> {
     try {
       const requestHeaders = new Headers(headers);
@@ -342,7 +369,8 @@ abstract class HttpLlmProvider {
         method: "POST",
         headers: requestHeaders,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.configuration.PROVIDER_TIMEOUT_MS),
+        signal:
+          signal ?? AbortSignal.timeout(this.configuration.PROVIDER_TIMEOUT_MS),
       });
     } catch (error) {
       const name = error instanceof Error ? error.name : "";
@@ -408,13 +436,16 @@ export class GeminiProvider extends HttpLlmProvider implements LlmProvider {
       | LongitudinalPrompt
       | SupportGuidePhrasingPrompt
       | SupportPlanCompanionPrompt
+      | JournalReplyPrompt
       | ConsultationBriefDraftPrompt,
     route:
       | AnalysisRoute
       | LongitudinalAnalysisRoute
       | SupportGuideProviderRoute
       | SupportPlanCompanionProviderRoute
+      | JournalReplyProviderRoute
       | ConsultationBriefDraftRoute,
+    signal?: AbortSignal,
   ) {
     if (!this.configuration.GEMINI_API_KEY)
       throw new ProviderFailure("PERMANENT", "UNAVAILABLE");
@@ -437,6 +468,7 @@ export class GeminiProvider extends HttpLlmProvider implements LlmProvider {
           maxOutputTokens: 1_200,
         },
       },
+      signal,
     );
     await this.requireSuccess(response);
     let body: unknown;
@@ -492,13 +524,16 @@ export class OpenAiProvider extends HttpLlmProvider implements LlmProvider {
       | LongitudinalPrompt
       | SupportGuidePhrasingPrompt
       | SupportPlanCompanionPrompt
+      | JournalReplyPrompt
       | ConsultationBriefDraftPrompt,
     route:
       | AnalysisRoute
       | LongitudinalAnalysisRoute
       | SupportGuideProviderRoute
       | SupportPlanCompanionProviderRoute
+      | JournalReplyProviderRoute
       | ConsultationBriefDraftRoute,
+    signal?: AbortSignal,
   ) {
     if (!this.configuration.OPENAI_API_KEY)
       throw new ProviderFailure("PERMANENT", "UNAVAILABLE");
@@ -516,18 +551,21 @@ export class OpenAiProvider extends HttpLlmProvider implements LlmProvider {
           format: {
             type: "json_schema",
             name:
-              route.workload === "LONGITUDINAL"
-                ? "mentalbridge_longitudinal"
-                : route.workload === "CONSULTATION_BRIEF_DRAFT"
-                  ? "mentalbridge_consultation_brief_draft"
-                  : route.workload === "SUPPORT_GUIDE_PHRASING"
-                    ? "mentalbridge_support_guide_phrasing"
-                    : "mentalbridge_exact_revision",
+              route.workload === "JOURNAL_REPLY"
+                ? "mentalbridge_journal_reply"
+                : route.workload === "LONGITUDINAL"
+                  ? "mentalbridge_longitudinal"
+                  : route.workload === "CONSULTATION_BRIEF_DRAFT"
+                    ? "mentalbridge_consultation_brief_draft"
+                    : route.workload === "SUPPORT_GUIDE_PHRASING"
+                      ? "mentalbridge_support_guide_phrasing"
+                      : "mentalbridge_exact_revision",
             strict: true,
             schema: prompt.schema,
           },
         },
       },
+      signal,
     );
     await this.requireSuccess(response);
     let body: unknown;
@@ -578,13 +616,16 @@ export class BedrockProvider extends HttpLlmProvider implements LlmProvider {
       | LongitudinalPrompt
       | SupportGuidePhrasingPrompt
       | SupportPlanCompanionPrompt
+      | JournalReplyPrompt
       | ConsultationBriefDraftPrompt,
     route:
       | AnalysisRoute
       | LongitudinalAnalysisRoute
       | SupportGuideProviderRoute
       | SupportPlanCompanionProviderRoute
+      | JournalReplyProviderRoute
       | ConsultationBriefDraftRoute,
+    signal?: AbortSignal,
   ) {
     if (!this.configuration.BEDROCK_API_KEY)
       throw new ProviderFailure("PERMANENT", "UNAVAILABLE");
@@ -599,6 +640,7 @@ export class BedrockProvider extends HttpLlmProvider implements LlmProvider {
         structuredOutputName(route.workload),
         1_200,
       ),
+      signal,
     );
     const providerErrorCode = safeHeaderErrorCode(
       response.headers.get("x-amzn-errortype"),
@@ -841,6 +883,55 @@ export class RoutedSupportPlanCompanionProvider implements SupportPlanCompanionP
         schemaIssues: schemaIssues(parsed.error),
       });
     return { ...analysis, output: parsed.data };
+  }
+}
+
+export class RoutedJournalReplyProvider implements JournalReplyProvider {
+  private readonly providers: ReadonlyMap<AiProviderId, LlmProvider>;
+
+  constructor(private readonly configuration: ServiceConfiguration) {
+    const providers: LlmProvider[] = [
+      new GeminiProvider(configuration),
+      new OpenAiProvider(configuration),
+      new BedrockProvider(configuration),
+    ];
+    this.providers = new Map(
+      providers.map((provider) => [provider.id, provider]),
+    );
+  }
+
+  reply(
+    entryText: string,
+    route: Pick<AnalysisRoute, "provider" | "model">,
+    signal: AbortSignal,
+  ): Promise<ProviderAnalysis> {
+    if (route.provider === "DETERMINISTIC_FAKE")
+      return Promise.resolve({
+        output: {
+          text: "Hôm nay khó với bạn nhiều rồi. Mầm ở đây với bạn nè.",
+        },
+        latencyMs: 0,
+        usage: {
+          inputTokens: null,
+          outputTokens: null,
+          estimatedCostMicroUsd: null,
+        },
+      });
+    const provider = this.providers.get(route.provider);
+    if (!provider) throw new ProviderFailure("PERMANENT", "UNAVAILABLE");
+    const configured = this.configuration.FREE_PLUS_ROUTE;
+    return provider.generate(
+      journalReplyPrompt(entryText),
+      {
+        ...route,
+        workload: "JOURNAL_REPLY",
+        inputCostMicroUsdPerMillionTokens:
+          configured?.inputCostMicroUsdPerMillionTokens ?? 0,
+        outputCostMicroUsdPerMillionTokens:
+          configured?.outputCostMicroUsdPerMillionTokens ?? 0,
+      },
+      signal,
+    );
   }
 }
 

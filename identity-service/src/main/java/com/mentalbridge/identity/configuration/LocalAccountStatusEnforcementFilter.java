@@ -27,7 +27,7 @@ final class LocalAccountStatusEnforcementFilter extends OncePerRequestFilter {
 			"/internal/v1/notification-delivery-contacts/**", "/internal/v1/accounts/*/verified-email",
 			"/internal/v1/accounts/*/authorization", "/internal/v1/community-chat/account-authorizations",
 			"/api/v1/auth/registrations", "/api/v1/auth/email-verifications",
-			"/api/v1/auth/email-verification-requests", "/api/v1/auth/login", "/api/v1/auth/refresh",
+			"/api/v1/auth/email-verification-requests", "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh",
 			"/api/v1/auth/password-recovery-requests", "/api/v1/auth/password-resets").stream()
 			.map(PathPatternParser.defaultInstance::parse).toList();
 

@@ -31,6 +31,8 @@ public class PayoutProperties implements EnvironmentAware {
 	private String payosApiKey = "";
 	private String payosChecksumKey = "";
 	private String payosBaseUrl = "https://api-merchant.payos.vn";
+	private String cassoLookupClientId = "";
+	private String cassoLookupClientSecret = "";
 	private Environment environment;
 
 	public String getMode() { return mode; }
@@ -94,6 +96,10 @@ public class PayoutProperties implements EnvironmentAware {
 	public void setPayosChecksumKey(String value) { payosChecksumKey = value; }
 	public String getPayosBaseUrl() { return payosBaseUrl; }
 	public void setPayosBaseUrl(String value) { payosBaseUrl = present(value) ? value : "https://api-merchant.payos.vn"; }
+	public String getCassoLookupClientId() { return cassoLookupClientId; }
+	public void setCassoLookupClientId(String value) { cassoLookupClientId = value == null ? "" : value.trim(); }
+	public String getCassoLookupClientSecret() { return cassoLookupClientSecret; }
+	public void setCassoLookupClientSecret(String value) { cassoLookupClientSecret = value == null ? "" : value.trim(); }
 	@Override
 	public void setEnvironment(Environment value) { environment = value; }
 

@@ -63,6 +63,9 @@ mentalbridge:
       sender-name: ${IDENTITY_BREVO_SENDER_NAME:MentalBridge}
       verification-url: ${IDENTITY_VERIFICATION_URL:http://localhost:3000/verify-email}
       password-recovery-url: ${IDENTITY_PASSWORD_RECOVERY_URL:http://localhost:3000/reset-password}
+    google-sign-in:
+      client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+      client-secret: ${GOOGLE_OAUTH_CLIENT_SECRET:}
     outbox-relay:
       enabled: ${IDENTITY_OUTBOX_RELAY_ENABLED:false}
       topic: mentalbridge.identity.account-lifecycle.v1
