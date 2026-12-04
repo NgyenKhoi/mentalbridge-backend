@@ -147,6 +147,58 @@ public class NativeSupportPlanService {
 				: revalidateLegacy(userId, bearer, correlationId, plan);
 	}
 
+	public PreferenceRefreshReview reviewPreferenceRefresh(UUID userId, UUID planId, long version,
+			long personalizationRevision, String bearer, UUID correlationId) {
+		return preparePreferenceRefresh(userId, planId, version, personalizationRevision, bearer, correlationId).view();
+	}
+
+	public SupportPlanV3Service.SupportPlanV3View applyPreferenceRefresh(UUID userId, UUID planId, long version,
+			long personalizationRevision, String bearer, String key, UUID correlationId) {
+		String hash = hash("NATIVE_PREFERENCE_REFRESH\n" + planId + "\n" + version + "\n" + personalizationRevision);
+		var replay = writer.preferenceRefreshReplay(userId, key, hash);
+		if (replay != null) return views.get(userId, replay);
+		var refresh = preparePreferenceRefresh(userId, planId, version, personalizationRevision, bearer, correlationId);
+		return views.get(userId, writer.applyPreferenceRefresh(userId, planId, version, personalizationRevision,
+				key, hash, refresh, clock.instant()));
+	}
+
+	private NativeSupportPlanWriter.PreferenceRefresh preparePreferenceRefresh(UUID userId, UUID planId, long version,
+			long personalizationRevision, String bearer, UUID correlationId) {
+		var snapshot = writer.required(userId, planId);
+		requirePreferenceRefreshable(snapshot.plan(), version, clock.instant());
+		var personalization = preferences.currentSnapshot(userId).orElse(null);
+		if ((personalization == null ? 0L : personalization.revision()) != personalizationRevision) {
+			throw conflict("SUPPORT_PLAN_PREFERENCES_STALE", "The requested personalization revision is no longer current");
+		}
+		var entitlement = paid(userId, bearer, correlationId);
+		var evaluation = evaluations.getCurrentCompatible(userId, snapshot.plan().supportEvaluationId());
+		episodes.requiredEvaluationContext(userId, evaluation.supportEvaluationId());
+		requireSafeProposal(evaluation);
+		var template = policy.template(evaluation, personalization, snapshot.plan().checklistProvenance());
+		var request = policy.request(template, eligibility.currentVersions(template.resourceIds(), bearer, correlationId));
+		var proposal = policy.composeNative(request, eligibility.resolve(request.batch(), bearer, correlationId), personalization);
+		var refresh = writer.preparePreferenceRefresh(snapshot, evaluation, proposal, personalization, clock.instant());
+		revalidate(userId, bearer, correlationId, new Snapshot(snapshot.plan(), snapshot.families(), refresh.candidates()),
+				entitlement, personalization);
+		return refresh;
+	}
+
+	static void requirePreferenceRefreshable(SupportPlanEntity plan, long version, java.time.Instant now) {
+		if (plan.version() != version) throw new ApiException(HttpStatus.PRECONDITION_FAILED,
+				"SUPPORT_PLAN_VERSION_MISMATCH", "SupportPlan version does not match If-Match");
+		if (!"ACTIVE".equals(plan.status())) throw new ApiException(HttpStatus.CONFLICT,
+				"SUPPORT_PLAN_NOT_ACTIVE", "Preference refresh requires an active SupportPlan");
+		if (!SupportPlanCycle.applies(plan)) throw new ApiException(HttpStatus.CONFLICT,
+				"SUPPORT_PLAN_MODEL_VERSION_UNSUPPORTED", "Preference refresh requires a native proposal cycle");
+		if ("REVIEW_DUE".equals(SupportPlanCycle.view(plan, now).state())) throw new ApiException(HttpStatus.CONFLICT,
+				"SUPPORT_PLAN_REASSESSMENT_REQUIRED", "Use the cycle reassessment and continuation path for a review-due plan");
+	}
+
+	public record PreferenceRefreshAction(UUID actionId, String actionType, String title, UUID focusId) { }
+	public record PreferenceRefreshReview(String outcome, java.time.LocalDate effectiveFrom, String timeZone,
+			List<PreferenceRefreshAction> endedActions, List<PreferenceRefreshAction> addedActions,
+			List<PreferenceRefreshAction> rescheduledActions, List<PreferenceRefreshAction> keptActions) { }
+
 	public ReplacementReview reviewReplacement(UUID userId, UUID draftId, long version, String bearer,
 			SupportPlanService.ReplacePlanCommand command, UUID correlationId) {
 		var reviewed = prepareReplacement(userId, draftId, version, bearer, command, correlationId);
@@ -319,6 +371,16 @@ public class NativeSupportPlanService {
 	private Revalidation revalidate(UUID userId, String bearer, UUID correlation, Snapshot snapshot,
 			CurrentEntitlementResponse entitlement) {
 		var plan = snapshot.plan();
+		var preference = plan.personalizationId() == null ? null
+				: preferences.snapshot(plan.personalizationId(), userId, plan.personalizationRevision()).orElseThrow(this::stale);
+		return revalidate(userId, bearer, correlation, snapshot, entitlement, preference);
+	}
+
+	private Revalidation revalidate(UUID userId, String bearer, UUID correlation, Snapshot original,
+			CurrentEntitlementResponse entitlement, SupportPlanPersonalizationService.PersonalizationSnapshot preference) {
+		var snapshot = new Snapshot(original.plan(), original.families(), original.actions().stream()
+				.filter(action -> !"ENDED".equals(action.status())).toList());
+		var plan = snapshot.plan();
 		var evaluation = evaluations.getCurrentCompatible(userId, plan.supportEvaluationId());
 		episodes.requiredEvaluationContext(userId, plan.supportEvaluationId());
 		boolean governedProposal = NativeSupportPlanWriter.PROPOSAL_POLICY.equals(plan.planPolicyVersion());
@@ -346,8 +408,6 @@ public class NativeSupportPlanService {
 				&& "PROFESSIONAL_SUPPORT_PATHWAY".equals(action.sourceKind())).count();
 		if (requiredProfessional != actualProfessional) throw stale();
 		long emotions = snapshot.actions().stream().filter(action -> "EMOTION_CHECK_IN".equals(action.actionType())).count();
-		var preference = plan.personalizationId() == null ? null
-				: preferences.snapshot(plan.personalizationId(), userId, plan.personalizationRevision()).orElseThrow(this::stale);
 		boolean selectedEmotion = preference != null && preference.preferredActivityModes().contains(ActivityMode.EMOTION_CHECK_IN);
 		boolean expectedEmotion = selectedEmotion || governedProposal && (preference == null || !preference.provided());
 		if (emotions != (expectedEmotion ? 1 : 0)) throw stale();
@@ -361,8 +421,7 @@ public class NativeSupportPlanService {
 					|| !"1".equals(journal.sourceRevision())
 					|| !NativeSupportPlanWriter.JOURNAL_INTENT_POLICY.equals(journal.sourcePolicyVersion())
 					|| !"USER_SELECTED".equals(journal.provenanceType())
-					|| !preference.personalizationId().toString().equals(journal.provenanceReferenceId())
-					|| !Long.toString(preference.revision()).equals(journal.provenanceReferenceVersion())) throw stale();
+					|| !selectedPreference(journal, preference, ActivityMode.JOURNALING, plan)) throw stale();
 		}
 		if (governedProposal) {
 			var professionalFamilies = new HashSet<String>();
@@ -384,14 +443,14 @@ public class NativeSupportPlanService {
 				if (!"JOURNAL_AI".equals(action.sourceOwner()) || !"EMOTION_CHECK_IN_CAPABILITY".equals(action.sourceKind())
 						|| !"daily-emotion-check-in".equals(action.sourceId()) || !"1".equals(action.sourceRevision())
 						|| !"daily-emotion-check-in-v1".equals(action.sourcePolicyVersion())) throw stale();
-				if (selectedEmotion) {
-					if (!"USER_SELECTED".equals(action.provenanceType())
-							|| !preference.personalizationId().toString().equals(action.provenanceReferenceId())
-							|| !Long.toString(preference.revision()).equals(action.provenanceReferenceVersion())) throw stale();
+				if ("USER_SELECTED".equals(action.provenanceType())) {
+					if (!(selectedEmotion || "ACTIVE".equals(plan.status()) && expectedEmotion)
+							|| !selectedPreference(action, preference, ActivityMode.EMOTION_CHECK_IN, plan)) throw stale();
 				}
 				else if (!"SYSTEM_POLICY".equals(action.provenanceType())
 						|| !NativeSupportPlanWriter.PROPOSAL_POLICY.equals(action.provenanceReferenceId())
-						|| !NativeSupportPlanWriter.PROPOSAL_POLICY.equals(action.provenanceReferenceVersion())) throw stale();
+						|| !NativeSupportPlanWriter.PROPOSAL_POLICY.equals(action.provenanceReferenceVersion())
+						|| selectedEmotion && !"ACTIVE".equals(plan.status())) throw stale();
 			}
 			var reassessments = snapshot.actions().stream().filter(action -> "REASSESSMENT_SCREENING".equals(action.actionType())).toList();
 			if (reassessments.size() != 1) throw stale();
@@ -408,6 +467,19 @@ public class NativeSupportPlanService {
 		}
 		var result = policy.validate(request, eligibility.resolve(request.batch(), bearer, correlation));
 		return new Revalidation(evaluation.policyVersion(), entitlement, result.resourcePolicyVersion(), result.resourcesResolvedAt());
+	}
+
+	private boolean selectedPreference(PlanActionEntity action,
+			SupportPlanPersonalizationService.PersonalizationSnapshot current, ActivityMode mode, SupportPlanEntity plan) {
+		if (current != null && current.personalizationId().toString().equals(action.provenanceReferenceId())
+				&& Long.toString(current.revision()).equals(action.provenanceReferenceVersion())) return true;
+		if ("DRAFT".equals(plan.status())) return false;
+		try {
+			return preferences.snapshot(UUID.fromString(action.provenanceReferenceId()), plan.userId(),
+					Long.parseLong(action.provenanceReferenceVersion()))
+					.map(value -> value.preferredActivityModes().contains(mode)).orElse(false);
+		}
+		catch (IllegalArgumentException exception) { return false; }
 	}
 
 	private Revalidation revalidateLegacy(UUID userId, String bearer, UUID correlation, SupportPlanEntity plan) {

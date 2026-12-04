@@ -11,11 +11,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mentalbridge.identity.account.AccountEntity;
 import com.mentalbridge.identity.account.AccountRepository;
 import com.mentalbridge.identity.account.AccountStatus;
+import com.mentalbridge.identity.account.RoleCode;
+import com.mentalbridge.identity.registration.RegistrationController.PublicActorType;
 import com.mentalbridge.identity.registration.RegistrationPersistence;
 
 /**
  * Signs in with a verified Google identity: the linked account first, otherwise the account with the
- * same email (merged, owner decision 2026-12-03), otherwise a new verified USER account.
+ * same email (merged, owner decision 2026-12-03), otherwise a new verified public account.
  */
 @Service
 public class GoogleSignInService {
@@ -38,23 +40,28 @@ public class GoogleSignInService {
 	}
 
 	@Transactional
-	public AuthenticateAccountService.TokenPair signIn(GoogleTokenExchange.GoogleIdentity google, String deviceLabel,
-			UUID correlationId) {
+	public AuthenticateAccountService.TokenPair signIn(GoogleTokenExchange.GoogleIdentity google,
+			PublicActorType actorType, String deviceLabel, UUID correlationId) {
 		var now = clock.instant();
 		var account = persistence.findLinkedAccountId(PROVIDER, google.subject())
 				.map(accountId -> accounts.findByIdForUpdate(accountId).orElseThrow(InvalidCredentialsException::new))
-				.orElseGet(() -> linkByEmail(google, correlationId, now));
+				.orElseGet(() -> linkByEmail(google, actorType, correlationId, now));
 		if (account.status() != AccountStatus.ACTIVE) {
 			throw new InvalidCredentialsException();
+		}
+		if (actorType != null && !account.role().name().equals(actorType.name())) {
+			throw new GoogleSignInException(GoogleSignInException.Reason.ROLE_MISMATCH);
 		}
 		return authentication.startSession(account.id(), account.role(), deviceLabel, now);
 	}
 
-	private AccountEntity linkByEmail(GoogleTokenExchange.GoogleIdentity google, UUID correlationId, Instant now) {
+	private AccountEntity linkByEmail(GoogleTokenExchange.GoogleIdentity google, PublicActorType actorType,
+			UUID correlationId, Instant now) {
 		var email = google.email().strip().toLowerCase(Locale.ROOT);
 		var account = accounts.findByEmailForUpdate(email).orElse(null);
 		if (account == null) {
-			account = registrations.createVerified(email, correlationId, now);
+			var role = actorType == null ? RoleCode.USER : RoleCode.valueOf(actorType.name());
+			account = registrations.createVerified(email, role, correlationId, now);
 		}
 		else if (account.status() == AccountStatus.PENDING_EMAIL_VERIFICATION) {
 			registrations.activateByProvider(account, correlationId, now);

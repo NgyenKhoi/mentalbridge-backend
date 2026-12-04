@@ -2392,6 +2392,103 @@ paths:
         '404': { $ref: '#/components/responses/NotFoundProblem' }
         '409': { $ref: '#/components/responses/SupportPlanLifecycleConflictProblem' }
         '412': { $ref: '#/components/responses/SupportPlanVersionProblem' }
+  /api/v2/support-plans/{supportPlanId}/preference-refresh-review:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [SupportPlan v3]
+      operationId: reviewOwnSupportPlanPreferenceRefresh
+      summary: Review current preferences for the active native plan
+      description: |
+        Requires an ACTIVE native proposal plan, its strong ETag and the current
+        personalization revision. Rechecks paid entitlement, current evaluation,
+        safety, professional-support precedence and exact source eligibility.
+        REVIEW_DUE requires the reassessment and cycle-continuation path.
+        Saving preferences alone never changes a plan. Read-only diff: no plan,
+        schedule or occurrence is written. Added actions have a null actionId
+        until accepted.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SupportPlanId'
+        - $ref: '#/components/parameters/RequiredIfMatch'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshRequest' }
+      responses:
+        '200':
+          description: Current preference diff without mutation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshReview' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '412': { $ref: '#/components/responses/SupportPlanVersionProblem' }
+        '503': { $ref: '#/components/responses/SupportPlanDependencyProblem' }
+        '402':
+          description: Paid entitlement required under the current entitlement policy
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: SUPPORT_PLAN_NOT_ACTIVE, SUPPORT_PLAN_PREFERENCES_STALE, SUPPORT_PLAN_REASSESSMENT_REQUIRED, SUPPORT_PLAN_MODEL_VERSION_UNSUPPORTED or current admission conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v2/support-plans/{supportPlanId}/preference-refresh:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [SupportPlan v3]
+      operationId: applyOwnSupportPlanPreferenceRefresh
+      summary: Apply current preferences for the active native plan
+      description: |
+        Requires an ACTIVE native proposal plan, its strong ETag and the current
+        personalization revision. Rechecks paid entitlement, current evaluation,
+        safety, professional-support precedence and exact source eligibility.
+        REVIEW_DUE requires the reassessment and cycle-continuation path.
+        Saving preferences alone never changes a plan. Explicit acceptance
+        advances the same plan once, recording the applied preference revision.
+        Action and schedule changes begin tomorrow in the plan timezone. Today,
+        terminal occurrence history and cycle fields are preserved. Exact retries
+        use the existing schedule command ledger.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SupportPlanId'
+        - $ref: '#/components/parameters/RequiredIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshRequest' }
+      responses:
+        '200':
+          description: Updated plan or identical command replay
+          headers:
+            ETag: { $ref: '#/components/headers/SupportPlanETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportPlanV3' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '412': { $ref: '#/components/responses/SupportPlanVersionProblem' }
+        '503': { $ref: '#/components/responses/SupportPlanDependencyProblem' }
+        '402':
+          description: Paid entitlement required under the current entitlement policy
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: SUPPORT_PLAN_NOT_ACTIVE, SUPPORT_PLAN_PREFERENCES_STALE, SUPPORT_PLAN_REASSESSMENT_REQUIRED, SUPPORT_PLAN_MODEL_VERSION_UNSUPPORTED or current admission conflict, SUPPORT_PLAN_REFRESH_UNCHANGED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/v2/support-plans/{supportPlanId}/replacement-review:
     x-mentalbridge-status: implemented
     post:
@@ -2999,6 +3096,8 @@ paths:
         optional fields explicitly record SKIPPED. Saving preferences never
         mutates an active or paused plan; planReview identifies the explicit
         review path when the current plan used another preference revision.
+        Only the separate preference-refresh command can explicitly apply the
+        current revision mid-cycle to an ACTIVE plan, starting tomorrow.
       security:
         - bearerAuth: []
       parameters:
@@ -6669,6 +6768,44 @@ components:
         effectiveFrom: { type: string, format: date }
         effectiveUntil: { type: [string, 'null'], format: date }
         reminderEnabled: { type: boolean }
+    SupportPlanPreferenceRefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [personalizationRevision]
+      properties:
+        personalizationRevision: { type: integer, format: int64, minimum: 0 }
+    SupportPlanPreferenceRefreshAction:
+      type: object
+      additionalProperties: false
+      required: [actionId, actionType, title, focusId]
+      properties:
+        actionId: { type: [string, 'null'], format: uuid }
+        actionType:
+          type: string
+          enum: [RESOURCE, JOURNAL, EMOTION_CHECK_IN, ROUTINE_SELF_MANAGEMENT,
+            PROFESSIONAL_SUPPORT, REASSESSMENT_SCREENING, SELF_REPORT_REVIEW]
+        title: { type: string }
+        focusId: { type: string, format: uuid }
+    SupportPlanPreferenceRefreshReview:
+      type: object
+      additionalProperties: false
+      required: [outcome, effectiveFrom, timeZone, endedActions, addedActions, rescheduledActions, keptActions]
+      properties:
+        outcome: { type: string, enum: [CHANGES_AVAILABLE, UNCHANGED] }
+        effectiveFrom: { type: string, format: date }
+        timeZone: { type: string }
+        endedActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
+        addedActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
+        rescheduledActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
+        keptActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
     NativeSupportPlanReplacementReview:
       type: object
       additionalProperties: false

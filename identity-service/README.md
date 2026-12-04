@@ -39,6 +39,16 @@ is never part of the projection.
 
 ## Configuration
 
+Google sign-in accepts an optional public `actorType` (`USER` or `SPECIALIST`). A new
+passwordless account uses that role, defaulting to `USER` when it is omitted.
+Generic login preserves the role of the existing Google-linked or email-matched
+account. An explicitly conflicting role returns `409 GOOGLE_ACCOUNT_ROLE_MISMATCH`
+without changing the existing account, linking Google or issuing a session.
+Specialists still complete the existing professional-profile review before they
+can provide consultations. The BFF carries the registration choice in the OAuth
+attempt cookie, together with state and PKCE; the callback uses Identity's current
+account to choose the workspace and does not default to USER if that lookup fails.
+
 | Variable | Required | Purpose | Safe local example |
 | --- | --- | --- | --- |
 | `EUREKA_DEFAULT_ZONE` | Production | Eureka registry endpoint shared by Spring services | `http://localhost:8761/eureka/` |
