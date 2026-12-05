@@ -11,6 +11,7 @@ import type {
 export const ACHIEVEMENT_POLICY_VERSION = 'achievement-rules-v1' as const;
 
 interface Definition {
+  readonly gardenOnly?: boolean;
   readonly definitionId: string;
   readonly domain: AchievementDomain;
   readonly kind: AchievementKind;
@@ -139,6 +140,126 @@ export const ACHIEVEMENT_DEFINITIONS: readonly Definition[] = [
     target: 7,
     unit: 'PRACTICE_DAY',
   },
+  {
+    definitionId: 'companion.first-message',
+    gardenOnly: true,
+    domain: 'COMPANION',
+    kind: 'MILESTONE',
+    tier: 'FIRST_STEP',
+    title: 'Lời chào đầu tiên với Mầm',
+    description: 'Một tin nhắn đầu tiên đã được gửi tới Mầm.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 1,
+    unit: 'EVENT',
+  },
+  {
+    definitionId: 'journal.days-3',
+    gardenOnly: true,
+    domain: 'JOURNAL',
+    kind: 'MILESTONE',
+    tier: 'STEADY_STEP',
+    title: 'Ba ngày viết Nhật ký theo nhịp của bạn',
+    description: '3 ngày viết Nhật ký khác nhau đã được lưu, không cần liên tiếp.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 3,
+    unit: 'DISTINCT_DAY',
+  },
+  {
+    definitionId: 'journal.days-7',
+    gardenOnly: true,
+    domain: 'JOURNAL',
+    kind: 'MILESTONE',
+    tier: 'DEEPENING_STEP',
+    title: 'Bảy ngày viết Nhật ký theo nhịp của bạn',
+    description: '7 ngày viết Nhật ký khác nhau đã được lưu, không cần liên tiếp.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 7,
+    unit: 'DISTINCT_DAY',
+  },
+  {
+    definitionId: 'journal.days-14',
+    gardenOnly: true,
+    domain: 'JOURNAL',
+    kind: 'MILESTONE',
+    tier: 'DEEPENING_STEP',
+    title: 'Mười bốn ngày viết Nhật ký theo nhịp của bạn',
+    description: '14 ngày viết Nhật ký khác nhau đã được lưu, không cần liên tiếp.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 14,
+    unit: 'DISTINCT_DAY',
+  },
+  {
+    definitionId: 'emotion.days-3',
+    gardenOnly: true,
+    domain: 'EMOTION_CHECK_IN',
+    kind: 'MILESTONE',
+    tier: 'STEADY_STEP',
+    title: 'Ba ngày check-in cảm xúc theo nhịp của bạn',
+    description: '3 ngày check-in cảm xúc khác nhau đã được lưu, không cần liên tiếp.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 3,
+    unit: 'DISTINCT_DAY',
+  },
+  {
+    definitionId: 'emotion.days-7',
+    gardenOnly: true,
+    domain: 'EMOTION_CHECK_IN',
+    kind: 'MILESTONE',
+    tier: 'DEEPENING_STEP',
+    title: 'Bảy ngày check-in cảm xúc theo nhịp của bạn',
+    description: '7 ngày check-in cảm xúc khác nhau đã được lưu, không cần liên tiếp.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 7,
+    unit: 'DISTINCT_DAY',
+  },
+  {
+    definitionId: 'emotion.days-14',
+    gardenOnly: true,
+    domain: 'EMOTION_CHECK_IN',
+    kind: 'MILESTONE',
+    tier: 'DEEPENING_STEP',
+    title: 'Mười bốn ngày check-in cảm xúc theo nhịp của bạn',
+    description: '14 ngày check-in cảm xúc khác nhau đã được lưu, không cần liên tiếp.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 14,
+    unit: 'DISTINCT_DAY',
+  },
+  {
+    definitionId: 'resource.variety-5',
+    gardenOnly: true,
+    domain: 'RESOURCE',
+    kind: 'MILESTONE',
+    tier: 'DEEPENING_STEP',
+    title: 'Khám phá năm tài nguyên khác nhau',
+    description: '5 tài nguyên đã duyệt khác nhau đã được hoàn thành.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 5,
+    unit: 'DISTINCT_RESOURCE',
+  },
+  {
+    definitionId: 'resource.variety-7',
+    gardenOnly: true,
+    domain: 'RESOURCE',
+    kind: 'MILESTONE',
+    tier: 'DEEPENING_STEP',
+    title: 'Khám phá bảy tài nguyên khác nhau',
+    description: '7 tài nguyên đã duyệt khác nhau đã được hoàn thành.',
+    evidenceClass: 'OWNER_SOURCE_FACT',
+    target: 7,
+    unit: 'DISTINCT_RESOURCE',
+  },
+  {
+    definitionId: 'resource.practice-14-days',
+    gardenOnly: true,
+    domain: 'RESOURCE',
+    kind: 'CONSISTENCY',
+    tier: 'DEEPENING_STEP',
+    title: 'Thực hành trong mười bốn ngày khác nhau',
+    description: '14 ngày thực hành được xác minh, không cần liên tiếp.',
+    evidenceClass: 'OWNER_PRACTICE_WINDOW',
+    target: 14,
+    unit: 'PRACTICE_DAY',
+  },
 ] as const;
 
 function publicDefinition(definition: Definition): PublicDefinition {
@@ -165,13 +286,16 @@ function unavailable(definition: Definition): AchievementItem {
 }
 
 function activityItem(definition: Definition, fact: AchievementActivityFact): AchievementItem {
-  const milestone = fact.streakMilestones.find(({ days }) => days === definition.target);
+  const distinctDays = definition.unit === 'DISTINCT_DAY';
+  if (distinctDays && !fact.distinctDayMilestones) return unavailable(definition);
+  const milestones = distinctDays ? fact.distinctDayMilestones : fact.streakMilestones;
+  const milestone = milestones?.find(({ days }) => days === definition.target);
   const unlockedAt =
-    definition.kind === 'MILESTONE' ? fact.firstOccurredAt : (milestone?.reachedAt ?? null);
-  const current =
-    definition.kind === 'MILESTONE'
-      ? Math.min(fact.distinctDays, 1)
-      : Math.min(fact.longestStreak, definition.target);
+    definition.unit === 'EVENT' ? fact.firstOccurredAt : (milestone?.reachedAt ?? null);
+  const current = Math.min(
+    definition.unit === 'CONSECUTIVE_DAY' ? fact.longestStreak : fact.distinctDays,
+    definition.target,
+  );
   return {
     ...publicDefinition(definition),
     status: unlockedAt ? 'EARNED' : 'UNEARNED',
@@ -187,9 +311,11 @@ function nthOccurredAt(values: readonly AchievementResourceFact[], target: numbe
 }
 
 export function calculateAchievements(input: {
+  readonly includeGarden?: boolean;
   readonly activity: {
     readonly journal: AchievementActivityFact;
     readonly emotionCheckIn: AchievementActivityFact;
+    readonly companion?: { readonly firstMessageAt: string | null } | undefined;
   } | null;
   readonly resourceFacts: readonly AchievementResourceFact[];
 }): readonly AchievementItem[] {
@@ -208,13 +334,25 @@ export function calculateAchievements(input: {
   const completions = [...completionByResource.values()];
   const practices = [...practiceByDay.values()];
 
-  const items = ACHIEVEMENT_DEFINITIONS.map((definition): AchievementItem => {
+  const items = ACHIEVEMENT_DEFINITIONS.filter(
+    (definition) => input.includeGarden !== false || !definition.gardenOnly,
+  ).map((definition): AchievementItem => {
     if (definition.domain === 'JOURNAL' || definition.domain === 'EMOTION_CHECK_IN') {
       if (!input.activity) return unavailable(definition);
       return activityItem(
         definition,
         definition.domain === 'JOURNAL' ? input.activity.journal : input.activity.emotionCheckIn,
       );
+    }
+    if (definition.domain === 'COMPANION') {
+      const companion = input.activity?.companion;
+      if (!companion) return unavailable(definition);
+      return activityItem(definition, {
+        distinctDays: companion.firstMessageAt ? 1 : 0,
+        longestStreak: 0,
+        firstOccurredAt: companion.firstMessageAt,
+        streakMilestones: [],
+      });
     }
     const values = definition.unit === 'PRACTICE_DAY' ? practices : completions;
     const unlockedAt = nthOccurredAt(values, definition.target);

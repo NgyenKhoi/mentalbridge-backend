@@ -22,7 +22,7 @@ export class AchievementService {
     private readonly activityClient: ReminderActivityClient,
   ) {}
 
-  async read(ownerId: string, timezone: string): Promise<AchievementCollection> {
+  async read(ownerId: string, timezone: string, garden = false): Promise<AchievementCollection> {
     let source;
     try {
       source = await this.repository.read(ownerId);
@@ -32,7 +32,13 @@ export class AchievementService {
 
     let activity: Awaited<ReturnType<ReminderActivityClient['get']>> | null = null;
     try {
-      const response = await this.activityClient.get(ownerId, timezone, randomUUID());
+      const response = await this.activityClient.get(
+        ownerId,
+        timezone,
+        randomUUID(),
+        garden,
+        garden,
+      );
       if (response.timezone === timezone && response.achievementFacts.ownerAccountId === ownerId) {
         activity = response;
       }
@@ -57,9 +63,22 @@ export class AchievementService {
           asOfLocalDate: facts ? (activity?.asOfLocalDate ?? null) : null,
         },
         { domain: 'RESOURCE', availability: 'AVAILABLE', asOfLocalDate: null },
+        ...(garden
+          ? [
+              {
+                domain: 'COMPANION',
+                availability: facts?.companion ? 'AVAILABLE' : 'UNAVAILABLE',
+                asOfLocalDate: null,
+              } satisfies AchievementCollection['sources'][number],
+            ]
+          : []),
         { domain: 'JOURNEY', availability: 'DEFERRED', asOfLocalDate: null },
       ],
-      items: calculateAchievements({ activity: facts, resourceFacts: source.facts }),
+      items: calculateAchievements({
+        activity: facts,
+        resourceFacts: source.facts,
+        includeGarden: garden,
+      }),
     };
   }
 
