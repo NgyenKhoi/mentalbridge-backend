@@ -5838,7 +5838,7 @@ components:
         bankName: { type: [string, 'null'], maxLength: 255 }
         version: { type: integer, format: int64, minimum: 0 }
         updatedAt: { type: string, format: date-time }
-        usableForPayout: { type: boolean, description: True only for the exact current confirmed revision compatible with the configured provider. }
+        usableForPayout: { type: boolean, description: True only for the exact current confirmed revision compatible with the configured provider and readable with the configured encryption key. Earnings reads retain masked destination metadata when decryption is unavailable with null bank details and usableForPayout false. }
     SavePayoutDestination:
       type: object
       additionalProperties: false
