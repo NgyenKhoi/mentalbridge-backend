@@ -47,14 +47,15 @@ export class AchievementController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('timezone') timezoneValue: string,
     @Res({ passthrough: true }) response: Response,
+    @Query('garden') gardenValue?: string,
   ): Promise<AchievementCollection> {
     const timezone = AchievementTimezoneSchema.safeParse(timezoneValue);
-    if (!timezone.success) {
+    if (!timezone.success || (gardenValue !== undefined && gardenValue !== 'true')) {
       throw new UnprocessableEntityException(
         problem(422, 'ACHIEVEMENT_VALIDATION_FAILED', 'Achievement request is invalid'),
       );
     }
-    const result = await this.service.read(user.accountId, timezone.data);
+    const result = await this.service.read(user.accountId, timezone.data, gardenValue === 'true');
     noStore(response, result.preferenceVersion);
     return result;
   }

@@ -435,3 +435,5 @@ the executable plan contract and must not be silently dual-written or migrated.
 Historical ADRs, SRS drafts, evidence files, and older policy versions remain for provenance. They must not be used to override a newer explicit amendment.
 
 When citing an ADR with a duplicated numeric prefix, use its filename and Decision ID rather than only the number. See [ADR register](adr/README.md).
+
+The owner-approved 2026-12-05 amendment to ADR 0038 adds the opt-in 21-definition achievement garden, using minimized aggregate distinct-day source instants. Existing 11-definition reads and rule semantics remain compatible; Journey stays deferred.

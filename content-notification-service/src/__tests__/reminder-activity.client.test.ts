@@ -70,6 +70,51 @@ describe('JournalAiReminderActivityClient', () => {
     });
   });
 
+  it('requests the companion fact only on demand and tolerates its absence', async () => {
+    const facts = {
+      distinctDays: 0,
+      longestStreak: 0,
+      firstOccurredAt: null,
+      streakMilestones: [
+        { days: 3, reachedAt: null },
+        { days: 7, reachedAt: null },
+      ],
+    };
+    const body = (companion?: object) => ({
+      asOfLocalDate: '2026-09-24',
+      timezone: 'UTC',
+      journal: { completedToday: false, currentStreak: 0, longestStreak: 0 },
+      emotionCheckIn: { completedToday: false, currentStreak: 0, longestStreak: 0 },
+      achievementFacts: {
+        ownerAccountId: 'a13e4567-e89b-42d3-a456-426614174000',
+        journal: facts,
+        emotionCheckIn: facts,
+        ...(companion ? { companion } : {}),
+      },
+      interpretation: 'FACTUAL_ACTIVITY_NOT_ADHERENCE_OR_RECOVERY',
+    });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(body({ firstMessageAt: '2026-09-23T03:00:00.000Z' })))
+      .mockResolvedValueOnce(Response.json(body()))
+      .mockResolvedValueOnce(
+        Response.json(body({ firstMessageAt: null, message: 'private chat text' })),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const client = new JournalAiReminderActivityClient(configuration);
+    const get = () =>
+      client.get('a13e4567-e89b-42d3-a456-426614174000', 'UTC', 'correlation', true);
+
+    expect((await get()).achievementFacts.companion).toEqual({
+      firstMessageAt: '2026-09-23T03:00:00.000Z',
+    });
+    expect((fetch.mock.calls[0] as [URL])[0].toString()).toBe(
+      'http://journal-ai.test:3000/internal/v1/notification-activity?include=companion',
+    );
+    expect((await get()).achievementFacts.companion).toBeUndefined();
+    await expect(get()).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
   it('maps dependency failures and malformed projections to unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ journalText: 'private' })));
 
@@ -80,5 +125,58 @@ describe('JournalAiReminderActivityClient', () => {
         'correlation',
       ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('opts into minimal garden facts and accepts older providers without treating absent evidence as zero', async () => {
+    const fact = {
+      distinctDays: 0,
+      longestStreak: 0,
+      firstOccurredAt: null,
+      streakMilestones: [
+        { days: 3, reachedAt: null },
+        { days: 7, reachedAt: null },
+      ],
+    };
+    const distinct = [3, 7, 14].map((days) => ({ days, reachedAt: null }));
+    const body = (garden: boolean) => ({
+      asOfLocalDate: '2026-09-24',
+      timezone: 'UTC',
+      journal: { completedToday: false, currentStreak: 0, longestStreak: 0 },
+      emotionCheckIn: { completedToday: false, currentStreak: 0, longestStreak: 0 },
+      achievementFacts: {
+        ownerAccountId: 'a13e4567-e89b-42d3-a456-426614174000',
+        journal: { ...fact, ...(garden ? { distinctDayMilestones: distinct } : {}) },
+        emotionCheckIn: fact,
+        companion: { firstMessageAt: null },
+      },
+      interpretation: 'FACTUAL_ACTIVITY_NOT_ADHERENCE_OR_RECOVERY',
+    });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(body(true)))
+      .mockResolvedValueOnce(Response.json(body(false)))
+      .mockResolvedValueOnce(
+        Response.json({
+          ...body(true),
+          achievementFacts: {
+            ...body(true).achievementFacts,
+            journal: {
+              ...fact,
+              distinctDayMilestones: [
+                { days: 3, reachedAt: '2026-09-24T00:00:00Z' },
+                ...distinct.slice(1),
+              ],
+            },
+          },
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const client = new JournalAiReminderActivityClient(configuration);
+    const get = () =>
+      client.get('a13e4567-e89b-42d3-a456-426614174000', 'UTC', 'correlation', true, true);
+    expect((await get()).achievementFacts.journal.distinctDayMilestones).toEqual(distinct);
+    expect((fetch.mock.calls[0] as [URL])[0].searchParams.get('garden')).toBe('true');
+    expect((await get()).achievementFacts.journal.distinctDayMilestones).toBeUndefined();
+    await expect(get()).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
