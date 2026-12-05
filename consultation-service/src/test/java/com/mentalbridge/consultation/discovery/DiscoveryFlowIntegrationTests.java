@@ -127,7 +127,8 @@ class DiscoveryFlowIntegrationTests extends ConsultationTestProperties {
 		discover(UUID.randomUUID()).andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1))
 				.andExpect(jsonPath("$.items[0].selectableSlots").isEmpty());
 		mvc.perform(get("/api/v1/specialists/{id}", specialist).with(user(UUID.randomUUID())))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.selectableSlots").isEmpty());
+				.andExpect(status().isOk()).andExpect(jsonPath("$.selectableSlots").isEmpty())
+				.andExpect(jsonPath("$.explanation.hasSelectableSlot").value(false));
 		assertThat(jdbc.sql("select status from availability_slot where id=:id").param("id", originalSlot)
 				.query(String.class).single()).isEqualTo("WITHDRAWN");
 
@@ -249,6 +250,20 @@ class DiscoveryFlowIntegrationTests extends ConsultationTestProperties {
 				.andExpect(jsonPath("$.explanation.hasSelectableSlot").value(false));
 		mvc.perform(get("/api/v1/specialists").with(user(UUID.randomUUID())).param("cursor", "not-a-cursor"))
 				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DISCOVERY_CURSOR_STALE"));
+	}
+
+	@Test
+	void approvedProfileWithoutPublishedScheduleRemainsBrowsable() throws Exception {
+		var specialist = profile("APPROVED", "No published schedule", "Asia/Ho_Chi_Minh",
+				SupportArea.ANXIETY_SYMPTOMS, "vi");
+		discover(UUID.randomUUID()).andExpect(status().isOk())
+				.andExpect(jsonPath("$.count").value(1))
+				.andExpect(jsonPath("$.items[0].specialistAccountId").value(specialist.toString()))
+				.andExpect(jsonPath("$.items[0].selectableSlots").isEmpty())
+				.andExpect(jsonPath("$.items[0].explanation.hasSelectableSlot").value(false));
+		mvc.perform(get("/api/v1/specialists/{id}", specialist).with(user(UUID.randomUUID())))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.selectableSlots").isEmpty())
+				.andExpect(jsonPath("$.explanation.earliestSelectableStartAt").doesNotExist());
 	}
 
 	@Test
