@@ -1005,3 +1005,7 @@ and verified separately; it cannot grant live approval.
 ## Graceful shutdown
 
 The service stops accepting new connections after receiving `SIGINT` or `SIGTERM`. Existing connections have up to 10 seconds to close before they are terminated.
+
+## Achievement garden (2026-12-05)
+
+The private garden adds factual distinct-day milestones at 3/7/14 days and Resource variety 5/7 and practice 14-day definitions. Journal/AI provides minimal aggregate source instants only with internal `garden=true`; legacy callers retain their response shape. Content keeps old rules and fails only new rules closed when evidence is absent. The 21-item collection includes the still-deferred Journey. No migration or source-content transfer is required. See `docs/policies/private-achievement-policy-v1.md` for the approved amendment.
