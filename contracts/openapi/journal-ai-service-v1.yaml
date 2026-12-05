@@ -1149,9 +1149,19 @@ paths:
       security:
         - reminderServiceToken: []
       summary: Resolve one owner's minimized activity for the Content reminder scheduler.
-      description: Requires the configured Content/Notification service credential. The response excludes optional factors and notes and reuses the authoritative emotion progress calculation.
+      description: Requires the configured Content/Notification service credential. The response excludes optional factors and notes and reuses the authoritative emotion progress calculation. With include=companion it also returns only the instant of the owner's first retained AI Companion text message, never message content.
       operationId: resolveNotificationActivityForScheduler
       parameters:
+        - name: include
+          in: query
+          required: false
+          description: Opt-in for achievementFacts.companion. When omitted, the response shape is unchanged for older consumers.
+          schema: { type: string, enum: [companion] }
+        - in: query
+          name: garden
+          required: false
+          description: Opt-in for aggregate distinctDayMilestones at 3, 7 and 14 days. Omit to retain the legacy response shape.
+          schema: { type: string, enum: ["true"] }
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
         required: true
@@ -4170,6 +4180,21 @@ components:
       required: [distinctDays, longestStreak, firstOccurredAt, streakMilestones]
       properties:
         distinctDays: { type: integer, minimum: 0 }
+        distinctDayMilestones:
+          type: array
+          description: Present only for the authenticated internal caller with garden=true; exact owner source instants for distinct local days, never a current streak.
+          minItems: 3
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [days, reachedAt]
+            properties:
+              days: { type: integer, enum: [3, 7, 14] }
+              reachedAt:
+                oneOf:
+                  - { type: string, format: date-time }
+                  - { type: "null" }
         longestStreak: { type: integer, minimum: 0 }
         firstOccurredAt:
           oneOf:
@@ -4191,6 +4216,19 @@ components:
           $ref: "#/components/schemas/NotificationActivityAchievementFact"
         emotionCheckIn:
           $ref: "#/components/schemas/NotificationActivityAchievementFact"
+        companion:
+          $ref: "#/components/schemas/NotificationActivityCompanionFact"
+    NotificationActivityCompanionFact:
+      type: object
+      description: Present only when the internal caller requests include=companion.
+      additionalProperties: false
+      required: [firstMessageAt]
+      properties:
+        firstMessageAt:
+          description: Creation instant of the owner's earliest retained USER message in an AI Companion conversation, or null.
+          oneOf:
+            - { type: string, format: date-time }
+            - { type: "null" }
     NotificationActivity:
       type: object
       additionalProperties: false
