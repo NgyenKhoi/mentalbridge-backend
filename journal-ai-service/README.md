@@ -1,5 +1,12 @@
 # Journal and AI Service
 
+## Compose connection timeout
+
+The Compose API and worker receive `JOURNAL_AI_MONGODB_CONNECTION_TIMEOUT_MS`,
+defaulting to 15,000 milliseconds. This bounds MongoDB connection and server
+selection waits; it does not change stored data, provider deadlines or consent.
+Set the variable explicitly when the environment requires another supported bound.
+
 ## Demo fix 2026-11-20: journal analysis output bounds
 
 Exact-revision and longitudinal journal results now trim and bound optional
