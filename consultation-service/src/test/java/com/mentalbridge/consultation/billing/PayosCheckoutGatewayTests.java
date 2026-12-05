@@ -12,6 +12,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.consultation.shared.ApiException;
@@ -19,6 +26,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import vn.payos.PayOS;
 import vn.payos.core.ClientOptions;
+import vn.payos.model.v2.paymentRequests.CreatePaymentLinkRequest;
 
 class PayosCheckoutGatewayTests {
 
@@ -73,8 +81,9 @@ class PayosCheckoutGatewayTests {
 		assertCode(() -> gateway.verify(json.writeValueAsString(body)), "PAYOS_SIGNATURE_INVALID");
 	}
 
-	@Test
-	void sdkCreateQueryAndCancelVerifySignedHttpResponsesAndKeepChosenExpiry() throws Exception {
+	@ParameterizedTest
+	@ValueSource(longs = {5000, 10000, 15000, 30000})
+	void sdkCreateQueryAndCancelVerifySignedHttpResponsesAndKeepChosenExpiry(long amount) throws Exception {
 		var requests = new AtomicInteger();
 		var requestBody = new AtomicReference<String>();
 		var responseData = new AtomicReference<Map<String, Object>>();
@@ -95,19 +104,20 @@ class PayosCheckoutGatewayTests {
 		server.start();
 		try {
 			var gateway = new PayosCheckoutGateway(properties, json, client);
-			responseData.set(createResponse());
+			responseData.set(createResponse(amount));
 			var expiresAt = Instant.parse("2026-10-30T10:15:00Z");
-			var checkout = gateway.create(123, 5000, expiresAt);
+			var checkout = gateway.create(123, amount, expiresAt);
 			assertThat(checkout.qrCode()).isEqualTo("synthetic-vietqr");
 			assertThat(checkout.description()).isEqualTo("MB0000123");
 			assertThat(checkout.paymentLinkId()).isEqualTo("synthetic-link");
 			assertThat(json.readTree(requestBody.get()).path("expiredAt").longValue()).isEqualTo(expiresAt.getEpochSecond());
 			assertThat(json.readTree(requestBody.get()).path("description").asText()).hasSize(9);
-			responseData.set(statusResponse());
+			assertThat(json.readTree(requestBody.get()).path("amount").longValue()).isEqualTo(amount);
+			responseData.set(statusResponse(amount));
 			var status = gateway.query(123);
 			assertThat(status.status()).isEqualTo("PAID");
-			assertThat(status.amountPaid()).isEqualTo(5000);
-			assertThat(status.transactions()).containsExactly(new PayosCheckoutGateway.Transaction(5000, "synthetic-reference"));
+			assertThat(status.amountPaid()).isEqualTo(amount);
+			assertThat(status.transactions()).containsExactly(new PayosCheckoutGateway.Transaction(amount, "synthetic-reference"));
 			gateway.cancel(123);
 			assertThat(requestBody.get()).contains("Checkout expired");
 			tamper.set(true);
@@ -115,6 +125,48 @@ class PayosCheckoutGatewayTests {
 			assertThat(requests.get()).isEqualTo(4);
 		}
 		finally { server.stop(0); }
+	}
+
+	@Test
+	void checkoutDiagnosticsKeepProviderCodesWithoutExceptionTextOrPayloads() throws Exception {
+		var sdk = org.mockito.Mockito.mock(PayOS.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+		var gateway = new PayosCheckoutGateway(properties, json, sdk);
+		var create = sdk.paymentRequests();
+		try (var logs = new LogCapture()) {
+			org.mockito.Mockito.when(create.create(org.mockito.ArgumentMatchers.any(CreatePaymentLinkRequest.class)))
+					.thenThrow(new vn.payos.exception.APIException("private provider payload", 200, "231", "private bank details"))
+					.thenThrow(new vn.payos.exception.APIException("private provider payload", 503, "private\ncode", "private bank details"))
+					.thenThrow(new vn.payos.exception.ConnectionException("private transport payload"));
+			for (int attempt = 0; attempt < 3; attempt++) {
+				assertCode(() -> gateway.create(123, 30000, Instant.now().plusSeconds(900)), "PAYOS_CHECKOUT_UNAVAILABLE");
+			}
+			assertThat(logs.messages()).hasSize(3);
+			assertThat(logs.messages().getFirst()).contains("stage=PROVIDER_CREATE", "httpStatus=200", "payosCode=231");
+			assertThat(logs.messages().get(1)).contains("httpStatus=503", "payosCode=UNRECOGNIZED");
+			assertThat(logs.messages().getLast()).contains("httpStatus=0", "payosCode=UNAVAILABLE");
+			assertSafeDiagnostics(logs);
+			org.mockito.Mockito.verify(create, org.mockito.Mockito.times(3))
+					.create(org.mockito.ArgumentMatchers.any(CreatePaymentLinkRequest.class));
+		}
+	}
+
+	@Test
+	void responseRejectionHasDistinctSafeDiagnosticAndStillFailsClosed() throws Exception {
+		var sdk = org.mockito.Mockito.mock(PayOS.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+		var response = vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse.builder()
+				.orderCode(123L).amount(30001L).description("MB0000123").currency("VND")
+				.paymentLinkId("private-link").qrCode("private-qr").bin("000000")
+				.accountNumber("private-bank-account").accountName("private-holder")
+				.checkoutUrl("https://pay.payos.vn/private-link")
+				.status(vn.payos.model.v2.paymentRequests.PaymentLinkStatus.PENDING).build();
+		org.mockito.Mockito.when(sdk.paymentRequests().create(org.mockito.ArgumentMatchers.any(CreatePaymentLinkRequest.class)))
+				.thenReturn(response);
+		try (var logs = new LogCapture()) {
+			assertCode(() -> new PayosCheckoutGateway(properties, json, sdk)
+					.create(123, 30000, Instant.now().plusSeconds(900)), "PAYOS_CHECKOUT_UNAVAILABLE");
+			assertThat(logs.messages()).singleElement().asString().contains("stage=RESPONSE_VALIDATION");
+			assertSafeDiagnostics(logs);
+		}
 	}
 
 	@Test
@@ -209,20 +261,36 @@ class PayosCheckoutGatewayTests {
 		return data;
 	}
 
-	private Map<String, Object> createResponse() {
+	private Map<String, Object> createResponse(long amount) {
 		var data = new LinkedHashMap<String, Object>();
 		data.put("bin", "000000"); data.put("accountNumber", "SYNTHETIC"); data.put("accountName", "Synthetic");
-		data.put("amount", 5000L); data.put("description", "MB0000123"); data.put("orderCode", 123L);
+		data.put("amount", amount); data.put("description", "MB0000123"); data.put("orderCode", 123L);
 		data.put("currency", "VND"); data.put("paymentLinkId", "synthetic-link"); data.put("status", "PENDING");
 		data.put("expiredAt", null); data.put("checkoutUrl", "https://pay.payos.vn/synthetic-link"); data.put("qrCode", "synthetic-vietqr");
 		return data;
 	}
 
-	private Map<String, Object> statusResponse() {
-		return Map.of("id", "synthetic-link", "orderCode", 123L, "amount", 5000L, "amountPaid", 5000L,
+	private Map<String, Object> statusResponse(long amount) {
+		return Map.of("id", "synthetic-link", "orderCode", 123L, "amount", amount, "amountPaid", amount,
 				"amountRemaining", 0L, "status", "PAID", "createdAt", "2026-10-30T10:00:00Z",
-				"transactions", List.of(Map.of("reference", "synthetic-reference", "amount", 5000L,
+				"transactions", List.of(Map.of("reference", "synthetic-reference", "amount", amount,
 						"accountNumber", "SYNTHETIC", "description", "MB0000123", "transactionDateTime", "2026-10-30 10:01:00")));
+	}
+
+	private void assertSafeDiagnostics(LogCapture logs) {
+		assertThat(logs.messages()).allSatisfy(message -> assertThat(message).contains("orderCode=123")
+				.doesNotContain("private", "Exception", "\n", properties.getPayosClientId(),
+						properties.getPayosApiKey(), properties.getPayosChecksumKey()));
+		assertThat(logs.events.list).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+	}
+
+	private static final class LogCapture implements AutoCloseable {
+		private final Logger logger = (Logger) LoggerFactory.getLogger(PayosCheckoutGateway.class);
+		private final ListAppender<ILoggingEvent> events = new ListAppender<>();
+		LogCapture() { events.start(); logger.addAppender(events); }
+		List<String> messages() { return events.list.stream().map(ILoggingEvent::getFormattedMessage).toList(); }
+		@Override
+		public void close() { logger.detachAppender(events); events.stop(); }
 	}
 
 	private void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable callable, String code) {

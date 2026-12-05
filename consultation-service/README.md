@@ -122,6 +122,14 @@ SDK requests have a 10-second timeout, zero automatic retries and no payload
 logging. `confirmWebhook()` is an explicit gateway operation, not a startup
 side effect. MB-788 owns live registration, credentials and real-money evidence.
 
+Checkout failures log only the numeric order correlation, create/response-validation
+stage, HTTP status and a bounded sanitized provider code. Exception text, provider
+bodies, QR payloads, bank details, signatures and credentials are never logged.
+The public error remains `503 PAYOS_CHECKOUT_UNAVAILABLE`; diagnostic logging does
+not resubmit an uncertain create or change payment, credit or entitlement state.
+An upstream `FAILED` order without a QR is distinct from a locally rejected
+response. Historical generic 503s cannot establish the original provider cause.
+
 Focused verification from this module on Java 21 with `SPRINGDOTENV_ENABLED=false`:
 
 ```powershell

@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -27,6 +29,7 @@ import okhttp3.OkHttpClient;
 @Component
 class PayosCheckoutGateway {
 
+	private static final Logger log = LoggerFactory.getLogger(PayosCheckoutGateway.class);
 	private static final long MAX_ORDER_CODE = 9_007_199_254_740_991L;
 	private final BillingProperties properties;
 	private final ObjectMapper json;
@@ -57,11 +60,13 @@ class PayosCheckoutGateway {
 		requireReady("PAYOS_CHECKOUT_UNAVAILABLE");
 		validateOrder(orderCode);
 		var description = "MB" + String.format(java.util.Locale.ROOT, "%07d", orderCode % 10_000_000L);
+		var stage = "PROVIDER_CREATE";
 		try {
 			var response = client.paymentRequests().create(CreatePaymentLinkRequest.builder()
 					.orderCode(orderCode).amount(amount).description(description)
 					.returnUrl(properties.getPayosReturnUrl()).cancelUrl(properties.getPayosCancelUrl())
 					.expiredAt(expiresAt.getEpochSecond()).build());
+			stage = "RESPONSE_VALIDATION";
 			if (response.getOrderCode() == null || response.getOrderCode() != orderCode
 					|| response.getAmount() == null || response.getAmount() != amount
 					|| !"VND".equals(response.getCurrency()) || !description.equals(response.getDescription())
@@ -76,6 +81,16 @@ class PayosCheckoutGateway {
 					response.getAccountNumber(), response.getAccountName(), response.getDescription());
 		}
 		catch (Exception exception) {
+			var status = 0;
+			var code = "UNAVAILABLE";
+			if (exception instanceof vn.payos.exception.APIException providerFailure) {
+				status = providerFailure.getStatusCode().orElse(0);
+				var providerCode = providerFailure.getErrorCode().orElse("");
+				code = providerCode.isEmpty() ? "UNAVAILABLE"
+						: providerCode.matches("[0-9]{2,3}|[A-Z][A-Z0-9_]{1,63}") ? providerCode : "UNRECOGNIZED";
+			}
+			log.warn("PayOS checkout unavailable orderCode={} stage={} httpStatus={} payosCode={}",
+					orderCode, stage, status >= 100 && status <= 599 ? status : 0, code);
 			throw unavailable("PAYOS_CHECKOUT_UNAVAILABLE");
 		}
 	}
