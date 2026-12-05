@@ -1,5 +1,6 @@
 export type AchievementVisibility = 'VISIBLE' | 'HIDDEN';
-export type AchievementDomain = 'JOURNAL' | 'EMOTION_CHECK_IN' | 'RESOURCE' | 'JOURNEY';
+export type AchievementDomain =
+  'JOURNAL' | 'EMOTION_CHECK_IN' | 'RESOURCE' | 'COMPANION' | 'JOURNEY';
 export type AchievementStatus =
   'EARNED' | 'UNEARNED' | 'SOURCE_UNAVAILABLE' | 'GRANDFATHERED' | 'DEFERRED';
 export type AchievementKind = 'MILESTONE' | 'CONSISTENCY' | 'JOURNEY';
@@ -12,6 +13,10 @@ export type AchievementEvidenceClass =
 
 export interface AchievementActivityFact {
   readonly distinctDays: number;
+  readonly distinctDayMilestones?: readonly {
+    readonly days: number;
+    readonly reachedAt: string | null;
+  }[];
   readonly longestStreak: number;
   readonly firstOccurredAt: string | null;
   readonly streakMilestones: readonly {
@@ -48,7 +53,8 @@ export interface AchievementItem {
   readonly progress: {
     readonly current: number;
     readonly target: number;
-    readonly unit: 'EVENT' | 'CONSECUTIVE_DAY' | 'DISTINCT_RESOURCE' | 'PRACTICE_DAY';
+    readonly unit:
+      'EVENT' | 'CONSECUTIVE_DAY' | 'DISTINCT_DAY' | 'DISTINCT_RESOURCE' | 'PRACTICE_DAY';
   } | null;
 }
 
