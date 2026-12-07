@@ -34,6 +34,27 @@ afterEach(() => {
 });
 
 describe('Care resource actions HTTP client', () => {
+  it('retains the optional Care cycle day and rejects invalid days', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ ...projection, currentDay: 12 }), { status: 200 }),
+      ),
+    );
+    expect((await client().get('Bearer owner-token', '2026-10-21')).currentDay).toBe(12);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ ...projection, currentDay: 15 }), { status: 200 }),
+      ),
+    );
+    await expect(client().get('Bearer owner-token', '2026-10-21')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+
   it('accepts a slow but successful plan projection within its bounded default deadline', async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

@@ -3668,7 +3668,7 @@ describe('Database Integration', () => {
       ).toBeNull();
     });
 
-    it('journey reads the latest board without materializing, replacing, or syncing it', async () => {
+    it('journey uses Care day after a pause and reads the latest board without changing it', async () => {
       const f = await fixture(2);
       await f.repository.syncPlanBingo(f.owner, weekStart, timeZone, {
         ...f.projection,
@@ -3683,11 +3683,14 @@ describe('Database Integration', () => {
           supportPlanId: randomUUID(),
           version: 1,
           status: 'ACTIVE',
-          activatedAt: '2026-10-19T00:00:00Z',
+          activatedAt: '2026-10-01T00:00:00Z',
+          currentDay: 12,
           domains: ['ANXIETY_SYMPTOMS'],
           selectedResourceIds: f.resourceIds,
         },
       });
+      expect(journey?.planDay).toBe(12);
+      expect(journey?.planStage).toBe('MAINTENANCE');
       expect(journey?.bingo.map((item) => item.resourceId)).toEqual([f.resourceIds[1]]);
       const after = (
         await pool.query('SELECT * FROM resource_weekly_bingo WHERE owner_id = $1', [f.owner])

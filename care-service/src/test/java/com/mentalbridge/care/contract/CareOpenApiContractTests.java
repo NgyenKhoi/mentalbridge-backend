@@ -20,6 +20,18 @@ import io.swagger.v3.parser.core.models.ParseOptions;
 
 class CareOpenApiContractTests {
 
+	@Test
+	void resourceActionsExposeAnOptionalBoundedCareCycleDay() throws Exception {
+		var api=io.swagger.v3.core.util.Yaml.mapper().readTree(Files.readString(
+				Path.of("..","contracts","openapi","care-service-v1.yaml")));
+		var projection=api.path("components").path("schemas").path("PlanResourceActionsV1");
+		assertThat(projection.path("required").toString()).doesNotContain("currentDay");
+		var day=projection.path("properties").path("currentDay");
+		assertThat(day.path("type").asText()).isEqualTo("integer");
+		assertThat(day.path("minimum").asInt()).isEqualTo(1);
+		assertThat(day.path("maximum").asInt()).isEqualTo(14);
+	}
+
 	private static final Set<String> ALL_OPERATIONS = Set.of(
 			"GET /api/v1/ai-voice-processing-disclosure",
 			"GET /api/v1/consents/ai-voice-processing",
@@ -458,7 +470,7 @@ class CareOpenApiContractTests {
 	void symptomChecklistContractKeepsInputOptionalClosedAndSemanticallyVersioned() throws Exception {
 		var contract = checklistContract();
 		var schemas = contract.path("components").path("schemas");
-		assertThat(contract.path("info").path("version").asText()).isEqualTo("1.12.0");
+		assertThat(contract.path("info").path("version").asText()).isEqualTo("1.13.0");
 		var checklist = schemas.path("ReassessmentSymptomChecklist");
 		assertThat(checklist.path("additionalProperties").asBoolean()).isFalse();
 		assertThat(checklist.path("required")).isEqualTo(io.swagger.v3.core.util.Json.mapper()

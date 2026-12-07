@@ -45,7 +45,9 @@ export function supportPlanDay(
   activatedAt: string,
   timeZone: string,
   requestedDate: string,
+  currentDay?: number,
 ): number | null {
+  if (currentDay !== undefined) return currentDay;
   const activationDate = localDateInTimeZone(activatedAt, timeZone);
   const day = daysBetween(activationDate, requestedDate) + 1;
   return day >= 1 && day <= 14 ? day : null;

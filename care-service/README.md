@@ -832,3 +832,12 @@ command ledger suffice, so no migration or shared database action is needed.
 The web consumer named in `.artifacts/dec05-midcycle-brief.md` must run
 `npm run contracts:sync` against this backend worktree before implementing the
 BFF/client operations. Mobile is outside this slice.
+
+## bugs-r1 resource journey cycle day (2026-12-07)
+
+GET /api/v2/support-plans/current/resource-actions adds optional currentDay from
+the authoritative support-plan-cycle-v1 view, excluding paused days and retaining
+day 14 during review. Legacy plans omit it. activatedAt retains its existing
+current-period meaning. Frontend regenerates care-service-v1.yaml and forwards
+currentDay to Content supportPlan.currentDay for the current resource journey.
+No persisted state, event or migration changes.
