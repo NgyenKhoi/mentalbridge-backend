@@ -878,7 +878,11 @@ components:
           type: [string, "null"]
           format: uuid
           description: Null for an anonymous post so public responses cannot link it to the author's Community profile.
-        displayName: { type: string, minLength: 1, maxLength: 80 }
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: For ANONYMOUS, a generated alias such as "Mây Xanh 27", derived from the post id only, so it is stable within that post and unrelated across posts.
         avatarPreset:
           anyOf:
             - $ref: "#/components/schemas/CommunityAvatarPreset"
@@ -1072,6 +1076,12 @@ components:
         postId: { type: string, format: uuid }
         parentCommentId: { type: [string, "null"], format: uuid }
         author: { $ref: "#/components/schemas/CommunityAuthor" }
+        postAuthor:
+          type: boolean
+          description: True when the commenter wrote the post. On an anonymous post that author is projected as the post alias (state ANONYMOUS, null communityProfileId).
+        viewerIsAuthor:
+          type: boolean
+          description: True when the requesting member wrote this comment, so clients can offer edit and delete without a public author id.
         content: { type: string, maxLength: 2000 }
         state: { $ref: "#/components/schemas/CommunityCommentState" }
         version: { type: integer, minimum: 0 }

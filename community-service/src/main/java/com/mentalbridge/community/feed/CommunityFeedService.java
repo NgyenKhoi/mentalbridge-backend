@@ -33,7 +33,6 @@ import com.mentalbridge.community.shared.CommunityApiException;
 public class CommunityFeedService {
 
 	private static final int PREVIEW_CODE_POINTS = 420;
-	private static final String ANONYMOUS_AUTHOR_NAME = "Thành viên ẩn danh";
 	private static final String DELETED_AUTHOR_NAME = "Thành viên đã rời cộng đồng";
 
 	private final CommunityPostRepository posts;
@@ -177,7 +176,7 @@ public class CommunityFeedService {
 
 	private Author author(CommunityPostEntity post) {
 		if (post.authorMode() == CommunityPostEntity.AuthorMode.ANONYMOUS) {
-			return new Author(null, ANONYMOUS_AUTHOR_NAME, null, AuthorState.ANONYMOUS);
+			return new Author(null, CommunityAnonymousAlias.forPost(post.id()), null, AuthorState.ANONYMOUS);
 		}
 		var profile = post.author();
 		var deleted = profile.status() == CommunityProfileEntity.Status.DELETED;
