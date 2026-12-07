@@ -4,6 +4,10 @@ This file is the **navigation and authority map** for current MentalBridge produ
 
 ## 1. Source-of-truth order
 
+The owner's [2026-12-07 payout amendment](adr/0032-payment-and-specialist-payout-baseline.md#bugs-r1-payout-amendment-2026-12-07)
+removes the daily cap, gates unfinished payouts and permits exact partial VND
+allocations with unchanged financial eligibility and frozen failure retry rules.
+
 The owner's 2026-11-28 [specialist discovery amendment](adr/0027-approved-online-specialist-discovery.md#owner-amendment-approved-profiles-remain-visible-2026-11-28)
 keeps approved specialist profiles and detail visible without available slots.
 The [Consultation policy](policies/consultation-specialist-policy-v2.md) retains

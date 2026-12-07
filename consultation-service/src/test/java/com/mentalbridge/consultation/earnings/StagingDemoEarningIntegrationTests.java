@@ -236,8 +236,8 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 		payouts.requestPayout(purchase.specialistId(), confirmed.id(), "demo-three-session-payout-01");
 		verify(provider).submit(eq("PAYOS"), any(PayoutProvider.Command.class));
 		earnings.createForCompletedAppointment(completed(purchase, 4, clock.instant().minusSeconds(600)));
-		assertConflict(() -> payouts.requestPayout(purchase.specialistId(), confirmed.id(), "demo-daily-cap-unchanged-01"),
-				"PAYOUT_DAILY_LIMIT_REACHED");
+		assertConflict(() -> payouts.requestPayout(purchase.specialistId(), confirmed.id(), "demo-same-day-below-minimum-01"),
+				"PAYOUT_MINIMUM_NOT_REACHED");
 		verifyNoMoreInteractions(provider);
 		var payoutId = result.payouts().getFirst().id();
 		assertThatThrownBy(() -> jdbc.sql("update specialist_payout set amount_minor=0 where id=:id")

@@ -85,6 +85,12 @@ access or fabricate external owner completion.
 
 ## Consultation — PostgreSQL
 
+bugs-r1 (2026-12-07) removes daily payout uniqueness and permits several immutable
+payout-item portions per earning. The specialist lock gates unfinished payouts;
+item sums govern free, processing, retry-pending and paid VND. Nullable
+requested_amount_minor distinguishes explicit amounts from full-balance omission
+for exact command replay. See ADR 0032 and the Consultation owner model/dictionary.
+
 MB-384 adds ACTIVE `appointment_video_room`, physically one-to-one with
 `appointment`, minimized `appointment_video_event` participation metadata, and
 immutable `appointment_video_confirmation` business audit. Provider-only evidence
@@ -251,7 +257,6 @@ PENDING -> ACTIVE/DECLINED and ACTIVE -> REMOVED transitions. CommunityCircleEnt
 is a private text post or one-level comment, with author/group/parent references,
 encrypted body and actor-scoped retry identity. These entities belong solely to
 Community; no Care/Journal/AI profile relation or shared clinical meaning exists.
-
 
 The 2026-12-05 explicit mid-cycle preference refresh preserves the native plan,
 focuses, evaluation and cycle fields. Its existing personalization reference
