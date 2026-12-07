@@ -89,3 +89,23 @@ once on a concurrent write, then returns 409 `CONFLICT`.
 - The look-back can show self-reported associations from chapters and
   commitments; wording stays association, never causality.
 - No Kafka event, no new configuration and no feature flag are added.
+
+## Amendment 2026-12-07: stress chặng and chapter report
+
+Owner request (mam-chang): reviewers saw actions without an output or a way to
+tell that the user improved, and FREE users had no journey. The owner set aside
+the earlier rule that USER journeys start at screening for this path.
+
+- Anyone, FREE included, may run a stress-relief session without screening.
+  `sessions[]` keeps the self-reported level before and after (0-10), up to
+  three influence factors (the emotion check-in factor enum) and the calming
+  tool. The vented text stays in the browser and has no field.
+- A chapter may be `kind: STRESS` (7 days) next to the 14-day `PLAN`
+  chapter, and stores WHO-5 item answers at start and end.
+- Both chapter kinds end in a chapter report: before/after measures shown side
+  by side, the user's most helpful tools, triggers and recovery time. A worse
+  result is stated plainly; a low WHO-5 or a heavier chapter points to
+  screening and a specialist.
+- A chapter is keyed by `kind` plus `startedOn` (absent kind = PLAN), so a
+  plan chặng and a stress chặng starting on the same date keep separate
+  answers.

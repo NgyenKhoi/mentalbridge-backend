@@ -136,6 +136,7 @@ void test("persists owner-isolated encrypted companion state with real MongoDB",
       focus: null,
       chapters: [],
       commitments: [],
+      sessions: [],
       ui: { guide: null, seen: [] },
       revision: 0,
     });
@@ -234,6 +235,34 @@ void test("persists owner-isolated encrypted companion state with real MongoDB",
       "COMMITMENT_RESOLVED",
     );
 
+    const session = (
+      await request(server)
+        .post(`${path}/sessions`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ localDate: "2026-11-27", before: 8, factors: ["work"] })
+        .expect(201)
+    ).body as { id: string; after: number | null };
+    assert.equal(session.after, null);
+    await request(server)
+      .post(`${path}/sessions`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ localDate: "2026-11-27", before: 8, factors: [], text: "x" })
+      .expect(400);
+    await request(server)
+      .patch(`${path}/sessions/${session.id}`)
+      .set("Authorization", `Bearer ${otherToken}`)
+      .send({ after: 4 })
+      .expect(404);
+    const finished = await request(server)
+      .patch(`${path}/sessions/${session.id}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ after: 4, tool: "BREATHE" })
+      .expect(200);
+    assert.deepEqual(
+      (finished.body as { after: number; tool: string }).after,
+      4,
+    );
+
     const raw = await database
       .collection("companion_states")
       .find({})
@@ -245,9 +274,10 @@ void test("persists owner-isolated encrypted companion state with real MongoDB",
       "CONNECT_PERSON",
       "guide:intro",
       "step",
+      "BREATHE",
     ])
       assert.equal(serialized.includes(plaintext), false);
-    assert.equal(raw[0]?.revision, 6);
+    assert.equal(raw[0]?.revision, 8);
 
     const raced = await Promise.all(
       ["a", "b", "c"].map((key) =>
