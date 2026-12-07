@@ -382,6 +382,21 @@ class ConsultationOpenApiContractTests {
 	}
 
 	@Test
+	void availabilityBookingFactIsOptionalAndWithdrawalDocumentsBookedConflict() {
+		var contract = Path.of("..", "contracts", "openapi", "consultation-service-v1.yaml").toString();
+		var api = new OpenAPIV3Parser().read(contract);
+		var slot = api.getComponents().getSchemas().get("AvailabilitySlot");
+		var withdrawal = api.getPaths().get("/api/v1/availability-slots/{slotId}").getDelete();
+
+		assertThat(((Schema<?>) slot.getProperties().get("booked")).getTypes()).containsExactly("boolean");
+		assertThat(slot.getRequired()).doesNotContain("booked");
+		assertThat(withdrawal.getDescription()).contains("AVAILABILITY_SLOT_BOOKED", "AVAILABILITY_SLOT_STALE");
+		assertThat(withdrawal.getResponses().get("409").get$ref()).endsWith("/AvailabilityConflictProblem");
+		assertThat(api.getComponents().getResponses().get("AvailabilityConflictProblem").getDescription())
+				.contains("AVAILABILITY_SLOT_BOOKED");
+	}
+
+	@Test
 	void appointmentRequestUsesOnlyAnExactOnlineSlotAndModality() {
 		var contract = Path.of("..", "contracts", "openapi", "consultation-service-v1.yaml").toString();
 		var api = new OpenAPIV3Parser().read(contract);

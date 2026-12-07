@@ -45,6 +45,13 @@ withdrawal, expiry, an active appointment hold or disabled video removes the
 affected slot without hiding an otherwise approved profile. Booking still
 requires an eligible exact slot and never uses stale cached eligibility.
 
+Under ADR 0019's bugs-r2 amendment (2026-12-07), owner withdrawal of a future
+slot fails with `409 AVAILABILITY_SLOT_BOOKED` while an appointment is in
+`AppointmentService.SLOT_BLOCKING_STATUSES`. Cancel or reject the appointment
+through its lifecycle and credit settlement before withdrawing the slot.
+Started slots still fail with `AVAILABILITY_SLOT_STALE`. The owner slot view's
+optional `booked` fact uses the same blocking set and does not authorize withdrawal.
+
 When an exact owned SupportEvaluation is supplied, Consultation may use only
 Care's versioned domain, instrument-specific screening level, and domain-local
 support pathway in memory. No raw answers, scores, safety evidence, Journal,
