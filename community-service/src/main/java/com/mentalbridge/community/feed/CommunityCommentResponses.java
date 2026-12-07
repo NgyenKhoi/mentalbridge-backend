@@ -11,7 +11,8 @@ final class CommunityCommentResponses {
 	private CommunityCommentResponses() {
 	}
 
-	record Comment(UUID commentId, UUID postId, UUID parentCommentId, Author author, String content,
+	record Comment(UUID commentId, UUID postId, UUID parentCommentId, Author author, boolean postAuthor,
+			boolean viewerIsAuthor, String content,
 			CommunityCommentEntity.State state, long version, Instant createdAt, Instant updatedAt) {
 	}
 

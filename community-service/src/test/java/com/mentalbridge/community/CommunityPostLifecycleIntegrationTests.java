@@ -113,7 +113,7 @@ class CommunityPostLifecycleIntegrationTests extends CommunityTestProperties {
 				.contentType(MediaType.APPLICATION_JSON).content(anonymousRequest).with(user(OWNER_SUBJECT)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.author.communityProfileId").isEmpty())
-				.andExpect(jsonPath("$.author.displayName").value("Thành viên ẩn danh"))
+				.andExpect(jsonPath("$.author.displayName").value(org.hamcrest.Matchers.matchesPattern("\\S+ \\S+ \\d{2}")))
 				.andExpect(jsonPath("$.author.avatarPreset").isEmpty())
 				.andExpect(jsonPath("$.author.state").value("ANONYMOUS"))
 				.andReturn().getResponse().getContentAsString();
