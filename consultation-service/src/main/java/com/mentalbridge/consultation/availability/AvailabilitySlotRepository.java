@@ -15,6 +15,20 @@ import jakarta.persistence.LockModeType;
 
 interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySlotEntity, UUID> {
 
+	@Query(value = """
+			select exists (select 1 from appointment
+			where availability_slot_id = :slotId and status in (:blockingStatuses))
+			""", nativeQuery = true)
+	boolean existsBlockingAppointment(@Param("slotId") UUID slotId,
+			@Param("blockingStatuses") List<String> blockingStatuses);
+
+	@Query(value = """
+			select distinct availability_slot_id from appointment
+			where availability_slot_id in (:slotIds) and status in (:blockingStatuses)
+			""", nativeQuery = true)
+	List<UUID> findBookedSlotIds(@Param("slotIds") List<UUID> slotIds,
+			@Param("blockingStatuses") List<String> blockingStatuses);
+
 	Optional<AvailabilitySlotEntity> findBySpecialistAccountIdAndIdempotencyKey(
 			UUID specialistAccountId, String idempotencyKey);
 

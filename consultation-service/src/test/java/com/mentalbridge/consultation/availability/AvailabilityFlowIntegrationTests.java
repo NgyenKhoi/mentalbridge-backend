@@ -62,12 +62,14 @@ class AvailabilityFlowIntegrationTests extends ConsultationTestProperties {
 		mvc.perform(get("/api/v1/availability-slots").with(specialist(specialistId)))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1))
 				.andExpect(jsonPath("$.videoPublishingEnabled").value(false))
+				.andExpect(jsonPath("$.items[0].booked").value(false))
 				.andExpect(jsonPath("$.items[0].id").value(original.get("id").asText()));
 
 		var withdrawn = mvc.perform(delete("/api/v1/availability-slots/{id}", original.get("id").asText())
 				.with(specialist(specialistId)).header("If-Match", first.getResponse().getHeader("ETag")))
 				.andExpect(status().isOk()).andExpect(header().exists("ETag"))
 				.andExpect(jsonPath("$.status").value("WITHDRAWN"))
+				.andExpect(jsonPath("$.booked").value(false))
 				.andExpect(jsonPath("$.readiness").value("WITHDRAWN")).andReturn();
 
 		mvc.perform(delete("/api/v1/availability-slots/{id}", original.get("id").asText())
