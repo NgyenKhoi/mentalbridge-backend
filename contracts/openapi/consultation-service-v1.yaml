@@ -1138,7 +1138,7 @@ paths:
       - $ref: '#/components/parameters/AvailabilitySlotId'
     delete:
       operationId: withdrawOwnAvailabilitySlot
-      description: Withdraws one owned future slot while retaining an auditable tombstone.
+      description: Withdraws one owned future slot while retaining an auditable tombstone. Rejects slots held by a REQUESTED, CONFIRMED, IN_PROGRESS, SESSION_ENDED or COMPLETED appointment with 409 AVAILABILITY_SLOT_BOOKED; cancel or decline the appointment through its lifecycle first. Started slots retain AVAILABILITY_SLOT_STALE precedence.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AvailabilitySlotIfMatch'
@@ -5347,6 +5347,9 @@ components:
         modality: { $ref: '#/components/schemas/AvailabilityModality' }
         status: { $ref: '#/components/schemas/AvailabilitySlotStatus' }
         readiness: { $ref: '#/components/schemas/AvailabilityReadiness' }
+        booked:
+          type: boolean
+          description: True when an appointment on this slot is REQUESTED, CONFIRMED, IN_PROGRESS, SESSION_ENDED or COMPLETED. Optional for compatibility with older providers; the current provider includes it on list, publish and withdraw responses.
         withdrawnAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -7608,7 +7611,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     AvailabilityConflictProblem:
-      description: Slot overlaps active availability, is stale/withdrawn, reuses a key for another command, belongs to an unapproved specialist, or requests disabled video.
+      description: Slot overlaps active availability, is stale/withdrawn, holds a blocking appointment (AVAILABILITY_SLOT_BOOKED on withdrawal), reuses a key for another command, belongs to an unapproved specialist, or requests disabled video.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
