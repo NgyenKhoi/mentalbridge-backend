@@ -113,6 +113,58 @@ class CommunityCommentIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
+	void theAnonymousPostAuthorCommentsUnderThePostAliasWhileOthersKeepTheirProfile() throws Exception {
+		var body = objectMapper.writeValueAsString(Map.of(
+				"content", "Một chia sẻ ẩn danh.",
+				"topics", List.of("MY_STORY"),
+				"mediaIds", List.of(),
+				"authorMode", "ANONYMOUS"));
+		var created = mvc.perform(post("/api/v1/community/posts")
+				.header("Idempotency-Key", "comment-anonymous-post-0001")
+				.contentType(MediaType.APPLICATION_JSON).content(body).with(user(POST_OWNER)))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		var postJson = objectMapper.readTree(created);
+		var postId = UUID.fromString(postJson.path("postId").asText());
+		var alias = postJson.path("author").path("displayName").asText();
+		assertThat(alias).matches("\\S+ \\S+ \\d{2}");
+
+		createComment(postId, POST_OWNER, "comment-anonymous-owner-0001", "Cảm ơn mọi người.", null)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.postAuthor").value(true))
+				.andExpect(jsonPath("$.author.state").value("ANONYMOUS"))
+				.andExpect(jsonPath("$.author.communityProfileId").isEmpty())
+				.andExpect(jsonPath("$.author.avatarPreset").isEmpty())
+				.andExpect(jsonPath("$.author.displayName").value(alias));
+		createComment(postId, COMMENTER, "comment-anonymous-other-0001", "Mình ở đây.", null)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.postAuthor").value(false))
+				.andExpect(jsonPath("$.author.state").value("ACTIVE"))
+				.andExpect(jsonPath("$.author.communityProfileId").value(profileId(COMMENTER).toString()));
+
+		var listed = mvc.perform(get("/api/v1/community/posts/{postId}/comments", postId).with(user(OTHER)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[0].author.displayName").value(alias))
+				.andExpect(jsonPath("$.items[0].author.communityProfileId").isEmpty())
+				.andExpect(jsonPath("$.items[0].viewerIsAuthor").value(false))
+				.andReturn().getResponse().getContentAsString();
+		assertThat(listed).doesNotContain(profileId(POST_OWNER).toString());
+		mvc.perform(get("/api/v1/community/posts/{postId}/comments", postId).with(user(POST_OWNER)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[0].viewerIsAuthor").value(true))
+				.andExpect(jsonPath("$.items[1].viewerIsAuthor").value(false));
+	}
+
+	@Test
+	void aProfilePostAuthorKeepsTheirProfileAndIsMarkedAsThePostAuthor() throws Exception {
+		var postId = createPost();
+		createComment(postId, POST_OWNER, "comment-profile-owner-0001", "Cảm ơn bạn.", null)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.postAuthor").value(true))
+				.andExpect(jsonPath("$.author.state").value("ACTIVE"))
+				.andExpect(jsonPath("$.author.communityProfileId").value(profileId(POST_OWNER).toString()));
+	}
+
+	@Test
 	void editRequiresOwnershipAndTheExactVersionWhileRetainingRevisionHistory() throws Exception {
 		var postId = createPost();
 		var created = createComment(postId, COMMENTER, "comment-edit-owner-0001", "Nội dung ban đầu", null)
