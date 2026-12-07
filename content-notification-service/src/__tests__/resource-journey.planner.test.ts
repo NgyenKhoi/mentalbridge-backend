@@ -7,6 +7,7 @@ import {
   supportPlanDay,
   supportPlanStage,
 } from '../resources/resource-journey.planner.js';
+import { ResourceJourneyRequestSchema } from '../resources/resource-journey.dto.js';
 import type { PlannerResource } from '../resources/resource-journey.types.js';
 
 const resources: PlannerResource[] = [
@@ -58,6 +59,15 @@ const resources: PlannerResource[] = [
 ];
 
 describe('resource journey planner', () => {
+  it('uses the Care cycle day after pauses and keeps review day available', () => {
+    expect(supportPlanDay('2026-10-01T00:00:00Z', 'Asia/Ho_Chi_Minh', '2026-10-17', 12)).toBe(12);
+    expect(supportPlanStage(12)).toBe('MAINTENANCE');
+    expect(supportPlanDay('2026-10-01T00:00:00Z', 'Asia/Ho_Chi_Minh', '2026-10-30', 14)).toBe(14);
+    expect(supportPlanStage(14)).toBe('REVIEW');
+    expect(supportPlanDay('2026-10-01T00:00:00Z', 'Asia/Ho_Chi_Minh', '2026-10-17')).toBeNull();
+    expect(supportPlanDay('2026-10-01T00:00:00Z', 'Asia/Ho_Chi_Minh', '2026-10-03')).toBe(3);
+  });
+
   it('keeps a balanced plan-selected daily mix and never repeats completed learning', () => {
     const result = planDailyResources(resources, {
       localDate: '2026-09-30',
@@ -179,5 +189,36 @@ describe('resource journey planner', () => {
     });
 
     expect(result).toEqual([]);
+  });
+});
+
+describe('resource journey cycle-day input', () => {
+  const input = {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    supportPlan: {
+      supportPlanId: '00000000-0000-4000-8000-000000000001',
+      version: 1,
+      status: 'ACTIVE',
+      activatedAt: '2026-10-01T00:00:00Z',
+      domains: ['ANXIETY_SYMPTOMS'],
+      selectedResourceIds: [],
+    },
+  };
+  it.each([0, 15, 1.5, '12', null])('rejects invalid cycle day %s', (currentDay) => {
+    expect(
+      ResourceJourneyRequestSchema.safeParse({
+        ...input,
+        supportPlan: { ...input.supportPlan, currentDay },
+      }).success,
+    ).toBe(false);
+  });
+  it('keeps the day and accepts legacy omission', () => {
+    expect(ResourceJourneyRequestSchema.parse(input).supportPlan.currentDay).toBeUndefined();
+    expect(
+      ResourceJourneyRequestSchema.parse({
+        ...input,
+        supportPlan: { ...input.supportPlan, currentDay: 12 },
+      }).supportPlan.currentDay,
+    ).toBe(12);
   });
 });

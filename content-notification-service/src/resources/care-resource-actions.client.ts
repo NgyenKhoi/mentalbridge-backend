@@ -15,6 +15,7 @@ const ProjectionSchema = z
     supportPlanId: z.uuid().optional(),
     supportPlanVersion: z.number().int().min(0).transform(String).optional(),
     timeZone: z.string().optional(),
+    currentDay: z.number().int().min(1).max(14).optional(),
     actions: z.array(
       z.object({
         actionId: z.string().min(1).max(128),

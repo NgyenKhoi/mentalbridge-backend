@@ -260,6 +260,7 @@ class SupportPlanV3ServiceTests {
 		when(activities.planTimezone(plan)).thenReturn("Asia/Ho_Chi_Minh");
 		var result = service.resourceActions(userId, date);
 		assertThat(result.representationMode()).isEqualTo("V2_RESOURCE_ADAPTER");
+		assertThat(result.currentDay()).isNull();
 		assertThat(result.actions()).singleElement().satisfies(action -> {
 			assertThat(action.resource().resourceVersion()).isEqualTo("7");
 			assertThat(action.today()).isNull();
@@ -319,6 +320,25 @@ class SupportPlanV3ServiceTests {
 
 		verify(plans).findByUserIdAndStatusInForUpdate(userId, List.of("ACTIVE", "PAUSED"));
 		verifyNoInteractions(activities, slots, schedules, focuses, actions, families);
+	}
+
+	@Test
+	void projectionUsesThePausedCycleDayAndOmitsItForLegacyPlans() {
+		var userId=UUID.randomUUID();
+		var plan=SupportPlanEntity.nativeDraft(UUID.randomUUID(),userId,UUID.randomUUID(),"mb-support-routing-capstone-v2",
+				NOW,NativeSupportPlanWriter.PROPOSAL_POLICY,"PLUS","DEMO","service-entitlement-v1",1,NOW,
+				"DOMAIN_AWARE_WELLBEING_SUPPORT","Plan context","NEGATIVE_SAFETY_SCREEN","NO_TRIGGER","safety-v1",
+				"SAFETY","Safety guidance",3,NOW);
+		plan.initializeCycle("Asia/Ho_Chi_Minh");
+		plan.activate(NOW.minusSeconds(5*86400L));
+		plan.pause(NOW.minusSeconds(3*86400L));
+		when(plans.findByUserIdAndStatusInForUpdate(userId,List.of("ACTIVE","PAUSED"))).thenReturn(Optional.of(plan));
+		when(activities.loadV3Window(userId,LocalDate.parse("2026-10-11"),LocalDate.parse("2026-10-11")))
+				.thenReturn(new SupportPlanActivityOccurrenceService.V3Window(plan,List.of()));
+		when(activities.planTimezone(plan)).thenReturn("Asia/Ho_Chi_Minh");
+		var projection=service.resourceActions(userId,LocalDate.parse("2026-10-11"));
+		assertThat(projection.currentDay()).isEqualTo(3);
+		assertThat(projection.currentDay()).isEqualTo(SupportPlanCycle.view(plan,NOW).currentDay());
 	}
 
 	private SupportPlanEntity legacyPlan(UUID planId, UUID userId) {

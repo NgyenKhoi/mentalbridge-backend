@@ -470,3 +470,13 @@ Production credentials must be injected by the deployment environment; do not us
 ## Achievement garden (2026-12-05)
 
 The private garden adds factual distinct-day milestones at 3/7/14 days and Resource variety 5/7 and practice 14-day definitions. Journal/AI provides minimal aggregate source instants only with internal `garden=true`; legacy callers retain their response shape. Content keeps old rules and fails only new rules closed when evidence is absent. The public garden=true opt-in exposes 21 items including Companion and the still-deferred Journey; default and preference responses preserve the deployed 11-item/four-source mobile contract. No migration or source-content transfer is required. See `docs/policies/private-achievement-policy-v1.md` for the approved amendment.
+
+## bugs-r1 resource journey cycle day (2026-12-07)
+
+Resource journey input accepts optional supportPlan.currentDay (integer 1–14)
+forwarded from Care PlanResourceActionsV1. The planner uses it for day/stage,
+including paused days and day-14 review, falling back to activatedAt only when
+absent. The Care resource-actions client validates and retains the optional field.
+Frontend regenerates content-notification-service.yaml and forwards the Care day
+for the current journey. Existing journey assignment identity and immutable
+resource selection remain unchanged; no event or database migration is needed.
