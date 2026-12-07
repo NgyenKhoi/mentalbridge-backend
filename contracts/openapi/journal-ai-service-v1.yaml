@@ -1017,8 +1017,10 @@ paths:
       summary: Merge focus, one chapter, the guide state or seen keys into the owner's state.
       description: |
         Every section is optional but at least one is required. `focus` replaces
-        the focus (null clears it). `chapter` upserts by `startedOn` and merges
-        the supplied fields; only the 12 most recent chapters are kept.
+        the focus (null clears it). `chapter` upserts by `kind` plus
+        `startedOn` (an absent kind is PLAN, so a plan chặng and a stress
+        chặng may share a start date) and merges the supplied fields; only the
+        12 most recent chapters are kept.
         `guide` replaces the opaque client guide state. `seenAdd` adds keys with
         set semantics; only the 300 most recently added keys are kept. The
         server retries once on a concurrent write, then returns 409 CONFLICT.
@@ -1113,6 +1115,78 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "COMMITMENT_RESOLVED: the commitment is no longer OPEN. CONFLICT: a concurrent write won twice."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state/sessions:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Companion state]
+      summary: Start one stress-relief session with its before level.
+      description: |
+        Records a self-reported stress level (0-10), up to three influence
+        factors and the optional calming tool. The vented text of the session
+        never leaves the client and has no field here. `localDate` must lie
+        within two days of the server's current UTC date. Only the 60 most
+        recent sessions are kept. Open to every plan.
+      operationId: createCompanionStressSession
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCompanionStressSessionRequest"
+      responses:
+        "201":
+          description: The new session with after null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionStressSession"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "CONFLICT: a concurrent write won twice; reload and retry."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state/sessions/{sessionId}:
+    x-mentalbridge-status: implemented
+    patch:
+      tags: [Companion state]
+      summary: Record the after level or the calming tool of one session.
+      description: A missing or foreign ID is 404.
+      operationId: updateCompanionStressSession
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCompanionStressSessionRequest"
+      responses:
+        "200":
+          description: The updated session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionStressSession"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "CONFLICT: a concurrent write won twice; reload and retry."
           content:
             application/problem+json:
               schema:
@@ -4337,6 +4411,64 @@ components:
         rating: { $ref: "#/components/schemas/CompanionChapterRating" }
         obstacle: { $ref: "#/components/schemas/CompanionChapterObstacle" }
         connected: { $ref: "#/components/schemas/CompanionChapterConnected" }
+        kind: { $ref: "#/components/schemas/CompanionChapterKind" }
+        who5Start: { $ref: "#/components/schemas/CompanionWho5" }
+        who5End: { $ref: "#/components/schemas/CompanionWho5" }
+    CompanionChapterKind:
+      type: string
+      enum: [PLAN, STRESS]
+      description: PLAN (absent means PLAN) is the 14-day SupportPlan chặng; STRESS is the 7-day stress-relief chặng anyone may start.
+    CompanionWho5:
+      type: array
+      minItems: 5
+      maxItems: 5
+      description: WHO-5 Well-Being Index item answers in item order, each 0 (at no time) to 5 (all of the time).
+      items: { type: integer, minimum: 0, maximum: 5 }
+    CompanionStressLevel:
+      type: integer
+      minimum: 0
+      maximum: 10
+    CompanionStressTool:
+      type: [string, "null"]
+      enum: [BREATHE, STRETCH, WRITE_OFF, NONE, null]
+    CompanionStressFactors:
+      type: array
+      maxItems: 3
+      items:
+        type: string
+        enum: [sleep, work, study, family, friends, health, other]
+    CompanionStressSession:
+      type: object
+      additionalProperties: false
+      required: [id, localDate, before, after, factors, tool, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        localDate: { type: string, format: date }
+        before: { $ref: "#/components/schemas/CompanionStressLevel" }
+        after:
+          oneOf:
+            - $ref: "#/components/schemas/CompanionStressLevel"
+            - type: "null"
+        factors: { $ref: "#/components/schemas/CompanionStressFactors" }
+        tool: { $ref: "#/components/schemas/CompanionStressTool" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateCompanionStressSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [localDate, before, factors]
+      properties:
+        localDate: { type: string, format: date }
+        before: { $ref: "#/components/schemas/CompanionStressLevel" }
+        factors: { $ref: "#/components/schemas/CompanionStressFactors" }
+        tool: { $ref: "#/components/schemas/CompanionStressTool" }
+    UpdateCompanionStressSessionRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        after: { $ref: "#/components/schemas/CompanionStressLevel" }
+        tool: { $ref: "#/components/schemas/CompanionStressTool" }
     CompanionChapter:
       type: object
       additionalProperties: false
@@ -4347,6 +4479,9 @@ components:
         rating: { $ref: "#/components/schemas/CompanionChapterRating" }
         obstacle: { $ref: "#/components/schemas/CompanionChapterObstacle" }
         connected: { $ref: "#/components/schemas/CompanionChapterConnected" }
+        kind: { $ref: "#/components/schemas/CompanionChapterKind" }
+        who5Start: { $ref: "#/components/schemas/CompanionWho5" }
+        who5End: { $ref: "#/components/schemas/CompanionWho5" }
         updatedAt: { type: string, format: date-time }
     CompanionCommitmentKind:
       type: string
@@ -4390,7 +4525,7 @@ components:
     CompanionState:
       type: object
       additionalProperties: false
-      required: [focus, chapters, commitments, ui, revision]
+      required: [focus, chapters, commitments, sessions, ui, revision]
       properties:
         focus:
           oneOf:
@@ -4404,6 +4539,11 @@ components:
           type: array
           maxItems: 30
           items: { $ref: "#/components/schemas/CompanionCommitment" }
+        sessions:
+          type: array
+          maxItems: 60
+          description: Stress-relief sessions, oldest first; only the 60 most recent are kept.
+          items: { $ref: "#/components/schemas/CompanionStressSession" }
         ui:
           type: object
           additionalProperties: false

@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
+import { EMOTION_INFLUENCE_FACTORS } from "../emotion-check-ins/emotion-check-in.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 
 const REPOSITORY = "COMPANION_STATE_REPOSITORY";
@@ -36,6 +37,7 @@ const MAX_CHAPTERS = 12;
 const MAX_COMMITMENTS = 30;
 const MAX_OPEN_COMMITMENTS = 3;
 const MAX_SEEN = 300;
+const MAX_SESSIONS = 60;
 const DAY_MS = 86_400_000;
 
 export const FOCUS_GOALS = [
@@ -71,6 +73,13 @@ export const COMMITMENT_KINDS = [
   "PLAN_ACTIVITY",
   "SPECIALIST_STEP",
 ] as const;
+export const CHAPTER_KINDS = ["PLAN", "STRESS"] as const;
+export const STRESS_TOOLS = [
+  "BREATHE",
+  "STRETCH",
+  "WRITE_OFF",
+  "NONE",
+] as const;
 export const COMMITMENT_MINUTES = [5, 10, 15, 25, 30] as const;
 export const COMMITMENT_SOURCES = [
   "CHAT",
@@ -95,8 +104,13 @@ const guide = z.string().max(6144).nullable();
 const focusSchema = z
   .object({ goal: z.enum(FOCUS_GOALS), chosenOn: localDate })
   .strict();
+const who5 = z.array(z.int().min(0).max(5)).length(5);
+const stressLevel = z.int().min(0).max(10);
 const chapterFields = {
   startedOn: localDate,
+  kind: z.enum(CHAPTER_KINDS).optional(),
+  who5Start: who5.optional(),
+  who5End: who5.optional(),
   goal: z.enum(FOCUS_GOALS).optional(),
   rating: z.enum(CHAPTER_RATINGS).optional(),
   obstacle: z.enum(CHAPTER_OBSTACLES).optional(),
@@ -120,11 +134,28 @@ const commitmentSchema = z
     resolvedAt: instant.nullable(),
   })
   .strict();
+// A stress session keeps levels and enums only; the vented text never leaves the browser.
+const sessionFields = {
+  before: stressLevel,
+  factors: z.array(z.enum(EMOTION_INFLUENCE_FACTORS)).max(3),
+  tool: z.enum(STRESS_TOOLS).nullable(),
+};
+const sessionSchema = z
+  .object({
+    id: uuid,
+    localDate,
+    ...sessionFields,
+    after: stressLevel.nullable(),
+    createdAt: instant,
+    updatedAt: instant,
+  })
+  .strict();
 const stateSchema = z
   .object({
     focus: focusSchema.nullable(),
     chapters: z.array(chapterSchema).max(MAX_CHAPTERS),
     commitments: z.array(commitmentSchema).max(MAX_COMMITMENTS),
+    sessions: z.array(sessionSchema).max(MAX_SESSIONS).default([]),
     ui: z.object({ guide, seen: z.array(seenKey).max(MAX_SEEN) }).strict(),
   })
   .strict();
@@ -138,12 +169,23 @@ const patchSchema = z
   .strict()
   .refine((value) => Object.values(value).some((item) => item !== undefined));
 const createCommitmentSchema = z.object(commitmentFields).strict();
+const createSessionSchema = z
+  .object({ localDate, ...sessionFields, tool: sessionFields.tool.optional() })
+  .strict();
+const updateSessionSchema = z
+  .object({
+    after: stressLevel.optional(),
+    tool: sessionFields.tool.optional(),
+  })
+  .strict()
+  .refine((value) => value.after !== undefined || value.tool !== undefined);
 const resolveCommitmentSchema = z
   .object({ status: z.enum(["DONE", "NOT_YET", "SWAPPED"]) })
   .strict();
 
 export type CompanionStateValue = z.infer<typeof stateSchema>;
 export type Commitment = z.infer<typeof commitmentSchema>;
+export type StressSession = z.infer<typeof sessionSchema>;
 
 export interface CompanionStateDocument {
   _id: string;
@@ -197,6 +239,7 @@ const emptyState = (): CompanionStateValue => ({
   focus: null,
   chapters: [],
   commitments: [],
+  sessions: [],
   ui: { guide: null, seen: [] },
 });
 
@@ -379,8 +422,12 @@ export class CompanionStateService {
         if (patch.focus !== undefined) current.focus = patch.focus;
         if (patch.guide !== undefined) current.ui.guide = patch.guide;
         if (patch.chapter) {
+          // A chặng is keyed by kind + start date (absent kind = PLAN): a stress chặng and a plan chặng may share a date.
+          const kind = patch.chapter.kind ?? "PLAN";
           const previous = current.chapters.find(
-            (chapter) => chapter.startedOn === patch.chapter?.startedOn,
+            (chapter) =>
+              chapter.startedOn === patch.chapter?.startedOn &&
+              (chapter.kind ?? "PLAN") === kind,
           );
           const merged = {
             ...previous,
@@ -459,6 +506,44 @@ export class CompanionStateService {
     });
     return result;
   }
+
+  async createSession(request: CompanionStateRequest) {
+    const ownerAccountId = owner(request);
+    const body = parse(createSessionSchema, request.body);
+    const offset = daysFromUtcToday(body.localDate, this.clock.now());
+    if (offset < -2 || offset > 2) throw new BadRequestException();
+    const { result } = await this.mutate(ownerAccountId, (current, now) => {
+      const session: StressSession = {
+        id: randomUUID(),
+        ...body,
+        factors: [...new Set(body.factors)],
+        tool: body.tool ?? null,
+        after: null,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      };
+      current.sessions = [...current.sessions, session].slice(-MAX_SESSIONS);
+      return session;
+    });
+    return result;
+  }
+
+  async updateSession(request: CompanionStateRequest, sessionId: string) {
+    const ownerAccountId = owner(request);
+    if (!uuid.safeParse(sessionId).success) throw new BadRequestException();
+    const patch = parse(updateSessionSchema, request.body);
+    const { result } = await this.mutate(ownerAccountId, (current, now) => {
+      const session = current.sessions.find(
+        (candidate) => candidate.id === sessionId,
+      );
+      if (!session) throw new NotFoundException();
+      if (patch.after !== undefined) session.after = patch.after;
+      if (patch.tool !== undefined) session.tool = patch.tool;
+      session.updatedAt = now.toISOString();
+      return { ...session };
+    });
+    return result;
+  }
 }
 
 @Controller("api/v1/companion-state")
@@ -486,6 +571,19 @@ export class CompanionStateController {
     @Param("commitmentId") commitmentId: string,
   ) {
     return this.service.resolveCommitment(request, commitmentId);
+  }
+
+  @Post("sessions")
+  createSession(@Req() request: CompanionStateRequest) {
+    return this.service.createSession(request);
+  }
+
+  @Patch("sessions/:sessionId")
+  updateSession(
+    @Req() request: CompanionStateRequest,
+    @Param("sessionId") sessionId: string,
+  ) {
+    return this.service.updateSession(request, sessionId);
   }
 }
 

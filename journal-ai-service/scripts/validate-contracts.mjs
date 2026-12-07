@@ -182,6 +182,8 @@ const implementedOperations = new Set([
   "PATCH /api/v1/companion-state",
   "POST /api/v1/companion-state/commitments",
   "PATCH /api/v1/companion-state/commitments/{commitmentId}",
+  "POST /api/v1/companion-state/sessions",
+  "PATCH /api/v1/companion-state/sessions/{sessionId}",
   "GET /api/v1/notification-activity",
   "POST /internal/v1/notification-activity",
   "POST /api/v1/ai-companion/conversations",
@@ -358,6 +360,14 @@ const implementedResponses = new Map([
   ],
   [
     "PATCH /api/v1/companion-state/commitments/{commitmentId}",
+    new Set(["200", "400", "401", "404", "409", "503"]),
+  ],
+  [
+    "POST /api/v1/companion-state/sessions",
+    new Set(["201", "400", "401", "409", "503"]),
+  ],
+  [
+    "PATCH /api/v1/companion-state/sessions/{sessionId}",
     new Set(["200", "400", "401", "404", "409", "503"]),
   ],
   ["GET /api/v1/notification-activity", new Set(["200", "400", "401", "503"])],
