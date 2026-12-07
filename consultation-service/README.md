@@ -638,7 +638,12 @@ every list attempt records a content-free audit fact.
 Availability accepts only exact future 60-minute `IN_APP_CHAT` and gated
 `IN_APP_VIDEO` slots. It stores UTC instants and an IANA display timezone,
 rejects active overlap transactionally, and retains withdrawn slots as
-tombstones. Practice locations, phone calls, external meeting links,
+tombstones. Future-slot withdrawal rejects appointments in
+`AppointmentService.SLOT_BLOCKING_STATUSES` with `409 AVAILABILITY_SLOT_BOOKED`
+under the same slot row lock used by booking; cancel or reject the appointment
+through its lifecycle first. Started slots remain `AVAILABILITY_SLOT_STALE`.
+Owner slot responses include the derived `booked` boolean (optional in OpenAPI).
+Practice locations, phone calls, external meeting links,
 recurrence, time off, booking, and video-room authorization are not part of
 this flow.
 
