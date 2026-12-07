@@ -797,6 +797,11 @@ No raw receipt or bank information is copied into earnings.
 | `updated_at` | UTC instant of the latest settlement/payout/reversal state change. |
 | `version` | Optimistic-lock counter protecting settlement and payout races. |
 
+An eligible earning remains AVAILABLE while an unallocated remainder exists.
+Fully reserved money is tracked by payout items: PROCESSING means the earning is
+fully allocated and some item is unfinished; PAID requires successful item amounts
+to cover the whole earning. A partial success never marks the whole earning paid.
+
 ### `consultation.specialist_payout_destination`
 
 Immutable encrypted specialist-owned destination revision. Saving changed
@@ -844,7 +849,8 @@ the existing logical payout, including FAILED, without creating an attempt.
 | `payout_provider` | Immutable `FAKE`/`MOMO`/`PAYOS` namespace used for every attempt and reconciliation, independent of the mode selected for new payouts. |
 | `status` | `PENDING`, `PROCESSING`, `SUCCEEDED`, `FAILED`, or uncertainty-preserving `UNKNOWN`. |
 | `idempotency_key` | Specialist-scoped command key preventing duplicate logical payout creation. Provider attempts derive separate keys. |
-| `requested_on` | Server-local request date enforcing the planned maximum of one payout request per specialist per day. |
+| `requested_amount_minor` | Nullable exact whole-VND amount supplied by the specialist, equal to amount_minor when present. NULL records full-balance omission (including historical requests); retained for exact idempotency replay independently of later balance changes. |
+| `requested_on` | Server-local request date retained for audit/history; not unique and no longer a daily admission cap (bugs-r1, ADR 0032 amendment). |
 | `requested_at` | UTC instant MentalBridge created the payout request. |
 | `completed_at` | UTC instant a verified provider attempt proved the logical payout succeeded; required for `SUCCEEDED`. |
 | `last_failure_code` | Safe diagnostic from the latest definite failure; never contains destination/raw payload data. |
@@ -946,18 +952,23 @@ audit outbox record. Same key/body is a no-op; conflicting reuse is rejected.
 
 ### `consultation.specialist_payout_item`
 
-Immutable allocation history of earnings to payout requests. A partial unique
-index on earning_id where released_at is null permits at most one active payout
-owner. An ADMIN can close only a latest definitely FAILED/COMPLETE payout,
+Immutable allocation history of earning portions to payout requests. Multiple
+unreleased items may share an earning; a non-unique partial lookup index replaces
+the former unique-active-earning index. Under the specialist-profile and earning
+locks, cumulative unreleased item amounts cannot exceed the earning amount.
+Oldest earned_at/id is allocated first; only the last item may be partial.
+An ADMIN can close only a latest definitely FAILED/COMPLETE payout,
 atomically release its items and retain all historical amounts and links.
 New withdrawal eligibility still applies; closure does not bypass disputes,
-hold, fixture provenance, minimum, confirmation or the daily logical cap.
+hold, fixture provenance, minimum, confirmation or the unfinished-payout gate.
+PENDING/PROCESSING/UNKNOWN excludes another new request or retry under the
+specialist lock; multiple completed requests on the same date are allowed.
 
 | Field | Purpose |
 | --- | --- |
 | `payout_id` | Provider payout request containing the earning. |
-| `earning_id` | Earning attached to at most one active payout; closed failure links remain historical. |
-| `amount_minor` | Exact portion requested from this earning; it becomes paid only when the parent payout succeeds. Current flow uses the full available specialist amount. |
+| `earning_id` | Earning whose immutable amount may be shared across multiple payouts; closed failure links remain historical. |
+| `amount_minor` | Exact portion requested from this earning; it becomes paid only when the parent payout succeeds. May be less than the earning amount. Free balance subtracts all unreleased item amounts; paid/processing/retry-pending totals sum the corresponding exact items. Failure retains only its frozen amount for retry, and closure releases only that amount. |
 | `released_at` | Nullable UTC ADMIN closure instant releasing active ownership, never deleting or changing the historical allocation. Only definite failure closure writes it. |
 
 ### `consultation.specialist_payout_status_history`

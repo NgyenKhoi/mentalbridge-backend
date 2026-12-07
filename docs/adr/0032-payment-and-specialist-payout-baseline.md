@@ -10,6 +10,8 @@
   [ADR 0017](0017-product-scope-v2.md), and
   [ADR 0022](0022-current-product-blueprint-amendments.md)
 
+- Owner bug-round amendment: [2026-12-07](#bugs-r1-payout-amendment-2026-12-07) supersedes the daily cap and whole-balance allocation prospectively.
+
 ## Context
 
 The v2 catalogue fixed credit quantities and the 70% specialist share but left
@@ -148,3 +150,47 @@ to enforce its environment-specific minimum. Deploy migration before new
 writers and drain older earning/payout writers before activation. Exact hold
 seconds are additive API data; web validators/display must accept dynamic
 values before screen-based MB-788 QA. No mobile payout surface changes.
+
+### bugs-r1 payout amendment (2026-12-07)
+
+The owner removes the daily request cap. Under the existing specialist-profile
+row lock, a new payout or admin retry is admitted only if the specialist has no
+PENDING, PROCESSING or UNKNOWN payout. Exact command replay precedes this gate.
+The configured minimum, eligibility, destination confirmation, provider readiness,
+provenance and uncertainty-preserving reconciliation gates remain mandatory.
+
+POST /api/v1/specialist/payouts accepts optional integer amountVnd. Omission
+retains the old full-available-balance request. A supplied amount must be at least
+the configured minimum and no greater than the free eligible balance; otherwise
+409 PAYOUT_AMOUNT_INVALID. Negative, fractional, string, null and overflowing
+amounts return 400 VALIDATION_FAILED. Zero is integral but below the minimum.
+409 PAYOUT_IN_PROGRESS replaces PAYOUT_DAILY_LIMIT_REACHED. Destination and the
+optional requested amount (including omission) form the command replay identity;
+requested_amount_minor persists that distinction. Existing commands keep NULL.
+
+Allocate oldest earned_at/id first. Each specialist_payout_item.amount_minor is
+an immutable positive portion; several unreleased items can reference one earning.
+Free remainder is the earning amount minus the sum of all unreleased item amounts,
+including paid and failed reservations. An eligible earning stays AVAILABLE while
+it has free remainder. Fully allocated earnings are PROCESSING only while some
+item is unfinished, and PAID only when successful items cover the entire amount.
+Balances sum exact items by payout outcome and free remainders, not earning status.
+The original earning amount and financial provenance never change.
+
+Definite failure moves exactly its item amounts from processing to retryPendingVnd,
+retaining the existing frozen admin-retry reservation. It does not reserve the
+free remainder. Explicit failure closure releases exactly those items; other
+pending, successful and failed allocations remain untouched. A retry revalidates
+its item sum against the payout amount and cumulative allocations against each
+earning, keeps destination/provider affinity, and cannot run beside an unfinished
+payout. UNKNOWN never releases money or permits resubmission.
+
+Append-only 20261207090000-partial-specialist-payout.sql drops
+uq_specialist_payout_day (requested_on remains audit data), adds nullable
+requested_amount_minor, and replaces uq_specialist_payout_item_active_earning
+with a non-unique lookup index. The existing specialist and earning locks enforce
+cumulative allocation bounds; no applied migration or historical fact is rewritten.
+Drain older payout writers, apply the migration, and deploy the new writers as one
+coordinated rollout: old binaries do not understand partial items. No feature flag
+or production/provider enablement is introduced. Frontend must regenerate from
+contracts/openapi/consultation-service-v1.yaml before sending amounts.
