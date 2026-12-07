@@ -113,8 +113,10 @@ Collection: `companion_states` (ADR 0053, migration 026)
 Key fields: one document per owner (unique owner ID, external Identity
 reference), optimistic revision, update time, and one AES-256-GCM payload
 holding the 14-day focus, up to 12 chặng records keyed by local start date,
-up to 30 commitments (at most three OPEN; OPEN resolves once) and the client
-guide string plus seen-moment keys. Payload values are enums, dates and UI
+up to 30 commitments (at most three OPEN; OPEN resolves once), up to 60
+stress-relief sessions (levels before/after 0-10, factor and tool enums) and the
+client guide string plus seen-moment keys. A chặng is keyed by kind (PLAN or
+STRESS) plus start date and may carry WHO-5 answers at start and end. Payload values are enums, dates and UI
 keys only; no journal or chat text and no AI processing.
 
 ### Benchmark Dataset — ACTIVE
