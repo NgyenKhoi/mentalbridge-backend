@@ -161,8 +161,15 @@ validator and index source: unique `companion_states_owner_unique_idx` on
 The whole state is one AES-256-GCM payload under `JOURNAL_ENCRYPTION_KEY` with
 AAD `${owner}:${revision}:companion-state`, so focus, chapters, commitments and
 UI keys are never plaintext or indexed. The decrypted payload is
-`{ focus, chapters[≤12], commitments[≤30], ui: { guide (≤6,144 chars, opaque
-client state), seen[≤300] } }`, validated strictly on read; an undecryptable or
+`{ focus, chapters[≤12], commitments[≤30], sessions[≤60], ui: { guide
+(≤6,144 chars, opaque client state), seen[≤300] } }`, validated strictly on
+read; a payload written before `sessions` existed reads as `sessions: []`
+(no migration). A chapter is keyed by `kind` (PLAN, the default when absent,
+or STRESS) plus `startedOn`, and may hold WHO-5 item answers `who5Start` /
+`who5End` (five integers 0-5). A session (mam-chang, 2026-12-07) holds the
+self-reported stress level before and after (0-10), up to three emotion
+check-in factors and the calming tool enum, oldest first; the 61st drops the
+oldest. No session text exists: the vented text stays in the browser. an undecryptable or
 invalid payload is 503, never a silent reset. Enum values and limits are in the
 `CompanionState` OpenAPI schema (Journal/AI 1.23.0).
 

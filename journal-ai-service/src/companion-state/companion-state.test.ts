@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createCipheriv, randomBytes } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -79,6 +80,7 @@ void test("returns defaults with revision 0 when nothing is stored", async () =>
     focus: null,
     chapters: [],
     commitments: [],
+    sessions: [],
     ui: { guide: null, seen: [] },
     revision: 0,
   });
@@ -355,4 +357,193 @@ void test("keeps the 30 most recent commitments by dropping the oldest resolved 
     false,
   );
   assert.equal(state.commitments.at(-1)?.id, resolvedIds.at(-1));
+});
+
+void test("records a stress session with levels and enums only, then its after level", async () => {
+  const { service } = subject();
+  const created = await service.createSession(
+    request({ localDate: "2026-11-27", before: 8, factors: ["work"] }),
+  );
+  assert.equal(created.after, null);
+  assert.equal(created.tool, null);
+  const updated = await service.updateSession(
+    request({ after: 5, tool: "BREATHE" }),
+    created.id,
+  );
+  assert.equal(updated.after, 5);
+  assert.equal(updated.tool, "BREATHE");
+  const state = await service.get(request());
+  assert.deepEqual(
+    state.sessions.map(({ before, after, factors, tool }) => ({
+      before,
+      after,
+      factors,
+      tool,
+    })),
+    [{ before: 8, after: 5, factors: ["work"], tool: "BREATHE" }],
+  );
+});
+
+void test("rejects malformed, text-carrying and far-dated stress sessions", async () => {
+  const { service } = subject();
+  for (const body of [
+    {},
+    { localDate: "2026-11-27", before: 11, factors: [] },
+    { localDate: "2026-11-27", before: 5, factors: ["NOT_A_FACTOR"] },
+    { localDate: "2026-11-27", before: 5, factors: [], note: "vent text" },
+    {
+      localDate: "2026-11-27",
+      before: 5,
+      factors: ["work", "study", "sleep", "family"],
+    },
+    { localDate: "2026-11-20", before: 5, factors: [] },
+  ])
+    await assert.rejects(
+      service.createSession(request(body)),
+      BadRequestException,
+    );
+  const created = await service.createSession(
+    request({ localDate: "2026-11-27", before: 5, factors: [] }),
+  );
+  for (const body of [{}, { after: -1 }, { text: "x" }])
+    await assert.rejects(
+      service.updateSession(request(body), created.id),
+      BadRequestException,
+    );
+  await assert.rejects(
+    service.updateSession(
+      request({ after: 3 }),
+      "33333333-3333-4333-8333-333333333333",
+    ),
+    NotFoundException,
+  );
+  await assert.rejects(
+    service.updateSession(request({ after: 3 }, otherOwnerId), created.id),
+    NotFoundException,
+  );
+});
+
+void test("keeps the 60 most recent stress sessions and reads documents stored before sessions existed", async () => {
+  const { repository, service } = subject();
+  await service.update(request({ guide: null }));
+  assert.deepEqual((await service.get(request())).sessions, []);
+  const ids: string[] = [];
+  for (let index = 0; index < 61; index += 1)
+    ids.push(
+      (
+        await service.createSession(
+          request({ localDate: "2026-11-27", before: 6, factors: [] }),
+        )
+      ).id,
+    );
+  const state = await service.get(request());
+  assert.equal(state.sessions.length, 60);
+  assert.equal(state.sessions[0]?.id, ids[1]);
+  assert.equal(repository.documents.size, 1);
+});
+
+void test("stores a stress chapter with WHO-5 at start and end", async () => {
+  const { service } = subject();
+  const saved = await service.update(
+    request({
+      chapter: {
+        startedOn: "2026-11-27",
+        kind: "STRESS",
+        who5Start: [2, 2, 1, 2, 3],
+      },
+    }),
+  );
+  assert.deepEqual(saved.chapters[0]?.who5Start, [2, 2, 1, 2, 3]);
+  for (const who5Start of [
+    [2, 2, 1, 2],
+    [2, 2, 1, 2, 6],
+  ])
+    await assert.rejects(
+      service.update(
+        request({ chapter: { startedOn: "2026-11-27", who5Start } }),
+      ),
+      BadRequestException,
+    );
+});
+
+void test("reads a document encrypted before sessions and chapter kinds existed", async () => {
+  const { repository, service } = subject();
+  const legacy = {
+    focus: null,
+    chapters: [
+      { startedOn: "2026-11-20", goal: "SLEEP", updatedAt: now.toISOString() },
+    ],
+    commitments: [],
+    ui: { guide: null, seen: [] },
+  };
+  const iv = randomBytes(12);
+  const cipher = createCipheriv(
+    "aes-256-gcm",
+    configuration.JOURNAL_ENCRYPTION_KEY,
+    iv,
+  );
+  cipher.setAAD(Buffer.from(`${ownerId}:1:companion-state`));
+  const encryptedPayload = Buffer.concat([
+    cipher.update(JSON.stringify(legacy), "utf8"),
+    cipher.final(),
+  ]);
+  repository.documents.set(ownerId, {
+    _id: "44444444-4444-4444-8444-444444444444",
+    ownerAccountId: ownerId,
+    revision: 1,
+    encryptedPayload,
+    iv,
+    tag: cipher.getAuthTag(),
+    keyId: "single-key",
+    updatedAt: now,
+  });
+  const state = await service.get(request());
+  assert.deepEqual(state.sessions, []);
+  assert.equal(state.chapters[0]?.kind, undefined);
+  const created = await service.createSession(
+    request({ localDate: "2026-11-27", before: 7, factors: ["work", "work"] }),
+  );
+  assert.deepEqual(created.factors, ["work"]);
+  assert.equal((await service.get(request())).revision, 2);
+});
+
+void test("keeps a plan chặng and a stress chặng that start on the same date apart", async () => {
+  const { service } = subject();
+  await service.update(
+    request({
+      chapter: { startedOn: "2026-11-27", goal: "SLEEP", rating: "SAME" },
+    }),
+  );
+  await service.update(
+    request({
+      chapter: {
+        startedOn: "2026-11-27",
+        kind: "STRESS",
+        who5Start: [1, 1, 1, 1, 1],
+      },
+    }),
+  );
+  await service.update(
+    request({
+      chapter: { startedOn: "2026-11-27", kind: "STRESS", rating: "LIGHTER" },
+    }),
+  );
+  const state = await service.update(
+    request({ chapter: { startedOn: "2026-11-27", rating: "HEAVIER" } }),
+  );
+  const plan = state.chapters.find((chapter) => chapter.kind === undefined);
+  const stress = state.chapters.find((chapter) => chapter.kind === "STRESS");
+  assert.equal(state.chapters.length, 2);
+  assert.deepEqual(
+    { goal: plan?.goal, rating: plan?.rating, who5Start: plan?.who5Start },
+    { goal: "SLEEP", rating: "HEAVIER", who5Start: undefined },
+  );
+  assert.deepEqual(
+    {
+      goal: stress?.goal,
+      rating: stress?.rating,
+      who5Start: stress?.who5Start,
+    },
+    { goal: undefined, rating: "LIGHTER", who5Start: [1, 1, 1, 1, 1] },
+  );
 });
