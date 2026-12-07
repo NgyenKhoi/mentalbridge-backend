@@ -26,7 +26,7 @@ It does not own Identity credentials, Care profiles, screening, SupportPlan, Jou
 - `GET /api/v1/community/feed` returns only active posts in deterministic `(publishedAt, postId)` descending order, with an optional governed topic filter and opaque cursor.
 - `GET /api/v1/community/posts/{postId}` returns an active visible post or the same bounded not-found response for absent, hidden, removed, and blocked content.
 - `GET /api/v1/community/topics` returns the six non-diagnostic v1 topic definitions.
-- Public author data is limited to the chosen per-post projection: Community profile ID/display name/avatar for `PROFILE`, or a neutral unlinkable label for `ANONYMOUS`. Deleted authors receive a neutral tombstone label.
+- Public author data is limited to the chosen per-post projection: Community profile ID/display name/avatar for `PROFILE`, or an unlinkable per-post alias for `ANONYMOUS` (see "Anonymous alias"). Deleted authors receive a neutral tombstone label.
 - Only `READY` media delivery metadata is public. `PARTIAL` and `UNAVAILABLE` states remain explicit without leaking provider or moderation details.
 - Feed/detail visibility uses only Community-owned post, topic, media, profile, and block data. It never reads Care, Journal/AI, SupportPlan, assessment, emotion, package, diagnosis, or severity data.
 
@@ -58,6 +58,12 @@ MB-574 does not upload media, add comments/reactions/bookmarks, report, moderate
 - Each create or update may explicitly choose `PROFILE` or `ANONYMOUS`; omitted create values remain `PROFILE`, and omitted update values preserve the current mode for rolling-client compatibility.
 - Anonymous feed and detail responses return a neutral label with a null `communityProfileId` and no avatar preset, preventing public linkage to the author's other posts or Community display identity.
 - `author_profile_id` remains private and authoritative for owner authorization, moderation, abuse controls, and audit. Anonymous mode never removes ownership evidence or changes bilateral block enforcement.
+
+## Anonymous alias (owner decision 2026-12-08)
+
+- An anonymous post's public name is a generated Vietnamese alias plus a number (for example "Mây Xanh 27"), derived only from the post id (`CommunityAnonymousAlias`). It is stable within the post and unrelated across posts, so it reveals nothing about the member and cannot link their anonymous posts.
+- Comments follow the post: when the post's author comments on their own anonymous post, the comment author is projected as the same alias (state `ANONYMOUS`, null `communityProfileId`, no avatar). Every comment carries `postAuthor` so clients can mark the post author. Other commenters keep their `PROFILE` projection; there is no per-comment or profile-level anonymity.
+- Interaction notifications stay actor-neutral ("Một thành viên …"), so they never name an anonymous author.
 
 ## MB-577 comments and one-level replies
 
