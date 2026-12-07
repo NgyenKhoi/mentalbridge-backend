@@ -384,8 +384,9 @@ configuration.
 
 After 24 hours unresolved funds stay reserved with UNKNOWN/NEEDS_REVIEW. Specialist
 replay only observes; an explicit provider-affine ADMIN retry requires definite
-FAILED and revalidated original eligibility. Linked failed-payout earnings are
-excluded from new withdrawals and shown separately as retryPendingVnd.
+FAILED and revalidated original eligibility. Failed-payout item amounts remain
+frozen for retry and are shown separately as retryPendingVnd; only those portions
+are excluded from new withdrawals. Free eligible remainders remain available.
 Audited ADMIN exact destination inspection is the only raw account/name
 projection; broad projections remain masked and sensitive data is never logged.
 
@@ -414,7 +415,7 @@ FAKE, fixture, unverified, mismatched and legacy synthetic sources stay blocked
 from real payout. The configured staging minimum is 2,000 VND and hold PT10M;
 outside the gate minimum/hold cannot fall below 100,000/P7D. Existing dispute
 checks remain in force. The positive database amount floor does not replace
-the service's configured minimum. MB-787's other rules, including daily cap,
+the service's configured minimum. MB-787's other rules, including the unfinished-payout gate (daily cap superseded by the 2026-12-07 ADR 0032 amendment),
 confirmation, idempotency, polling, reservation and close/retry, do not change.
 
 The offline pinned SDK does not confirm PayOS's minimum. MB-788 must confirm
@@ -431,10 +432,21 @@ FAILED/COMPLETE attempt and fixed DESTINATION_UNUSABLE reason, records
 `consultation.payout.closed` / `PAYOUT_CLOSED` atomically without a provider call.
 The payout remains FAILED and its original destination, provider, amount and
 item history stay immutable. `closedAt` is exposed on specialist/admin payout
-projections and forbids retry. Partial unique active earning ownership preserves
-one live allocation while retaining released historical links. The next
+projections and forbids retry. The 2026-12-07 amendment replaces partial unique earning ownership with
+exact item sums under owner locks, retaining all released historical links. The next
 withdrawal uses the current confirmed destination and all normal eligibility,
-minimum and daily-cap gates; closure never releases UNKNOWN/active/review money.
+minimum and unfinished-payout gates; closure never releases UNKNOWN/active/review money.
 Migration `20261104090000-close-failed-payout.sql` must precede new writers, and
 legacy writers must be drained before closure is enabled. Claude must sync the
 contract and add the admin action; MB-788 still owns live interoperability.
+
+### Owner bug round 1 payout amendment (2026-12-07)
+
+The accepted [ADR 0032 amendment](../adr/0032-payment-and-specialist-payout-baseline.md#bugs-r1-payout-amendment-2026-12-07)
+removes the daily cap and permits optional exact whole-VND partial withdrawal.
+PENDING, PROCESSING and UNKNOWN block a new request or retry under the specialist
+lock. Oldest eligible earning remainders are allocated first. Failed allocations
+retain only their exact item amounts for admin retry; closure releases only those
+amounts. All minimum, settlement, dispute, confirmation, idempotency, provider and
+funding gates remain. Historical financial facts and original earning amounts do
+not change; UNKNOWN never releases its reservation.

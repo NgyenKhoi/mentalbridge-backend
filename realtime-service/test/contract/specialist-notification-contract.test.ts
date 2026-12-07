@@ -78,7 +78,7 @@ describe('specialist notification v1 contracts', () => {
       fileURLToPath(new URL('openapi/content-notification-service.yaml', contractDirectory)),
     );
     const path = '/internal/v1/notifications/{notificationId}/live-eligibility';
-    expect(api).toHaveProperty(['info', 'version'], '1.12.0');
+    expect(api).toHaveProperty(['info', 'version'], '1.13.0');
     expect(api).toHaveProperty(['paths', path, 'x-mentalbridge-status'], 'implemented');
     expect(api).toHaveProperty(['paths', path, 'get', 'security'], [{ BearerAuth: [] }]);
     const operation = api.paths?.[path]?.get;

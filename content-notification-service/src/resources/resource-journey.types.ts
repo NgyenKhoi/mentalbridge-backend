@@ -10,6 +10,7 @@ export interface ActiveSupportPlanSnapshot {
   readonly version: number;
   readonly status: 'ACTIVE';
   readonly activatedAt: string;
+  readonly currentDay?: number;
   readonly domains: readonly SupportPlanDomain[];
   readonly selectedResourceIds: readonly string[];
 }

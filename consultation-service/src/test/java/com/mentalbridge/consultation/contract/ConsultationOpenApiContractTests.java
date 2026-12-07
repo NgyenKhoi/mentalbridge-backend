@@ -265,6 +265,19 @@ class ConsultationOpenApiContractTests {
 	}
 
 	@Test
+	void payoutAmountIsOptionalAndNewConflictsReplaceTheDailyCap() throws Exception {
+		var api=io.swagger.v3.core.util.Yaml.mapper().readTree(java.nio.file.Files.readString(
+				Path.of("..","contracts","openapi","consultation-service-v1.yaml")));
+		var schemas=api.path("components").path("schemas");
+		assertThat(schemas.path("CreateSpecialistPayout").path("required").toString()).isEqualTo("[\"destinationId\"]");
+		var amount=schemas.path("CreateSpecialistPayout").path("properties").path("amountVnd");
+		assertThat(amount.path("type").asText()).isEqualTo("integer");
+		assertThat(amount.path("minimum").asInt()).isZero();
+		assertThat(schemas.path("Problem").toString()).contains("PAYOUT_IN_PROGRESS","PAYOUT_AMOUNT_INVALID")
+				.doesNotContain("PAYOUT_DAILY_LIMIT_REACHED");
+	}
+
+	@Test
 	void payosPayoutCommandsRequireExplicitKeysAndExposeUncertaintyWithoutAnotherTransfer() throws Exception {
 		var api = io.swagger.v3.core.util.Yaml.mapper().readTree(java.nio.file.Files.readString(
 				Path.of("..", "contracts", "openapi", "consultation-service-v1.yaml")));

@@ -297,3 +297,9 @@ function setsEqual(left, right) {
   if (!right) return true;
   return left.size === right.size && [...left].every((value) => right.has(value));
 }
+
+const journeyDay =
+  contract.components.schemas.ResourceJourneyRequest.properties.supportPlan.properties.currentDay;
+if (journeyDay?.type !== 'integer' || journeyDay.minimum !== 1 || journeyDay.maximum !== 14) {
+  throw new Error('Resource journeys must accept the bounded Care-authoritative cycle day');
+}

@@ -48,6 +48,7 @@ export interface PlanResourceActions {
   readonly supportPlanId?: string;
   readonly supportPlanVersion?: string;
   readonly timeZone?: string;
+  readonly currentDay?: number;
   readonly actions: readonly PlanResourceAction[];
 }
 
