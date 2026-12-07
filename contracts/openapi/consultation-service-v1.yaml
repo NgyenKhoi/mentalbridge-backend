@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Consultation Service API
-  version: 1.22.0
+  version: 1.23.0
   description: Consultation-owned specialist profile lifecycle, approved online discovery, service-plan entitlement and credit lookup, online availability, appointment requests, appointment-scoped chat eligibility and minimized completion evidence, auditable owner cancellation/reschedule/session outcomes, immutable user-visible session summaries and agreed next steps, evidence-backed specialist earnings, admin-confirmed bank destinations and provider-affine payout reconciliation, credit reservation limits, and suspension outcomes.
 servers:
   - url: http://localhost:8082
@@ -1539,7 +1539,7 @@ paths:
     x-mentalbridge-status: implemented
     get:
       operationId: getSpecialistEarnings
-      description: Returns the authenticated approved specialist's evidence-backed earning balances, immutable earning snapshots, current pending or confirmed masked destination, provider readiness, retry-pending linked earnings, and immutable provider payout history. Settlement eligibility is evaluated against server time.
+      description: Returns the authenticated approved specialist's evidence-backed earning balances, immutable earning snapshots, current pending or confirmed masked destination, provider readiness, retry-pending item amounts, and immutable provider payout history. Settlement eligibility is evaluated against server time.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -1951,7 +1951,7 @@ paths:
     x-mentalbridge-status: implemented
     post:
       operationId: "requestSpecialistPayout"
-      description: "SPECIALIST-only idempotent request attaching all eligible unlinked earnings, at most one logical request per server day. Amount is server-derived. Missing/foreign resources are indistinguishable 404. Requires the exact confirmed compatible destination and readiness before dispatch; confirmation/provider/minimum/day/synthetic conflicts return 409. Same key/body replay only observes the prior outcome, including FAILED, without another attempt; changed body conflicts. Known attempt failures are returned in history. Uncertain acceptance remains reserved and polled, never resubmitted."
+      description: "SPECIALIST-only idempotent request allocating oldest eligible earning remainders first. Optional amountVnd selects an exact amount; omitted means the entire available balance. There is no daily cap; PENDING, PROCESSING or UNKNOWN payouts block a new request with PAYOUT_IN_PROGRESS. Missing/foreign resources are indistinguishable 404. Requires the exact confirmed compatible destination and readiness before dispatch; confirmation/provider/minimum/amount/in-progress/synthetic conflicts return 409. Same key/body replay only observes the prior outcome, including FAILED, without another attempt; changed body conflicts. Known attempt failures are returned in history. Uncertain acceptance remains reserved and polled, never resubmitted."
       security:
         -
           bearerAuth: []
@@ -1972,6 +1972,11 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateSpecialistPayout"
             examples:
+              partialAmount:
+                summary: Exact partial withdrawal at the configured staging minimum
+                value:
+                  destinationId: "78700000-0000-4000-8000-000000000001"
+                  amountVnd: 2000
               confirmedDestination:
                 summary: "Synthetic MB-787 confirmedDestination"
                 value:
@@ -2318,6 +2323,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
               examples:
+                invalidAmountType:
+                  summary: Negative or non-integer amount input
+                  value:
+                    type: /problems/validation-failed
+                    title: Request validation failed
+                    status: 400
+                    code: VALIDATION_FAILED
+                    correlationId: "78700000-0000-4000-8000-000000000006"
                 validation:
                   summary: "Synthetic MB-787 validation"
                   value:
@@ -2378,6 +2391,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
               examples:
+                inProgress:
+                  summary: Existing unfinished payout blocks a new request
+                  value:
+                    type: /problems/payout-in-progress
+                    title: Payout command cannot be applied
+                    status: 409
+                    code: PAYOUT_IN_PROGRESS
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                amountInvalid:
+                  summary: Explicit amount is outside the current minimum and available balance
+                  value:
+                    type: /problems/payout-amount-invalid
+                    title: Payout command cannot be applied
+                    status: 409
+                    code: PAYOUT_AMOUNT_INVALID
+                    correlationId: "78700000-0000-4000-8000-000000000006"
                 confirmationRequired:
                   summary: "Synthetic MB-787 confirmationRequired"
                   value:
@@ -3069,7 +3098,7 @@ paths:
     x-mentalbridge-status: implemented
     post:
       operationId: closeFailedAdminPayout
-      description: "ADMIN-only closure of the latest definitely FAILED/COMPLETE payout with an unusable destination. Makes no provider call. Retains immutable destination, amount and allocation history, releases active earning ownership for a later normally eligible withdrawal, and forbids retry. Daily cap, minimum, hold, dispute, synthetic and confirmation gates still apply. Same key/body observes the closed payout; conflicting reuse returns 409."
+      description: "ADMIN-only closure of the latest definitely FAILED/COMPLETE payout with an unusable destination. Makes no provider call. Retains immutable destination, amount and allocation history, releases active earning ownership for a later normally eligible withdrawal, and forbids retry. Unfinished-payout, minimum, hold, dispute, synthetic and confirmation gates still apply. Same key/body observes the closed payout; conflicting reuse returns 409."
       security:
         - bearerAuth: []
       parameters:
@@ -5860,6 +5889,7 @@ components:
       required: [destinationId]
       properties:
         destinationId: { type: string, format: uuid }
+        amountVnd: { type: integer, format: int64, minimum: 0, description: Optional exact whole-VND withdrawal. Omitted means all available VND. Must meet the configured minimum and not exceed the available balance (409 PAYOUT_AMOUNT_INVALID). Negative or non-integer values return 400 VALIDATION_FAILED. Idempotent replay requires the same destination and optional amount, including whether it was omitted. }
     SpecialistEarningBalance:
       type: object
       additionalProperties: false
@@ -5873,8 +5903,8 @@ components:
           paidVnd: 0
       properties:
         pendingSettlementVnd: { type: integer, format: int64, minimum: 0 }
-        availableVnd: { type: integer, format: int64, minimum: 0, description: Only eligible AVAILABLE earnings not linked to any prior logical payout. }
-        retryPendingVnd: { type: integer, format: int64, minimum: 0, description: Linked AVAILABLE earnings awaiting explicit retry of their original failed payout. }
+        availableVnd: { type: integer, format: int64, minimum: 0, description: Free eligible earning remainders after subtracting unreleased payout-item amounts. }
+        retryPendingVnd: { type: integer, format: int64, minimum: 0, description: Exact unreleased item amounts awaiting explicit retry of their original failed payout; closure returns only those amounts to available balance. }
         processingVnd: { type: integer, format: int64, minimum: 0 }
         paidVnd: { type: integer, format: int64, minimum: 0 }
     SpecialistEarning:
@@ -7431,7 +7461,7 @@ components:
         title: { type: string }
         status: { type: integer, minimum: 400, maximum: 599 }
         detail: { type: string }
-        code: { type: string, pattern: '^[A-Z0-9_]+$', description: "Stable payout codes: 400 PAYOUT_DESTINATION_INVALID; 409 PAYOUT_DESTINATION_CONFIRMATION_REQUIRED, PAYOUT_DESTINATION_PROVIDER_MISMATCH, PAYOUT_DESTINATION_VERSION_CONFLICT, PAYOUT_RETRY_NOT_AVAILABLE, PAYOUT_CLOSE_NOT_AVAILABLE, IDEMPOTENCY_KEY_CONFLICT, PAYOUT_MINIMUM_NOT_REACHED, PAYOUT_DAILY_LIMIT_REACHED, SANDBOX_EARNINGS_REAL_PAYOUT_DISABLED; 503 REAL_PAYOUT_DISABLED, PAYOUT_PROVIDER_UNAVAILABLE, PAYOUT_BANK_LIST_UNAVAILABLE, PAYOUT_CONFIGURATION_UNAVAILABLE. Outage before possible acceptance is unavailable; after possible acceptance it remains UNKNOWN/POLLING in payout history." }
+        code: { type: string, pattern: '^[A-Z0-9_]+$', description: "Stable payout codes: 400 PAYOUT_DESTINATION_INVALID, VALIDATION_FAILED; 409 PAYOUT_DESTINATION_CONFIRMATION_REQUIRED, PAYOUT_DESTINATION_PROVIDER_MISMATCH, PAYOUT_DESTINATION_VERSION_CONFLICT, PAYOUT_RETRY_NOT_AVAILABLE, PAYOUT_CLOSE_NOT_AVAILABLE, IDEMPOTENCY_KEY_CONFLICT, PAYOUT_MINIMUM_NOT_REACHED, PAYOUT_IN_PROGRESS, PAYOUT_AMOUNT_INVALID, SANDBOX_EARNINGS_REAL_PAYOUT_DISABLED; 503 REAL_PAYOUT_DISABLED, PAYOUT_PROVIDER_UNAVAILABLE, PAYOUT_BANK_LIST_UNAVAILABLE, PAYOUT_CONFIGURATION_UNAVAILABLE. Outage before possible acceptance is unavailable; after possible acceptance it remains UNKNOWN/POLLING in payout history." }
         correlationId: { type: string, format: uuid }
         violations:
           type: array

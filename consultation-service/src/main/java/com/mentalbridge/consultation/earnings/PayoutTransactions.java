@@ -42,41 +42,53 @@ class PayoutTransactions {
 
 	@Transactional
 	PreparedPayout prepare(UUID specialistId, UUID destinationId, String key) {
+		return prepare(specialistId, destinationId, null, key);
+	}
+
+	@Transactional
+	PreparedPayout prepare(UUID specialistId, UUID destinationId, Long requestedAmount, String key) {
 		lockSpecialist(specialistId);
-		var replay = jdbc.sql("select id,amount_minor,currency,status,payout_provider,destination_id from specialist_payout where specialist_account_id=:s and idempotency_key=:key for update")
+		var replay = jdbc.sql("select id,amount_minor,requested_amount_minor,currency,status,payout_provider,destination_id from specialist_payout where specialist_account_id=:s and idempotency_key=:key for update")
 				.param("s",specialistId).param("key",key).query(this::existing).optional();
 		if (replay.isPresent()) {
 			var p=replay.orElseThrow();
-			if (!p.destinationId().equals(destinationId)) throw conflict("IDEMPOTENCY_KEY_CONFLICT");
+			if (!p.destinationId().equals(destinationId) || !java.util.Objects.equals(p.requestedAmount(), requestedAmount)) throw conflict("IDEMPOTENCY_KEY_CONFLICT");
 			return observe(p);
 		}
 		var providerName=properties.getMode();
 		assertNoSyntheticEarnings(specialistId,providerName,null);
 		assertSubmissionReady(providerName);
 		promoteSettledEarnings(specialistId);
-		if (jdbc.sql("select count(*) from specialist_payout where specialist_account_id=:s and requested_on=:day")
-				.param("s",specialistId).param("day",java.time.LocalDate.now(clock)).query(Long.class).single()>0)
-			throw conflict("PAYOUT_DAILY_LIMIT_REACHED");
+		assertNoPayoutInProgress(specialistId);
 		var destination=usableDestination(specialistId,destinationId,providerName,false);
 		var earnings=jdbc.sql("""
-				select id,specialist_amount_minor from specialist_earning where specialist_account_id=:s and status='AVAILABLE'
-				and not exists(select 1 from specialist_payout_item i where i.earning_id=specialist_earning.id and i.released_at is null)
+				select id,specialist_amount_minor-coalesce((select sum(i.amount_minor) from specialist_payout_item i where i.earning_id=specialist_earning.id and i.released_at is null),0) free_amount
+				from specialist_earning where specialist_account_id=:s and status='AVAILABLE'
 				order by earned_at,id for update
-				""").param("s",specialistId).query((r,n)->new EarningAmount(r.getObject("id",UUID.class),r.getLong("specialist_amount_minor"))).list();
-		var amount=earnings.stream().mapToLong(EarningAmount::amount).sum();
+				""").param("s",specialistId).query((r,n)->new EarningAmount(r.getObject("id",UUID.class),r.getLong("free_amount"))).list();
+		long available=earnings.stream().mapToLong(EarningAmount::amount).reduce(0, Math::addExact);
+		long amount=requestedAmount==null?available:requestedAmount;
+		if(requestedAmount!=null && (amount<properties.getMinimumWithdrawalVnd() || amount>available)) throw conflict("PAYOUT_AMOUNT_INVALID");
 		if(amount<properties.getMinimumWithdrawalVnd()) throw conflict("PAYOUT_MINIMUM_NOT_REACHED");
 		var id=UUID.randomUUID();
 		jdbc.sql("""
 				insert into specialist_payout(id,specialist_account_id,destination_id,currency,amount_minor,payout_provider,
-				status,idempotency_key,requested_on,requested_at,created_at,updated_at)
-				values(:id,:s,:d,'VND',:amount,:provider,'PROCESSING',:key,:day,:now,:now,:now)
+				status,idempotency_key,requested_amount_minor,requested_on,requested_at,created_at,updated_at)
+				values(:id,:s,:d,'VND',:amount,:provider,'PROCESSING',:key,:requestedAmount,:day,:now,:now,:now)
 				""").param("id",id).param("s",specialistId).param("d",destinationId).param("amount",amount)
-				.param("provider",providerName).param("key",key).param("day",java.time.LocalDate.now(clock))
+				.param("provider",providerName).param("key",key).param("requestedAmount",requestedAmount,java.sql.Types.BIGINT).param("day",java.time.LocalDate.now(clock))
 				.param("now",databaseInstant(clock.instant())).update();
-		for(var e:earnings) jdbc.sql("insert into specialist_payout_item(payout_id,earning_id,amount_minor) values(:p,:e,:a)")
-				.param("p",id).param("e",e.id()).param("a",e.amount()).update();
-		reserveItems(id);
-		var prepared=newAttempt(new ExistingPayout(id,amount,"VND","PROCESSING",providerName,destinationId),destination,1);
+		long remaining=amount;
+		for(var e:earnings) {
+			long allocated=Math.min(remaining,e.amount());
+			if(allocated<=0) continue;
+			jdbc.sql("insert into specialist_payout_item(payout_id,earning_id,amount_minor) values(:p,:e,:a)")
+					.param("p",id).param("e",e.id()).param("a",allocated).update();
+			remaining-=allocated;
+			if(remaining==0) break;
+		}
+		refreshEarningStates(id);
+		var prepared=newAttempt(new ExistingPayout(id,amount,"VND","PROCESSING",providerName,destinationId,requestedAmount),destination,1);
 		insertHistory(id,null,"PROCESSING","SPECIALIST_REQUESTED",clock.instant());
 		return prepared;
 	}
@@ -95,34 +107,35 @@ class PayoutTransactions {
 				.query(UUID.class).optional().orElseThrow(()->notFound("PAYOUT_NOT_FOUND"));
 		lockSpecialist(owner);
 		promoteSettledEarnings(owner);
-		var p=jdbc.sql("select id,amount_minor,currency,status,payout_provider,destination_id from specialist_payout where id=:id for update")
+		var p=jdbc.sql("select id,amount_minor,requested_amount_minor,currency,status,payout_provider,destination_id from specialist_payout where id=:id for update")
 				.param("id",payoutId).query(this::existing).single();
 		var latest=jdbc.sql("select id,status,attempt_number,reconciliation_status from specialist_payout_attempt where payout_id=:id order by attempt_number desc limit 1 for update")
 				.param("id",payoutId).query().singleRow();
 		if(jdbc.sql("select closed_at is not null from specialist_payout where id=:id").param("id",payoutId).query(Boolean.class).single()
 				||!"FAILED".equals(p.status())||!expectedAttemptId.equals(latest.get("id"))||!"FAILED".equals(latest.get("status"))
 				||!"COMPLETE".equals(latest.get("reconciliation_status"))) throw conflict("PAYOUT_RETRY_NOT_AVAILABLE");
+		assertNoPayoutInProgress(owner);
 		var d=usableDestination(owner,p.destinationId(),p.provider(),true);
 		var items=jdbc.sql("""
 				select id,status,specialist_amount_minor,currency,settlement_available_at,
 				("""+ ELIGIBLE_SOURCE + """
 				) eligible,
-				(select i.amount_minor from specialist_payout_item i where i.earning_id=specialist_earning.id and i.payout_id=:p and i.released_at is null) frozen_amount
+				(select i.amount_minor from specialist_payout_item i where i.earning_id=specialist_earning.id and i.payout_id=:p and i.released_at is null) frozen_amount,
+				(select sum(i.amount_minor) from specialist_payout_item i where i.earning_id=specialist_earning.id and i.released_at is null) allocated_amount
 				from specialist_earning where id in(select earning_id from specialist_payout_item where payout_id=:p and released_at is null)
 				order by id for update
 				""").param("p",payoutId).query().listOfRows();
 		long total=0;
 		for(var item:items) {
-			long amount=((Number)item.get("specialist_amount_minor")).longValue();
+			long amount=((Number)item.get("frozen_amount")).longValue();
 			var availableAt=((java.sql.Timestamp)item.get("settlement_available_at")).toInstant();
 			if(!"AVAILABLE".equals(item.get("status"))||!Boolean.TRUE.equals(item.get("eligible"))||!p.currency().equals(item.get("currency"))
-					||availableAt.isAfter(clock.instant())||amount!=((Number)item.get("frozen_amount")).longValue()) throw conflict("PAYOUT_RETRY_NOT_AVAILABLE");
+					||availableAt.isAfter(clock.instant())||amount<=0||((Number)item.get("allocated_amount")).longValue()>((Number)item.get("specialist_amount_minor")).longValue()) throw conflict("PAYOUT_RETRY_NOT_AVAILABLE");
 			total=Math.addExact(total,amount);
 		}
 		if(items.isEmpty()||total!=p.amount()) throw conflict("PAYOUT_RETRY_NOT_AVAILABLE");
 		assertNoSyntheticEarnings(owner,p.provider(),payoutId);
 		assertSubmissionReady(p.provider());
-		reserveItems(payoutId);
 		var prepared=newAttempt(p,d,((Number)latest.get("attempt_number")).intValue()+1);
 		jdbc.sql("update specialist_payout set status='PROCESSING',last_failure_code=null,completed_at=null,updated_at=:now,version=version+1 where id=:id")
 				.param("id",payoutId).param("now",databaseInstant(clock.instant())).update();
@@ -131,6 +144,7 @@ class PayoutTransactions {
 				values(:id,:actor,:key,:p,:expected,:result,:now)
 				""").param("id",UUID.randomUUID()).param("actor",adminId).param("key",key).param("p",payoutId)
 				.param("expected",expectedAttemptId).param("result",prepared.attemptId()).param("now",databaseInstant(clock.instant())).update();
+		refreshEarningStates(payoutId);
 		insertHistory(payoutId,"FAILED","PROCESSING","ADMIN_RETRIED",clock.instant());
 		audit.record("audit:payout:retry:"+prepared.attemptId(),new com.mentalbridge.consultation.specialist.ConsultationAdminAuditEvent(
 				UUID.randomUUID(),"consultation.payout.retried",clock.instant(),"consultation-service","1.0","CONSULTATION","SPECIALIST_REVIEW",
@@ -161,13 +175,14 @@ class PayoutTransactions {
 				|| !"COMPLETE".equals(latest.get("reconciliation_status"))) throw conflict("PAYOUT_CLOSE_NOT_AVAILABLE");
 		var items = jdbc.sql("select e.status from specialist_earning e join specialist_payout_item i on i.earning_id=e.id where i.payout_id=:id and i.released_at is null order by e.id for update of e,i")
 				.param("id",payoutId).query(String.class).list();
-		if (items.isEmpty() || items.stream().anyMatch(status -> !"AVAILABLE".equals(status) && !"PENDING_SETTLEMENT".equals(status)))
+		if (items.isEmpty() || items.stream().anyMatch(status -> !"AVAILABLE".equals(status) && !"PENDING_SETTLEMENT".equals(status) && !"PROCESSING".equals(status)))
 			throw conflict("PAYOUT_CLOSE_NOT_AVAILABLE");
 		var now = databaseInstant(clock.instant());
 		jdbc.sql("update specialist_payout set closed_at=:now,closed_by=:actor,updated_at=:now,version=version+1 where id=:id")
 				.param("id",payoutId).param("actor",adminId).param("now",now).update();
 		jdbc.sql("update specialist_payout_item set released_at=:now where payout_id=:id and released_at is null")
 				.param("id",payoutId).param("now",now).update();
+		refreshEarningStates(payoutId);
 		jdbc.sql("insert into payout_close_command(id,actor_account_id,idempotency_key,payout_id,expected_attempt_id,reason_code,created_at) values(:id,:actor,:key,:p,:expected,'DESTINATION_UNUSABLE',:now)")
 				.param("id",UUID.randomUUID()).param("actor",adminId).param("key",key).param("p",payoutId)
 				.param("expected",expectedAttemptId).param("now",now).update();
@@ -195,7 +210,7 @@ class PayoutTransactions {
 				where e.specialist_account_id=:owner
 				"""+(demoAllowed?" and not ("+StagingDemoEarningSource.ELIGIBLE_EARNING+")"
 						:" and (v.pricing_policy_version='sandbox-full-price-v1' or e.earning_policy_version='staging-demo-paid-v1')")
-				+(payoutId==null?" and e.status in('AVAILABLE','PENDING_SETTLEMENT') and not exists(select 1 from specialist_payout_item linked where linked.earning_id=e.id and linked.released_at is null)":" and exists(select 1 from specialist_payout_item i where i.earning_id=e.id and i.payout_id=:p and i.released_at is null)");
+				+(payoutId==null?" and e.status in('AVAILABLE','PENDING_SETTLEMENT') and e.specialist_amount_minor>coalesce((select sum(linked.amount_minor) from specialist_payout_item linked where linked.earning_id=e.id and linked.released_at is null),0)":" and exists(select 1 from specialist_payout_item i where i.earning_id=e.id and i.payout_id=:p and i.released_at is null)");
 		var q=jdbc.sql(sql).param("owner",owner);
 		if(payoutId!=null) q=q.param("p",payoutId);
 		if(q.query(Long.class).single()>0) throw conflict("SANDBOX_EARNINGS_REAL_PAYOUT_DISABLED");
@@ -217,9 +232,30 @@ class PayoutTransactions {
 		return new Destination(id,(String)row.get("destination_type"),(String)row.get("destination_ciphertext"));
 	}
 
-	private void reserveItems(UUID id) {
-		jdbc.sql("update specialist_earning set status='PROCESSING',updated_at=:now,version=version+1 where id in(select earning_id from specialist_payout_item where payout_id=:id) and status='AVAILABLE'")
-				.param("id",id).param("now",databaseInstant(clock.instant())).update();
+	private void assertNoPayoutInProgress(UUID owner) {
+		if(jdbc.sql("select exists(select 1 from specialist_payout where specialist_account_id=:s and status in ('PENDING','PROCESSING','UNKNOWN'))")
+				.param("s",owner).query(Boolean.class).single()) throw conflict("PAYOUT_IN_PROGRESS");
+	}
+
+	private void refreshEarningStates(UUID payoutId) {
+		jdbc.sql("""
+				with allocations as (
+				 select i.earning_id, sum(i.amount_minor) reserved,
+				  coalesce(sum(i.amount_minor) filter (where p.status='SUCCEEDED'),0) paid,
+				  coalesce(sum(i.amount_minor) filter (where p.status in ('PENDING','PROCESSING','UNKNOWN')),0) processing
+				 from specialist_payout_item i join specialist_payout p on p.id=i.payout_id
+				 where i.released_at is null group by i.earning_id
+				)
+				update specialist_earning e set
+				 status=case when a.paid=e.specialist_amount_minor then 'PAID'
+				  when a.reserved=e.specialist_amount_minor and a.processing>0 then 'PROCESSING'
+				  when e.status='PROCESSING' then 'AVAILABLE' else e.status end,
+				 paid_at=case when a.paid=e.specialist_amount_minor then coalesce(e.paid_at,:now) else null end,
+				 updated_at=:now,version=e.version+1
+				from (select target.earning_id,coalesce(a.reserved,0) reserved,coalesce(a.paid,0) paid,coalesce(a.processing,0) processing
+				 from specialist_payout_item target left join allocations a on a.earning_id=target.earning_id where target.payout_id=:id) a
+				where e.id=a.earning_id and e.status in ('AVAILABLE','PROCESSING','PAID')
+				""").param("id",payoutId).param("now",databaseInstant(clock.instant())).update();
 	}
 
 	private PreparedPayout newAttempt(ExistingPayout p,Destination d,int number) {
@@ -242,7 +278,7 @@ class PayoutTransactions {
 	}
 
 	private ExistingPayout existing(java.sql.ResultSet r,int n) throws java.sql.SQLException {
-		return new ExistingPayout(r.getObject("id",UUID.class),r.getLong("amount_minor"),r.getString("currency"),r.getString("status"),r.getString("payout_provider"),r.getObject("destination_id",UUID.class));
+		return new ExistingPayout(r.getObject("id",UUID.class),r.getLong("amount_minor"),r.getString("currency"),r.getString("status"),r.getString("payout_provider"),r.getObject("destination_id",UUID.class),r.getObject("requested_amount_minor",Long.class));
 	}
 
 	private ApiException conflict(String code) { return new ApiException(HttpStatus.CONFLICT,code,"Payout command cannot be applied"); }
@@ -384,12 +420,7 @@ class PayoutTransactions {
 				 last_failure_code=:code,updated_at=:now,version=version+1 where id=:id
 				""").param("status",result.status()).param("terminal",terminalAt).param("code",result.failureCode())
 				.param("now",databaseInstant(now)).param("id",payoutId).update();
-		if (terminal) jdbc.sql("""
-				update specialist_earning set status=:status,paid_at=:paid,updated_at=:now,version=version+1
-				where id in(select earning_id from specialist_payout_item where payout_id=:id) and status='PROCESSING'
-				""").param("status","SUCCEEDED".equals(result.status())?"PAID":"AVAILABLE")
-				.param("paid","SUCCEEDED".equals(result.status())?databaseInstant(now):null)
-				.param("now",databaseInstant(now)).param("id",payoutId).update();
+		if (terminal) refreshEarningStates(payoutId);
 		if (!current.equals(result.status()) || !java.util.Objects.equals(attempt.get("failure_code"),result.failureCode())) {
 			insertHistory(payoutId,current,result.status(),result.failureCode()==null?"PROVIDER_CONFIRMED":result.failureCode(),now);
 		}
@@ -448,7 +479,7 @@ class PayoutTransactions {
 	private record EarningAmount(UUID id, long amount) {
 	}
 
-	private record ExistingPayout(UUID id, long amount, String currency, String status, String provider, UUID destinationId) {
+	private record ExistingPayout(UUID id, long amount, String currency, String status, String provider, UUID destinationId, Long requestedAmount) {
 	}
 
 	private record MomoTarget(UUID payoutId, UUID attemptId, String status, long amount) {

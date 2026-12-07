@@ -37,8 +37,13 @@ public class SpecialistPayoutService {
 
 	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 	public SpecialistEarningsResponse requestPayout(UUID specialistId, UUID destinationId, String idempotencyKey) {
+		return requestPayout(specialistId, destinationId, null, idempotencyKey);
+	}
+
+	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+	public SpecialistEarningsResponse requestPayout(UUID specialistId, UUID destinationId, Long amountVnd, String idempotencyKey) {
 		assertApprovedSpecialist(specialistId);
-		var prepared = transactions.prepare(specialistId, destinationId, idempotencyKey);
+		var prepared = transactions.prepare(specialistId, destinationId, amountVnd, idempotencyKey);
 		if (prepared.submit()) {
 			var result = provider.submit(prepared.provider(), prepared.command());
 			transactions.reconcile(prepared.payoutId(), prepared.attemptId(), result);
@@ -51,13 +56,21 @@ public class SpecialistPayoutService {
 		assertApprovedSpecialist(specialistId);
 		transactions.promoteSettledEarnings(specialistId);
 		var totals = jdbc.sql("""
+				with allocations as (
+				 select i.earning_id, sum(i.amount_minor) reserved,
+				  sum(i.amount_minor) filter (where p.status='FAILED') retry_pending,
+				  sum(i.amount_minor) filter (where p.status in ('PENDING','PROCESSING','UNKNOWN')) processing,
+				  sum(i.amount_minor) filter (where p.status='SUCCEEDED') paid
+				 from specialist_payout_item i join specialist_payout p on p.id=i.payout_id
+				 where i.released_at is null and p.specialist_account_id=:specialistId group by i.earning_id
+				)
 				select
-				 coalesce(sum(specialist_amount_minor) filter (where status='PENDING_SETTLEMENT'), 0) pending,
-				 coalesce(sum(specialist_amount_minor) filter (where status='AVAILABLE' and not exists (select 1 from specialist_payout_item i where i.earning_id=specialist_earning.id and i.released_at is null)), 0) available,
-				 coalesce(sum(specialist_amount_minor) filter (where status='AVAILABLE' and exists (select 1 from specialist_payout_item i where i.earning_id=specialist_earning.id and i.released_at is null)), 0) retry_pending,
-				 coalesce(sum(specialist_amount_minor) filter (where status='PROCESSING'), 0) processing,
-				 coalesce(sum(specialist_amount_minor) filter (where status='PAID'), 0) paid
-				from specialist_earning where specialist_account_id=:specialistId
+				 coalesce(sum(e.specialist_amount_minor-coalesce(a.reserved,0)) filter (where e.status='PENDING_SETTLEMENT'),0) pending,
+				 coalesce(sum(e.specialist_amount_minor-coalesce(a.reserved,0)) filter (where e.status='AVAILABLE'),0) available,
+				 coalesce(sum(a.retry_pending),0) retry_pending,
+				 coalesce(sum(a.processing),0) processing,
+				 coalesce(sum(a.paid),0) paid
+				from specialist_earning e left join allocations a on a.earning_id=e.id where e.specialist_account_id=:specialistId
 				""").param("specialistId", specialistId).query((row, ignored) -> new SpecialistEarningsResponse.Balance(
 				row.getLong("pending"), row.getLong("available"), row.getLong("processing"), row.getLong("paid"), row.getLong("retry_pending"))).single();
 		var destination = destinations.currentForEarnings(specialistId);
