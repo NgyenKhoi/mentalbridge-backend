@@ -149,6 +149,24 @@ describe('ReminderMaterializationService', () => {
     ]);
   });
 
+  it('waits for the owner reminder time, then dates the reminders at it and lets them lapse after the local day', async () => {
+    const subject = fixture(
+      preferences(),
+      activity({ journal: { completedToday: true, currentStreak: 7, longestStreak: 7 } }),
+    );
+    // 00:30 in Vietnam: the day has started, the 20:00 reminder time has not come.
+    subject.setNow(new Date('2026-09-23T17:30:00.000Z'));
+    await subject.service.materialize(OWNER, subject.preferences, 'correlation');
+    expect([...subject.created.keys()]).toEqual(['JOURNAL_STREAK_MILESTONE:2026-09-24']);
+
+    subject.setNow(NOW);
+    await subject.service.materialize(OWNER, subject.preferences, 'correlation');
+    expect(subject.created.get('EMOTION_CHECKIN_REMINDER:2026-09-24')).toMatchObject({
+      occurredAt: '2026-09-24T13:00:00.000Z',
+      expiresAt: '2026-09-24T17:00:00.000Z',
+    });
+  });
+
   it('titles daily reminders with the owner-day variant and keeps the bodies', async () => {
     const variants = new Set<0 | 1>();
     for (const localDate of [
@@ -325,7 +343,8 @@ describe('ReminderMaterializationService.materializeSupportPlan', () => {
         kind: 'SUPPORT_PLAN_DAILY_REMINDER',
         title: 'Bạn có hoạt động trong kế hoạch hôm nay',
         body: 'Mở MentalBridge để xem kế hoạch hỗ trợ hôm nay.',
-        occurredAt: '2026-09-23T17:00:00.000Z',
+        occurredAt: '2026-09-24T13:00:00.000Z',
+        expiresAt: '2026-09-24T17:00:00.000Z',
         action: { type: 'OPEN_SUPPORT_PLAN' },
         source: 'CARE_SUPPORT_PLAN',
         sourceIdentity: 'SUPPORT_PLAN_DAILY_REMINDER:2026-09-24',

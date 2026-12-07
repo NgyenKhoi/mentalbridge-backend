@@ -98,6 +98,26 @@ export const isQuietHour = (
   return start < end ? current >= start && current < end : current >= start || current < end;
 };
 
+/** The local date after `localDate` (YYYY-MM-DD), calendar arithmetic only. */
+export const nextLocalDate = (localDate: string): string => {
+  const [year, month, day] = localDate.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+};
+
+/** A daily reminder is due at the owner's reminder time and means nothing after its local day. */
+type ReminderTiming = Readonly<{ occurredAt: string; expiresAt: string }>;
+
+const reminderTiming = (
+  now: Date,
+  localDate: string,
+  timeZone: string,
+  dailyReminderTime: string,
+): ReminderTiming | null => {
+  const dueAt = localDayStart(localDate, timeZone, timeMinutes(dailyReminderTime));
+  if (now < new Date(dueAt)) return null;
+  return { occurredAt: dueAt, expiresAt: localDayStart(nextLocalDate(localDate), timeZone) };
+};
+
 const command = (
   ownerId: string,
   kind: NotificationKind,
@@ -106,12 +126,14 @@ const command = (
   title: string,
   body: string,
   action?: NotificationCreate['action'],
+  expiresAt?: string,
 ): NotificationCreate => ({
   ownerId,
   kind,
   title,
   body,
   occurredAt,
+  ...(expiresAt ? { expiresAt } : {}),
   ...(action ? { action } : {}),
   source: 'JOURNAL_AI_ACTIVITY',
   sourceIdentity: `${kind}:${localDate}`,
@@ -150,8 +172,8 @@ export class ReminderMaterializationService {
     const timeZone = preferences.quietHours.timeZone;
     const localDate = localParts(now, timeZone).date;
     if (this.planChecked.get(ownerId) === localDate) return 0;
-    const dueAt = localDayStart(localDate, timeZone, timeMinutes(preferences.dailyReminderTime));
-    if (now < new Date(dueAt)) return 0;
+    const timing = reminderTiming(now, localDate, timeZone, preferences.dailyReminderTime);
+    if (!timing) return 0;
 
     if (!(await this.supportPlan.eligible(ownerId, now, correlationId))) {
       this.planChecked.set(ownerId, localDate);
@@ -161,7 +183,7 @@ export class ReminderMaterializationService {
       ownerId,
       kind: 'SUPPORT_PLAN_DAILY_REMINDER',
       ...SUPPORT_PLAN_REMINDER_COPY,
-      occurredAt: localDayStart(localDate, timeZone),
+      ...timing,
       action: { type: 'OPEN_SUPPORT_PLAN' },
       source: 'CARE_SUPPORT_PLAN',
       sourceIdentity: `SUPPORT_PLAN_DAILY_REMINDER:${localDate}`,
@@ -202,7 +224,14 @@ export class ReminderMaterializationService {
     }
 
     const occurredAt = localDayStart(activity.asOfLocalDate, activity.timezone);
-    const commands = this.commands(ownerId, activity, occurredAt, preferences);
+    // Journal and emotion reminders wait for the owner's reminder time, like the support-plan one.
+    const timing = reminderTiming(
+      now,
+      activity.asOfLocalDate,
+      activity.timezone,
+      preferences.dailyReminderTime,
+    );
+    const commands = this.commands(ownerId, activity, occurredAt, preferences, timing);
     for (const notification of commands) {
       await this.notifications.create(notification);
     }
@@ -214,31 +243,39 @@ export class ReminderMaterializationService {
     activity: NotificationActivity,
     occurredAt: string,
     preferences: NotificationPreferences,
+    timing: ReminderTiming | null,
   ): NotificationCreate[] {
     const commands: NotificationCreate[] = [];
     const variant = reminderVariant(ownerId, activity.asOfLocalDate);
-    if (preferences.contentGroups.journalReminder && !activity.journal.completedToday) {
+    if (timing && preferences.contentGroups.journalReminder && !activity.journal.completedToday) {
       commands.push(
         command(
           ownerId,
           'JOURNAL_REMINDER',
           activity.asOfLocalDate,
-          occurredAt,
+          timing.occurredAt,
           JOURNAL_TITLES[variant],
           'Nhật ký hôm nay vẫn đang mở nếu bạn muốn ghi lại điều mình đang nghĩ.',
           { type: 'OPEN_JOURNAL' },
+          timing.expiresAt,
         ),
       );
     }
-    if (preferences.contentGroups.emotionCheckIn && !activity.emotionCheckIn.completedToday) {
+    if (
+      timing &&
+      preferences.contentGroups.emotionCheckIn &&
+      !activity.emotionCheckIn.completedToday
+    ) {
       commands.push(
         command(
           ownerId,
           'EMOTION_CHECKIN_REMINDER',
           activity.asOfLocalDate,
-          occurredAt,
+          timing.occurredAt,
           EMOTION_TITLES[variant],
           'Một lần ghi nhận ngắn giúp bạn lưu lại cảm nhận của chính mình trong ngày.',
+          undefined,
+          timing.expiresAt,
         ),
       );
     }
