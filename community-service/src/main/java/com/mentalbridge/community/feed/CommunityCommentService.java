@@ -56,7 +56,8 @@ class CommunityCommentService {
 				PageRequest.of(0, limit + 1));
 		var hasMore = page.size() > limit;
 		var visible = hasMore ? page.subList(0, limit) : page;
-		var items = visible.stream().map(this::response).toList();
+		var items = visible.stream()
+				.map(comment -> response(comment, comment.author().id().equals(viewerProfileId))).toList();
 		var nextCursor = hasMore ? encode(visible.getLast().createdAt(), visible.getLast().id()) : null;
 		return new Page(items, nextCursor, hasMore);
 	}
@@ -189,10 +190,16 @@ class CommunityCommentService {
 		digest.update(bytes);
 	}
 
-	private Comment response(CommunityCommentEntity comment) {
+	private Comment response(CommunityCommentEntity comment, boolean viewerIsAuthor) {
 		var deleted = comment.state() == CommunityCommentEntity.State.OWNER_DELETED;
-		return new Comment(comment.id(), comment.post().id(), comment.parent() == null ? null : comment.parent().id(),
-				author(comment.author()), deleted ? DELETED_COMMENT_CONTENT : comment.content(), comment.state(),
+		var post = comment.post();
+		var postAuthor = post.author().id().equals(comment.author().id());
+		// The author of an anonymous post comments under the post's alias; projecting the profile would unmask the post.
+		var author = postAuthor && post.authorMode() == CommunityPostEntity.AuthorMode.ANONYMOUS
+				? new Author(null, CommunityAnonymousAlias.forPost(post.id()), null, AuthorState.ANONYMOUS)
+				: author(comment.author());
+		return new Comment(comment.id(), post.id(), comment.parent() == null ? null : comment.parent().id(),
+				author, postAuthor, viewerIsAuthor, deleted ? DELETED_COMMENT_CONTENT : comment.content(), comment.state(),
 				comment.version(), comment.createdAt(), comment.updatedAt());
 	}
 
@@ -204,7 +211,8 @@ class CommunityCommentService {
 	}
 
 	private VersionedComment versioned(CommunityCommentEntity comment) {
-		return new VersionedComment(response(comment), comment.version());
+		// Only the comment author receives a versioned comment (create, replay, update).
+		return new VersionedComment(response(comment, true), comment.version());
 	}
 
 	private String encode(Instant createdAt, UUID commentId) {
