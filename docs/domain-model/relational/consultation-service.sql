@@ -637,6 +637,7 @@ CREATE TABLE consultation.specialist_payout (
     payout_provider varchar(16) NOT NULL,
     status varchar(16) NOT NULL,
     idempotency_key varchar(128) NOT NULL,
+    requested_amount_minor bigint CHECK (requested_amount_minor IS NULL OR (requested_amount_minor > 0 AND requested_amount_minor = amount_minor)),
     requested_on date NOT NULL,
     requested_at timestamptz NOT NULL,
     completed_at timestamptz,
@@ -647,7 +648,6 @@ CREATE TABLE consultation.specialist_payout (
     updated_at timestamptz NOT NULL,
     version bigint NOT NULL,
     UNIQUE (specialist_account_id, idempotency_key),
-    UNIQUE (specialist_account_id, requested_on),
     UNIQUE (id, payout_provider)
 );
 
@@ -728,7 +728,7 @@ CREATE TABLE consultation.specialist_payout_item (
     PRIMARY KEY (payout_id, earning_id)
 );
 
-CREATE UNIQUE INDEX uq_specialist_payout_item_active_earning
+CREATE INDEX ix_specialist_payout_item_active_earning
     ON consultation.specialist_payout_item (earning_id) WHERE released_at IS NULL;
 
 CREATE TABLE consultation.specialist_payout_status_history (
