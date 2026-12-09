@@ -76,7 +76,23 @@ class PayoutBankDirectoryTests {
 	}
 
 	@Test
-	void malformedEnvelopeDuplicateBinsAndUnboundedListsAreRejected() throws Exception {
+	void sharedBinKeepsTheFirstEligibleBankInsteadOfRejectingTheDirectory() throws Exception {
+		var client = mock(HttpClient.class);
+		doReturn(response(200, """
+				{"code":"00","data":[
+				{"bin":"971022","name":"Bao Kim","shortName":"BaoKim","transferSupported":1,"lookupSupported":null},
+				{"bin":"971022","name":"Vi Casso","shortName":"ViCasso","transferSupported":1,"lookupSupported":1},
+				{"bin":"971022","name":"Third","shortName":"THR","transferSupported":1,"lookupSupported":1},
+				{"bin":"970436","name":"Synthetic","shortName":"SYN","transferSupported":1,"lookupSupported":1}]}
+				""")).when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+		var directory = new PayoutBankDirectory(client, new ObjectMapper(), Clock.systemUTC());
+		assertThat(directory.banks().items()).containsExactly(
+				new PayoutBankDirectory.Bank("971022", "Vi Casso", "ViCasso"),
+				new PayoutBankDirectory.Bank("970436", "Synthetic", "SYN"));
+	}
+
+	@Test
+	void malformedEnvelopeDuplicateKeysAndUnboundedListsAreRejected() throws Exception {
 		var client = mock(HttpClient.class);
 		for (var payload : new String[] {
 				"{\"code\":\"99\",\"data\":[]}",
@@ -84,8 +100,6 @@ class PayoutBankDirectoryTests {
 				"{\"code\":\"00\",\"data\":[{\"bin\":970436,\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}",
 				"{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":123,\"shortName\":\"SYN\"}]}",
 				"{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}",
-				"{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"},"
-						+ "{\"bin\":\"970436\",\"name\":\"Duplicate\",\"shortName\":\"DUP\"}]}",
 				"{\"code\":\"00\",\"data\":[" + "{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"},".repeat(1000)
 						+ "{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}",
 				"not json"}) {
