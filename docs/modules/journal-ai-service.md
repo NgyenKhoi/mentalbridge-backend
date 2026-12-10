@@ -313,7 +313,8 @@ persisted.
 [ADR 0053](../adr/0053-mam-companion-state-and-daily-decisions.md) adds the
 owner-scoped `companion-state` module (`src/companion-state/`). One encrypted
 `companion_states` document per owner holds the 14-day focus, the 12 most
-recent chặng answers, the 30 most recent commitments (at most three OPEN) and
+recent chặng answers (goal, rating, obstacle, connected, `changes`, WHO-5),
+the 30 most recent commitments (at most three OPEN) and
 the client guide/seen-moment UI state. `GET`/`PATCH /api/v1/companion-state`
 read and merge it; `POST /api/v1/companion-state/commitments` and
 `PATCH /api/v1/companion-state/commitments/{commitmentId}` create and resolve

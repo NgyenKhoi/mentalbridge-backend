@@ -63,6 +63,14 @@ export const CHAPTER_OBSTACLES = [
   "OTHER",
 ] as const;
 export const CHAPTER_CONNECTED = ["YES", "NOT_YET", "PREFER_NOT_SAY"] as const;
+export const CHAPTER_CHANGES = [
+  "UNDERSTAND_SELF",
+  "CALM_FASTER",
+  "DAILY_EASIER",
+  "LESS_SELF_BLAME",
+  "KNOW_NEXT_STEP",
+  "NOTHING_YET",
+] as const;
 export const COMMITMENT_KINDS = [
   "STUDY_WORK_STEP",
   "REST",
@@ -106,6 +114,15 @@ const focusSchema = z
   .strict();
 const who5 = z.array(z.int().min(0).max(5)).length(5);
 const stressLevel = z.int().min(0).max(10);
+// At most two distinct answers; "nothing yet" cannot sit next to a change.
+const chapterChanges = z
+  .array(z.enum(CHAPTER_CHANGES))
+  .max(2)
+  .refine((items) => new Set(items).size === items.length, "duplicate change")
+  .refine(
+    (items) => !items.includes("NOTHING_YET") || items.length === 1,
+    "NOTHING_YET stands alone",
+  );
 const chapterFields = {
   startedOn: localDate,
   kind: z.enum(CHAPTER_KINDS).optional(),
@@ -115,6 +132,7 @@ const chapterFields = {
   rating: z.enum(CHAPTER_RATINGS).optional(),
   obstacle: z.enum(CHAPTER_OBSTACLES).optional(),
   connected: z.enum(CHAPTER_CONNECTED).optional(),
+  changes: chapterChanges.optional(),
 };
 const chapterSchema = z
   .object({ ...chapterFields, updatedAt: instant })
