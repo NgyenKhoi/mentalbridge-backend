@@ -4398,6 +4398,16 @@ components:
     CompanionChapterConnected:
       type: string
       enum: [YES, NOT_YET, PREFER_NOT_SAY]
+    CompanionChapterChange:
+      type: string
+      description: One thing the user says changed over the chặng ("Điều gì đã khác đi?"); self-reported, never summed into a score.
+      enum: [UNDERSTAND_SELF, CALM_FASTER, DAILY_EASIER, LESS_SELF_BLAME, KNOW_NEXT_STEP, NOTHING_YET]
+    CompanionChapterChanges:
+      type: array
+      description: At most two distinct changes; NOTHING_YET stands alone (400 VALIDATION_FAILED otherwise). Sending it replaces the stored list; an empty list clears it.
+      maxItems: 2
+      uniqueItems: true
+      items: { $ref: "#/components/schemas/CompanionChapterChange" }
     CompanionChapterInput:
       type: object
       additionalProperties: false
@@ -4411,6 +4421,7 @@ components:
         rating: { $ref: "#/components/schemas/CompanionChapterRating" }
         obstacle: { $ref: "#/components/schemas/CompanionChapterObstacle" }
         connected: { $ref: "#/components/schemas/CompanionChapterConnected" }
+        changes: { $ref: "#/components/schemas/CompanionChapterChanges" }
         kind: { $ref: "#/components/schemas/CompanionChapterKind" }
         who5Start: { $ref: "#/components/schemas/CompanionWho5" }
         who5End: { $ref: "#/components/schemas/CompanionWho5" }
@@ -4479,6 +4490,7 @@ components:
         rating: { $ref: "#/components/schemas/CompanionChapterRating" }
         obstacle: { $ref: "#/components/schemas/CompanionChapterObstacle" }
         connected: { $ref: "#/components/schemas/CompanionChapterConnected" }
+        changes: { $ref: "#/components/schemas/CompanionChapterChanges" }
         kind: { $ref: "#/components/schemas/CompanionChapterKind" }
         who5Start: { $ref: "#/components/schemas/CompanionWho5" }
         who5End: { $ref: "#/components/schemas/CompanionWho5" }

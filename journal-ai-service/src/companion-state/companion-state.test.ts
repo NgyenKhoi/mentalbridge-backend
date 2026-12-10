@@ -100,6 +100,19 @@ void test("rejects empty, unknown, unbounded and malformed patches", async () =>
     { focus: { goal: "DIAGNOSIS", chosenOn: "2026-11-27" } },
     { chapter: { startedOn: "2026-11-27", rating: "CURED" } },
     { chapter: { startedOn: "2026-11-27", note: "free text" } },
+    { chapter: { startedOn: "2026-11-27", changes: ["CURED"] } },
+    {
+      chapter: {
+        startedOn: "2026-11-27",
+        changes: ["CALM_FASTER", "DAILY_EASIER", "UNDERSTAND_SELF"],
+      },
+    },
+    {
+      chapter: { startedOn: "2026-11-27", changes: ["CALM_FASTER", "CALM_FASTER"] },
+    },
+    {
+      chapter: { startedOn: "2026-11-27", changes: ["NOTHING_YET", "CALM_FASTER"] },
+    },
     { guide: "x".repeat(6145) },
     { seenAdd: [] },
     { seenAdd: ["Upper-Case"] },
@@ -440,6 +453,25 @@ void test("keeps the 60 most recent stress sessions and reads documents stored b
   assert.equal(state.sessions.length, 60);
   assert.equal(state.sessions[0]?.id, ids[1]);
   assert.equal(repository.documents.size, 1);
+});
+
+void test("stores chapter changes and replaces them as a whole list", async () => {
+  const { service } = subject();
+  await service.update(
+    request({
+      chapter: {
+        startedOn: "2026-11-27",
+        rating: "LIGHTER",
+        changes: ["CALM_FASTER", "LESS_SELF_BLAME"],
+      },
+    }),
+  );
+  const replaced = await service.update(
+    request({ chapter: { startedOn: "2026-11-27", changes: ["NOTHING_YET"] } }),
+  );
+  const [chapter] = replaced.chapters;
+  assert.deepEqual(chapter?.changes, ["NOTHING_YET"]);
+  assert.equal(chapter.rating, "LIGHTER");
 });
 
 void test("stores a stress chapter with WHO-5 at start and end", async () => {

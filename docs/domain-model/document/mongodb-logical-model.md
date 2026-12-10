@@ -116,7 +116,8 @@ holding the 14-day focus, up to 12 chặng records keyed by local start date,
 up to 30 commitments (at most three OPEN; OPEN resolves once), up to 60
 stress-relief sessions (levels before/after 0-10, factor and tool enums) and the
 client guide string plus seen-moment keys. A chặng is keyed by kind (PLAN or
-STRESS) plus start date and may carry WHO-5 answers at start and end. Payload values are enums, dates and UI
+STRESS) plus start date and may carry WHO-5 answers at start and end and up to
+two self-reported change codes (2026-12-10). Payload values are enums, dates and UI
 keys only; no journal or chat text and no AI processing.
 
 ### Benchmark Dataset — ACTIVE
