@@ -108,10 +108,16 @@ void test("rejects empty, unknown, unbounded and malformed patches", async () =>
       },
     },
     {
-      chapter: { startedOn: "2026-11-27", changes: ["CALM_FASTER", "CALM_FASTER"] },
+      chapter: {
+        startedOn: "2026-11-27",
+        changes: ["CALM_FASTER", "CALM_FASTER"],
+      },
     },
     {
-      chapter: { startedOn: "2026-11-27", changes: ["NOTHING_YET", "CALM_FASTER"] },
+      chapter: {
+        startedOn: "2026-11-27",
+        changes: ["NOTHING_YET", "CALM_FASTER"],
+      },
     },
     { guide: "x".repeat(6145) },
     { seenAdd: [] },
