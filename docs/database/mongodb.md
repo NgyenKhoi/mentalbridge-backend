@@ -166,7 +166,8 @@ UI keys are never plaintext or indexed. The decrypted payload is
 read; a payload written before `sessions` existed reads as `sessions: []`
 (no migration). A chapter is keyed by `kind` (PLAN, the default when absent,
 or STRESS) plus `startedOn`, and may hold WHO-5 item answers `who5Start` /
-`who5End` (five integers 0-5). A session (mam-chang, 2026-12-07) holds the
+`who5End` (five integers 0-5) and `changes` (at most two self-reported
+change codes, NOTHING_YET alone; 2026-12-10, no migration). A session (mam-chang, 2026-12-07) holds the
 self-reported stress level before and after (0-10), up to three emotion
 check-in factors and the calming tool enum, oldest first; the 61st drops the
 oldest. No session text exists: the vented text stays in the browser. an undecryptable or

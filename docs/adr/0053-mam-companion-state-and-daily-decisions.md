@@ -109,3 +109,13 @@ the earlier rule that USER journeys start at screening for this path.
 - A chapter is keyed by `kind` plus `startedOn` (absent kind = PLAN), so a
   plan chặng and a stress chặng starting on the same date keep separate
   answers.
+
+## Amendment 2026-12-10: "Điều gì đã khác đi?" (MB-898 follow-up)
+
+The chặng close step on /nhin-lai asks, before the reassessment, how the chặng
+felt (stored as the Care reassessment self-report) and what changed. A PLAN
+chapter may store `changes`: at most two distinct values of UNDERSTAND_SELF,
+CALM_FASTER, DAILY_EASIER, LESS_SELF_BLAME, KNOW_NEXT_STEP, or NOTHING_YET
+alone. The answers are self-reported, shown back to the user only, never
+summed into a score, and not read by the adaptive plan review. No migration:
+the field lives inside the encrypted payload.
