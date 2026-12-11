@@ -219,9 +219,25 @@ jobs:
     if: always()
     needs: [promotion-policy, repository-policy, java, node, community-notification-recovery, user-notification-precision]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Require every quality job
         if: needs.promotion-policy.result != 'success' || needs.repository-policy.result != 'success' || needs.java.result != 'success' || needs.node.result != 'success' || needs.community-notification-recovery.result != 'success' || needs.user-notification-precision.result != 'success'
         run: exit 1
+      # Owner rule 2026-12-11: commits added to dev carry no Co-authored-by trailer, from anyone.
+      - name: Reject Co-authored-by trailers
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMITS_PATH: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/commits
+        run: |
+          found=$(gh api --paginate "$COMMITS_PATH" --jq '.[] | select(.commit.message | split("\n") | any(test("^co-authored-by:"; "i"))) | "\(.sha[0:10]) \(.commit.message | split("\n")[0])"')
+          if [[ -n "$found" ]]; then
+            echo "::error::Remove the Co-authored-by trailer from these commits (git rebase -i, reword), then force-push:"
+            echo "$found"
+            exit 1
+          fi
       - name: Confirm quality gate
         run: echo "All required backend quality jobs passed."
