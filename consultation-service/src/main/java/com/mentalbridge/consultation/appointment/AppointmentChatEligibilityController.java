@@ -20,7 +20,8 @@ public class AppointmentChatEligibilityController {
 		this.eligibility = eligibility;
 	}
 
-	@GetMapping("/internal/v1/appointments/{conversationId}/chat-eligibility")
+	@GetMapping({ "/internal/v1/appointments/{conversationId}/chat-eligibility",
+			"/api/v1/appointments/{conversationId}/chat-eligibility" })
 	AppointmentChatEligibility eligibility(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID conversationId,
 			@RequestParam AppointmentChatEligibility.Operation operation) {
 		return eligibility.decide(RequestIdentity.subject(jwt), RequestIdentity.role(jwt), conversationId, operation);

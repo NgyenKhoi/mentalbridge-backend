@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Consultation Service API
-  version: 1.23.0
+  version: 1.24.0
   description: Consultation-owned specialist profile lifecycle, approved online discovery, service-plan entitlement and credit lookup, online availability, appointment requests, appointment-scoped chat eligibility and minimized completion evidence, auditable owner cancellation/reschedule/session outcomes, immutable user-visible session summaries and agreed next steps, evidence-backed specialist earnings, admin-confirmed bank destinations and provider-affine payout reconciliation, credit reservation limits, and suspension outcomes.
 servers:
   - url: http://localhost:8082
@@ -892,6 +892,34 @@ paths:
     get:
       operationId: getAppointmentChatEligibility
       description: Returns the authenticated assigned participant's server-authoritative appointment chat phase and operation permissions. Waiting-room entry opens ten minutes before the exact confirmed IN_APP_CHAT interval; sending is allowed only in the half-open scheduled interval. Ended or cancelled conversations remain history-only when a conversation exists.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [SUBSCRIBE, SEND, HISTORY, CHECK_IN, DELETE, REPORT]
+      responses:
+        '200':
+          description: Current appointment-scoped chat decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppointmentChatEligibility' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/AppointmentNotFoundProblem' }
+  /api/v1/appointments/{conversationId}/chat-eligibility:
+    x-mentalbridge-status: implemented
+    parameters:
+      - name: conversationId
+        in: path
+        required: true
+        description: The appointment UUID is the stable one-to-one conversation identifier.
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getNativeAppointmentChatEligibility
+      description: Public-edge twin of getAppointmentChatEligibility for native clients that call the API directly. The actor and role come only from the end-user bearer; only the assigned USER or SPECIALIST receives a decision, and any other actor receives the same not-found problem. Decision rules and response shape are identical to the internal route.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: operation
