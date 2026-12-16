@@ -38,6 +38,7 @@ class CommunityOpenApiContractTests {
 			"POST /api/v1/community/chat/requests/{requestId}/decision",
 			"GET /api/v1/community/chat/conversations", "GET /api/v1/community/chat/conversations/{conversationId}",
 			"GET /api/v1/community/feed",
+			"GET /api/v1/community/reels",
 			"GET /api/v1/community/saved-posts",
 			"POST /api/v1/community/posts",
 			"GET /api/v1/community/posts/{postId}",
@@ -115,6 +116,7 @@ class CommunityOpenApiContractTests {
 			"POST /api/v1/community/chat/requests/{requestId}/decision",
 			"GET /api/v1/community/chat/conversations", "GET /api/v1/community/chat/conversations/{conversationId}",
 			"GET /api/v1/community/feed",
+			"GET /api/v1/community/reels",
 			"GET /api/v1/community/saved-posts",
 			"POST /api/v1/community/posts",
 			"GET /api/v1/community/posts/{postId}",
@@ -202,10 +204,10 @@ class CommunityOpenApiContractTests {
 
 		assertThat(author.getProperties()).containsOnlyKeys("communityProfileId", "displayName", "avatarPreset", "state",
 				"avatarImage");
-		assertThat(post.getProperties()).containsOnlyKeys("postId", "author", "contentPreview", "topics", "media",
+		assertThat(post.getProperties()).containsOnlyKeys("postId", "kind", "author", "contentPreview", "topics", "media",
 				"mediaAvailability", "resourceAttachment", "sensitiveContentWarning", "counts", "viewerState",
 				"publishedAt", "updatedAt");
-		assertThat(createPost.getProperties()).containsOnlyKeys("content", "topics", "mediaIds", "authorMode",
+		assertThat(createPost.getProperties()).containsOnlyKeys("kind", "content", "topics", "mediaIds", "authorMode",
 				"resourceId", "sensitiveContentWarning");
 		var attachment = api.getComponents().getSchemas().get("CommunityResourceAttachment");
 		assertThat(attachment.getProperties()).containsOnlyKeys("resourceId");
@@ -220,7 +222,7 @@ class CommunityOpenApiContractTests {
 	@Test
 	void sensitiveContentWarningContractIsBoundedAndVersioned() {
 		var api = new OpenAPIV3Parser().read(contract().toString());
-		assertThat(api.getInfo().getVersion()).isEqualTo("1.18.0");
+		assertThat(api.getInfo().getVersion()).isEqualTo("1.19.0");
 		assertThat(api.getComponents().getSchemas().get("CommunitySensitiveContentWarning").getEnum())
 				.containsExactly("SENSITIVE_CONTENT");
 		assertThat(api.getComponents().getSchemas().get("ModerationAction").getEnum())

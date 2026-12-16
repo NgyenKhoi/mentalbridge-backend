@@ -10,7 +10,7 @@ final class CommunityPostRequests {
 	private CommunityPostRequests() {
 	}
 
-	record WritePostRequest(@NotNull String content, @NotNull List<CommunityTopic> topics,
+	record WritePostRequest(CommunityPostEntity.Kind kind, @NotNull String content, @NotNull List<CommunityTopic> topics,
 			@NotNull List<UUID> mediaIds, CommunityPostEntity.AuthorMode authorMode, UUID resourceId,
 			CommunitySensitiveContentWarning sensitiveContentWarning) {
 	}

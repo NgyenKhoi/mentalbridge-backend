@@ -32,6 +32,8 @@ class CommunityPostEntity {
 
 	enum AuthorMode { PROFILE, ANONYMOUS }
 
+	enum Kind { POST, REEL }
+
 	@Id
 	private UUID id;
 
@@ -41,6 +43,10 @@ class CommunityPostEntity {
 
 	@Column(nullable = false, length = 5000)
 	private String content;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 8, updatable = false)
+	private Kind kind;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 24)
@@ -93,11 +99,12 @@ class CommunityPostEntity {
 	protected CommunityPostEntity() {
 	}
 
-	CommunityPostEntity(UUID id, CommunityProfileEntity author, String content, Set<CommunityTopic> topics,
+	CommunityPostEntity(UUID id, CommunityProfileEntity author, Kind kind, String content, Set<CommunityTopic> topics,
 			String idempotencyKey, String requestFingerprint, AuthorMode authorMode, UUID resourceId,
 			CommunitySensitiveContentWarning sensitiveContentWarning, Instant now) {
 		this.id = id;
 		this.author = author;
+		this.kind = kind;
 		this.content = content;
 		this.state = State.ACTIVE;
 		this.commentCount = 0;
@@ -118,6 +125,10 @@ class CommunityPostEntity {
 
 	CommunityProfileEntity author() {
 		return author;
+	}
+
+	Kind kind() {
+		return kind;
 	}
 
 	String content() {
