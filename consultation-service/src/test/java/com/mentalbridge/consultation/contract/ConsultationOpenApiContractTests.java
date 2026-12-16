@@ -55,6 +55,7 @@ class ConsultationOpenApiContractTests {
 			"GET /internal/v1/specialist/client-relationships",
 			"GET /internal/v1/resource-proposals/{proposalId}",
 			"GET /internal/v1/appointments/{conversationId}/chat-eligibility",
+			"GET /api/v1/appointments/{conversationId}/chat-eligibility",
 			"POST /internal/v1/appointments/{appointmentId}/chat-evidence",
 			"GET /internal/v1/appointments/{appointmentId}/notification-eligibility",
 			"GET /api/v1/specialist-profile",
