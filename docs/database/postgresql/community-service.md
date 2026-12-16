@@ -34,7 +34,8 @@ Authoritative Community-owned personal-story publication. It is not Care, Journa
 | --- | --- |
 | `id` | Immutable opaque UUID used by feed/detail links and future Community interactions. |
 | `author_profile_id` | Physical reference to the chosen Community display identity; it never exposes the linked account subject. |
-| `content` | User-authored peer-support text, bounded to 5,000 characters; it is excluded from cross-service events. |
+| `content` | User-authored peer-support text or reel caption, bounded to 5,000 characters; stored as an empty string when the author publishes media only. It is excluded from cross-service events. |
+| `kind` | Publication kind: `POST` belongs to the article feed and member pages (zero to three topics; non-blank text or at least one media item); `REEL` belongs only to the Reels feed (exactly one `VIDEO` media item, no topics). Defaults to `POST`; rows created before Liquibase `0027-community-post-kind`, including existing video posts, stay `POST`. Partial index `ix_community_post_active_kind_feed` serves the per-kind newest-first reads. |
 | `state` | Publication lifecycle `ACTIVE`, `OWNER_DELETED`, `MODERATION_HIDDEN`, or `MODERATION_REMOVED`; only `ACTIVE` is returned to ordinary users. |
 | `comment_count` | Non-negative Community-owned display count, updated transactionally by the future comment slice. |
 | `reaction_count` | Non-negative Community-owned display count, updated transactionally with reaction create/remove while the post row is locked so retries and concurrent commands cannot drift the total. |

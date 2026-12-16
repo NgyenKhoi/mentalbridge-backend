@@ -44,7 +44,8 @@ public class CommunityPostService {
 	@Transactional
 	public VersionedPost create(UUID subject, String idempotencyKey, WritePostRequest request) {
 		var key = validateIdempotencyKey(idempotencyKey);
-		var input = validate(request, CommunityPostEntity.AuthorMode.PROFILE);
+		var kind = request.kind() == null ? CommunityPostEntity.Kind.POST : request.kind();
+		var input = validate(request, CommunityPostEntity.AuthorMode.PROFILE, kind);
 		var fingerprint = fingerprint(input, true);
 		var legacyFingerprint = request.authorMode() == null ? fingerprint(input, false) : null;
 		var now = Instant.now();
@@ -64,7 +65,7 @@ public class CommunityPostService {
 		}
 		topicService.validatePostTopics(input.topics(), Set.of());
 
-		var post = new CommunityPostEntity(UUID.randomUUID(), owner, input.content(), input.topics(), key,
+		var post = new CommunityPostEntity(UUID.randomUUID(), owner, input.kind(), input.content(), input.topics(), key,
 				fingerprint, input.authorMode(), input.resourceId(), input.sensitiveContentWarning(), now);
 		post = posts.saveAndFlush(post);
 		replaceMedia(post, owner, input.mediaIds(), now);
@@ -75,7 +76,10 @@ public class CommunityPostService {
 	@Transactional
 	public VersionedPost update(UUID subject, UUID postId, long expectedVersion, WritePostRequest request) {
 		var post = owned(postId, subject);
-		var input = validate(request, post.authorMode());
+		if (request.kind() != null && request.kind() != post.kind()) {
+			throw CommunityApiException.invalidPostInput();
+		}
+		var input = validate(request, post.authorMode(), post.kind());
 		topicService.validatePostTopics(input.topics(), post.topics());
 		verifyVersion(post, expectedVersion);
 		var now = Instant.now();
@@ -135,6 +139,9 @@ public class CommunityPostService {
 					|| (!alreadyAttachedToPost && (item.state() != CommunityMediaEntity.State.READY || item.post() != null))) {
 				throw CommunityApiException.mediaNotAttachable();
 			}
+			if (post.kind() == CommunityPostEntity.Kind.REEL && item.mediaType() != CommunityMediaEntity.Type.VIDEO) {
+				throw CommunityApiException.invalidPostInput();
+			}
 		}
 		for (var existing : new ArrayList<>(post.media())) {
 			// Non-READY attachments are deliberately absent from the read projection. Their
@@ -152,14 +159,14 @@ public class CommunityPostService {
 		}
 	}
 
-	private ValidatedPost validate(WritePostRequest request, CommunityPostEntity.AuthorMode fallbackAuthorMode) {
+	private ValidatedPost validate(WritePostRequest request, CommunityPostEntity.AuthorMode fallbackAuthorMode,
+			CommunityPostEntity.Kind kind) {
 		var content = Normalizer.normalize(request.content(), Normalizer.Form.NFC).trim();
-		if (content.isEmpty() || content.codePointCount(0, content.length()) > 5000 || hasUnpairedSurrogate(content)) {
+		if (content.codePointCount(0, content.length()) > 5000 || hasUnpairedSurrogate(content)) {
 			throw CommunityApiException.invalidPostInput();
 		}
 		var topics = new LinkedHashSet<>(request.topics());
-		if (topics.size() != request.topics().size() || topics.isEmpty() || topics.size() > 3
-				|| topics.contains(null)) {
+		if (topics.size() != request.topics().size() || topics.size() > 3 || topics.contains(null)) {
 			throw CommunityApiException.invalidPostInput();
 		}
 		var suppliedMediaIds = request.mediaIds();
@@ -167,9 +174,15 @@ public class CommunityPostService {
 				|| new LinkedHashSet<>(suppliedMediaIds).size() != suppliedMediaIds.size()) {
 			throw CommunityApiException.invalidPostInput();
 		}
+		var reelShapeInvalid = kind == CommunityPostEntity.Kind.REEL
+				&& (!topics.isEmpty() || suppliedMediaIds.size() != 1);
+		var postEmpty = kind == CommunityPostEntity.Kind.POST && content.isEmpty() && suppliedMediaIds.isEmpty();
+		if (reelShapeInvalid || postEmpty) {
+			throw CommunityApiException.invalidPostInput();
+		}
 		var mediaIds = List.copyOf(suppliedMediaIds);
 		var authorMode = request.authorMode() == null ? fallbackAuthorMode : request.authorMode();
-		return new ValidatedPost(content, topics, mediaIds, authorMode, request.resourceId(),
+		return new ValidatedPost(kind, content, topics, mediaIds, authorMode, request.resourceId(),
 				request.sensitiveContentWarning());
 	}
 
@@ -199,6 +212,9 @@ public class CommunityPostService {
 	private String fingerprint(ValidatedPost input, boolean includeAuthorMode) {
 		try {
 			var digest = MessageDigest.getInstance("SHA-256");
+			if (input.kind() == CommunityPostEntity.Kind.REEL) {
+				add(digest, input.kind().name());
+			}
 			add(digest, input.content());
 			input.topics().stream().sorted(Comparator.comparingInt(Enum::ordinal))
 					.forEach(topic -> add(digest, topic.name()));
@@ -229,7 +245,7 @@ public class CommunityPostService {
 		return new VersionedPost(feed.toDetail(post, post.author().id()), post.version());
 	}
 
-	private record ValidatedPost(String content, Set<CommunityTopic> topics, List<UUID> mediaIds,
+	private record ValidatedPost(CommunityPostEntity.Kind kind, String content, Set<CommunityTopic> topics, List<UUID> mediaIds,
 			CommunityPostEntity.AuthorMode authorMode, UUID resourceId,
 			CommunitySensitiveContentWarning sensitiveContentWarning) {
 	}

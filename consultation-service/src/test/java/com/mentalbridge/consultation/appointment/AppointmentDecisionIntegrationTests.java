@@ -39,6 +39,8 @@ import com.mentalbridge.consultation.TestcontainersConfiguration;
 @AutoConfigureMockMvc
 class AppointmentDecisionIntegrationTests extends ConsultationTestProperties {
 
+	private static final String PUBLIC_CHAT_ELIGIBILITY = "/api/v1/appointments/{id}/chat-eligibility";
+
 	@Autowired MockMvc mvc;
 	@Autowired JdbcClient jdbc;
 	@Autowired ObjectMapper json;
@@ -361,6 +363,26 @@ class AppointmentDecisionIntegrationTests extends ConsultationTestProperties {
 				.andExpect(status().isOk()).andExpect(jsonPath("$.phase").value("ENDED_PROCESSING"))
 				.andExpect(jsonPath("$.historyAllowed").value(true))
 				.andExpect(jsonPath("$.sendAllowed").value(false));
+	}
+
+	@Test
+	void publicAppointmentChatEligibilityServesOnlyAssignedParticipantsFromTheirOwnToken() throws Exception {
+		var fixture = requestedAppointment();
+		decisions.accept(fixture.specialistId(), fixture.appointmentId(), 0, "accept-chat-public-command-01");
+		setSchedule(fixture.appointmentId(), Instant.now().minusSeconds(60));
+
+		chatEligibility(PUBLIC_CHAT_ELIGIBILITY, fixture.userId(), "USER", fixture.appointmentId(), "SEND")
+				.andExpect(status().isOk()).andExpect(jsonPath("$.phase").value("ACTIVE"))
+				.andExpect(jsonPath("$.userAccountId").value(fixture.userId().toString()))
+				.andExpect(jsonPath("$.sendAllowed").value(true));
+		chatEligibility(PUBLIC_CHAT_ELIGIBILITY, fixture.specialistId(), "SPECIALIST", fixture.appointmentId(), "SUBSCRIBE")
+				.andExpect(status().isOk()).andExpect(jsonPath("$.subscribeAllowed").value(true));
+		chatEligibility(PUBLIC_CHAT_ELIGIBILITY, UUID.randomUUID(), "SPECIALIST", fixture.appointmentId(), "HISTORY")
+				.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("APPOINTMENT_CHAT_NOT_FOUND"));
+		chatEligibility(PUBLIC_CHAT_ELIGIBILITY, UUID.randomUUID(), "ADMIN", fixture.appointmentId(), "HISTORY")
+				.andExpect(status().isForbidden());
+		mvc.perform(get(PUBLIC_CHAT_ELIGIBILITY, fixture.appointmentId()).param("operation", "HISTORY"))
+				.andExpect(status().isUnauthorized());
 	}
 
 	@Test
@@ -905,7 +927,13 @@ class AppointmentDecisionIntegrationTests extends ConsultationTestProperties {
 
 	private org.springframework.test.web.servlet.ResultActions chatEligibility(UUID actorId, String role,
 			UUID appointmentId, String operation) throws Exception {
-		return mvc.perform(get("/internal/v1/appointments/{id}/chat-eligibility", appointmentId)
+		return chatEligibility("/internal/v1/appointments/{id}/chat-eligibility", actorId, role, appointmentId,
+				operation);
+	}
+
+	private org.springframework.test.web.servlet.ResultActions chatEligibility(String path, UUID actorId,
+			String role, UUID appointmentId, String operation) throws Exception {
+		return mvc.perform(get(path, appointmentId)
 				.param("operation", operation)
 				.with(jwt().jwt(token -> token.subject(actorId.toString()).claim("roles", List.of(role)))
 						.authorities(new SimpleGrantedAuthority("ROLE_" + role))));

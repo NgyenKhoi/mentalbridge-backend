@@ -493,6 +493,7 @@ are all present. No downgrade or refund command is exposed.
 - `POST /api/v1/specialist/appointments/{appointmentId}/accept`
 - `POST /api/v1/specialist/appointments/{appointmentId}/reject`
 - `GET /internal/v1/appointments/{conversationId}/chat-eligibility` for participant-bound Realtime subscribe/send/history authorization
+- `GET /api/v1/appointments/{conversationId}/chat-eligibility`, the same participant-bound decision for native clients that call the public edge directly
 
 ## Implemented MB-591 endpoint
 

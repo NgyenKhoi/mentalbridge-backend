@@ -81,7 +81,8 @@ public class SecurityConfiguration {
 								"/api/v1/specialist/payout-destination", "/api/v1/specialist/payouts",
 								"/api/v1/specialist/payout-banks")
 						.hasRole("SPECIALIST")
-						.requestMatchers("/api/v1/appointments/*/video-session", "/api/v1/appointments/*/video-access")
+						.requestMatchers("/api/v1/appointments/*/video-session", "/api/v1/appointments/*/video-access",
+								"/api/v1/appointments/*/chat-eligibility")
 						.hasAnyRole("USER", "SPECIALIST")
 						.requestMatchers("/api/v1/appointments/**", "/api/v1/session-summaries/**",
 								"/api/v1/agreed-next-steps/**", "/api/v1/bookable-slots", "/api/v1/specialists/**")

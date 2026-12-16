@@ -197,7 +197,9 @@ describe('Realtime HTTP boundary', () => {
     }
   });
 
-  it('issues a bounded one-use socket credential for a chat participant', async () => {
+  const credentialPaths = ['/internal/v1/socket-credentials', '/api/v1/socket-credentials'];
+
+  it.each(credentialPaths)('issues a bounded one-use socket credential at %s', async (path) => {
     const credentialRedis = {
       ping: () => Promise.resolve(true),
       execute: (callback: (client: { set: () => Promise<string> }) => Promise<unknown>) =>
@@ -208,9 +210,10 @@ describe('Realtime HTTP boundary', () => {
     await app.init();
     try {
       await request(app.getHttpServer() as Server)
-        .post('/internal/v1/socket-credentials')
+        .post(path)
         .set('authorization', `Bearer ${token}`)
         .expect(201)
+        .expect('cache-control', 'no-store')
         .expect((response) => {
           const body = response.body as { accessToken?: unknown; expiresAt?: unknown };
           expect(body.accessToken).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{43}$/));
@@ -221,7 +224,19 @@ describe('Realtime HTTP boundary', () => {
     }
   });
 
-  it('rejects ADMIN socket credential exchange', async () => {
+  it.each(credentialPaths)('rejects a missing bearer at %s', async (path) => {
+    const app = await createApplication(configuration, { mongo, redis });
+    await app.init();
+    try {
+      await request(app.getHttpServer() as Server)
+        .post(path)
+        .expect(401);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each(credentialPaths)('rejects ADMIN socket credential exchange at %s', async (path) => {
     const adminToken = await issueToken(keys.privateKey, configuration, undefined, {
       role: 'ADMIN',
       tokenId: 'admin-token',
@@ -230,7 +245,7 @@ describe('Realtime HTTP boundary', () => {
     await app.init();
     try {
       await request(app.getHttpServer() as Server)
-        .post('/internal/v1/socket-credentials')
+        .post(path)
         .set('authorization', `Bearer ${adminToken}`)
         .expect(403)
         .expect((response) => {

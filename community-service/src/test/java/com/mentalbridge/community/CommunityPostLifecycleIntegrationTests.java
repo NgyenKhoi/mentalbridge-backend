@@ -395,6 +395,79 @@ class CommunityPostLifecycleIntegrationTests extends CommunityTestProperties {
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMUNITY_POST_INVALID"));
 	}
 
+	@Test
+	void postTopicsAreOptionalMediaOnlyIsAllowedAndReelsNeedOneVideoWithoutTopics() throws Exception {
+		var ownerProfile = UUID.randomUUID();
+		profile(ownerProfile, OWNER_SUBJECT);
+		var image = UUID.randomUUID();
+		var video = UUID.randomUUID();
+		var secondVideo = UUID.randomUUID();
+		var reelImage = UUID.randomUUID();
+		media(image, ownerProfile, "READY", "https://media.example.test/photo.webp");
+		media(video, ownerProfile, "READY", "https://media.example.test/clip.mp4", "VIDEO");
+		media(secondVideo, ownerProfile, "READY", "https://media.example.test/clip-2.mp4", "VIDEO");
+		media(reelImage, ownerProfile, "READY", "https://media.example.test/reel-image.webp");
+
+		mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", "post-no-topic-0001")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(request("Không cần chọn chủ đề", List.of(), List.of())).with(user(OWNER_SUBJECT)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.kind").value("POST"))
+				.andExpect(jsonPath("$.topics.length()").value(0));
+		mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", "post-media-only-0001")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(request("   ", List.of(), List.of(image))).with(user(OWNER_SUBJECT)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.content").value(""))
+				.andExpect(jsonPath("$.media[0].mediaId").value(image.toString()));
+		mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", "post-blank-00001")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(request("  ", List.of("MY_STORY"), List.of())).with(user(OWNER_SUBJECT)))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMUNITY_POST_INVALID"));
+
+		var reel = mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", "reel-video-00001")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(reelRequest("", List.of(), List.of(video))).with(user(OWNER_SUBJECT)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.kind").value("REEL"))
+				.andExpect(jsonPath("$.media[0].type").value("VIDEO"))
+				.andReturn().getResponse().getContentAsString();
+		var reelId = UUID.fromString(objectMapper.readTree(reel).path("postId").asText());
+
+		var invalidReels = List.of(reelRequest("Có chủ đề", List.of("MY_STORY"), List.of(secondVideo)),
+				reelRequest("Không có video", List.of(), List.of()),
+				reelRequest("Ảnh", List.of(), List.of(reelImage)));
+		for (var index = 0; index < invalidReels.size(); index++) {
+			mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", "reel-invalid-000" + index)
+					.contentType(MediaType.APPLICATION_JSON).content(invalidReels.get(index)).with(user(OWNER_SUBJECT)))
+					.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMUNITY_POST_INVALID"));
+		}
+		assertThat(attachedPostId(secondVideo)).isEmpty();
+		assertThat(attachedPostId(reelImage)).isEmpty();
+
+		var toPost = new LinkedHashMap<String, Object>(Map.of("kind", "POST", "content", "Đổi loại",
+				"topics", List.of(), "mediaIds", List.of(video)));
+		mvc.perform(patch("/api/v1/community/posts/{postId}", reelId).header("If-Match", "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(toPost))
+				.with(user(OWNER_SUBJECT)))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMUNITY_POST_INVALID"));
+		mvc.perform(patch("/api/v1/community/posts/{postId}", reelId).header("If-Match", "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON).content(request("Chú thích mới", List.of(), List.of(video)))
+				.with(user(OWNER_SUBJECT)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.kind").value("REEL"))
+				.andExpect(jsonPath("$.content").value("Chú thích mới"));
+	}
+
+	private String reelRequest(String content, List<String> topics, List<UUID> mediaIds) throws Exception {
+		var payload = new LinkedHashMap<String, Object>();
+		payload.put("kind", "REEL");
+		payload.put("content", content);
+		payload.put("topics", topics);
+		payload.put("mediaIds", mediaIds);
+		return objectMapper.writeValueAsString(payload);
+	}
+
 	private String createPost(UUID subject, String key, String content) throws Exception {
 		return mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", key)
 				.contentType(MediaType.APPLICATION_JSON)
@@ -439,11 +512,16 @@ class CommunityPostLifecycleIntegrationTests extends CommunityTestProperties {
 	}
 
 	private void media(UUID id, UUID ownerId, String state, String url) {
+		media(id, ownerId, state, url, "IMAGE");
+	}
+
+	private void media(UUID id, UUID ownerId, String state, String url, String type) {
 		var statement = jdbc.sql("""
 				insert into community_media
 				(id, owner_profile_id, post_id, media_type, state, delivery_url, position, created_at, updated_at, version)
-				values (:id, :ownerId, null, 'IMAGE', :state, :url, 0, :now, :now, 0)
-				""").param("id", id).param("ownerId", ownerId).param("state", state).param("now", dbTime(NOW));
+				values (:id, :ownerId, null, :type, :state, :url, 0, :now, :now, 0)
+				""").param("id", id).param("ownerId", ownerId).param("type", type).param("state", state)
+				.param("now", dbTime(NOW));
 		statement.param("url", url, Types.VARCHAR).update();
 	}
 
