@@ -19,6 +19,7 @@ interface CommunityPostRepository extends JpaRepository<CommunityPostEntity, UUI
 			SELECT post.*
 			FROM community_post post
 			WHERE post.state = 'ACTIVE'
+			  AND post.kind = :kind
 			  AND (CAST(:authorProfileId AS uuid) IS NULL OR (post.author_profile_id = :authorProfileId AND post.author_mode = 'PROFILE'))
 			  AND (:filterByTopics = false OR EXISTS (
 			      SELECT 1 FROM community_post_topic topic
@@ -39,7 +40,7 @@ interface CommunityPostRepository extends JpaRepository<CommunityPostEntity, UUI
 			       OR (post.published_at = :cursorPublishedAt AND post.id < :cursorPostId))
 			ORDER BY post.published_at DESC, post.id DESC
 			""", nativeQuery = true)
-	List<CommunityPostEntity> findFeed(@Param("filterByTopics") boolean filterByTopics,
+	List<CommunityPostEntity> findFeed(@Param("kind") String kind, @Param("filterByTopics") boolean filterByTopics,
 			@Param("topicCodes") List<String> topicCodes,
 			@Param("viewerProfileId") UUID viewerProfileId,
 			@Param("authorProfileId") UUID authorProfileId,

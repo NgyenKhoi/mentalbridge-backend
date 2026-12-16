@@ -51,3 +51,5 @@ databaseChangeLog:
       file: db/changelog/changes/0025-community-sharing-circles.yaml
   - include:
       file: db/changelog/changes/0026-community-supportive-reactions.yaml
+  - include:
+      file: db/changelog/changes/0027-community-post-kind.yaml

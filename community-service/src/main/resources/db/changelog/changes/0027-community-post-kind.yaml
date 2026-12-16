@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0027-community-post-kind
+      author: mentalbridge
+      comment: Separate video-only Reels from article posts and allow topic-free or media-only posts (owner decision 2026-12-16).
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE community_post
+                  ADD COLUMN kind varchar(8) NOT NULL DEFAULT 'POST',
+                  ADD CONSTRAINT ck_community_post_kind CHECK (kind IN ('POST', 'REEL')),
+                  DROP CONSTRAINT ck_community_post_content,
+                  ADD CONSTRAINT ck_community_post_content CHECK (char_length(content) <= 5000);
+
+              CREATE INDEX ix_community_post_active_kind_feed
+                  ON community_post (kind, published_at DESC, id DESC)
+                  WHERE state = 'ACTIVE';

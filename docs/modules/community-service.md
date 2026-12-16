@@ -36,7 +36,7 @@ MB-574 does not upload media, add comments/reactions/bookmarks, report, moderate
 
 ## MB-575 personal-story lifecycle
 
-- `POST /api/v1/community/posts` creates one active owner post with one to three governed topics and up to ten already-owned `READY` media IDs. `Idempotency-Key` is scoped by Community owner and conflicting reuse is rejected.
+- `POST /api/v1/community/posts` creates one active owner post with up to three governed topics (optional since contract 1.19) and up to ten already-owned `READY` media IDs. `Idempotency-Key` is scoped by Community owner and conflicting reuse is rejected.
 - A neutral Community-local display profile is provisioned on first publish when MB-581 profile setup has not run. No synchronous Identity, Care, Journal/AI, assessment, or SupportPlan business API is called.
 - Owner detail, create, and update expose the quoted post version as `ETag`; `PATCH` and `DELETE` require the same quoted version in `If-Match` and reject stale commands.
 - Cross-owner, absent, hidden, removed, and owner-deleted mutations share the bounded not-found contract and do not disclose ownership or moderation state.
@@ -110,3 +110,9 @@ MB-574 does not upload media, add comments/reactions/bookmarks, report, moderate
 - Only active posts that remain visible under personal-hide and bilateral-block rules are returned. Owner-deleted, moderation-hidden, moderation-removed, personally hidden, and blocked posts fail closed without exposing their retained bookmark row.
 - The query reuses the normal Community post summary, current display identity, media availability, Resource reference, warning, counts, and authenticated viewer state. Successful unbookmark removes the row from the next authoritative query.
 - Saved membership remains private Community data and never becomes a recommendation, popularity, diagnosis, severity, Care, Journal/AI, screening, emotion, or SupportPlan signal.
+
+## Optional topics and Reels (owner decision 2026-12-16)
+
+- Every post has an immutable `kind`. `POST` (the default when a create request omits `kind`) accepts zero to three governed topics and needs non-blank text or at least one media item, so media-only posts are valid. `REEL` needs exactly one owned `READY` `VIDEO` media item, rejects any topic, and treats text as an optional caption. Violations return `COMMUNITY_POST_INVALID`; an update that names a different `kind` is rejected.
+- `GET /api/v1/community/feed` and member pages list only `POST` rows. `GET /api/v1/community/reels` lists only `REEL` rows with the same newest-first cursor, block, personal-hide, and moderation rules. Detail, comments, reactions, bookmarks, saved posts, and reports work for both kinds.
+- Liquibase `0027-community-post-kind` adds `community_post.kind` (default `POST`) and relaxes the stored text check so media-only rows keep an empty string. Existing posts, including earlier video posts, stay `POST`; there is no backfill.

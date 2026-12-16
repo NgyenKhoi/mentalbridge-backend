@@ -14,7 +14,7 @@ public final class CommunityResponses {
 	public record Feed(List<PostSummary> items, String nextCursor, boolean hasMore) {
 	}
 
-	public record PostSummary(UUID postId, Author author, String contentPreview, List<CommunityTopic> topics,
+	public record PostSummary(UUID postId, CommunityPostEntity.Kind kind, Author author, String contentPreview, List<CommunityTopic> topics,
 			List<Media> media, MediaAvailability mediaAvailability,
 			@JsonInclude(JsonInclude.Include.NON_NULL) ResourceAttachment resourceAttachment,
 			@JsonInclude(JsonInclude.Include.NON_NULL) CommunitySensitiveContentWarning sensitiveContentWarning,
@@ -22,7 +22,7 @@ public final class CommunityResponses {
 			Instant updatedAt) {
 	}
 
-	public record PostDetail(UUID postId, Author author, String content, List<CommunityTopic> topics,
+	public record PostDetail(UUID postId, CommunityPostEntity.Kind kind, Author author, String content, List<CommunityTopic> topics,
 			List<Media> media, MediaAvailability mediaAvailability,
 			@JsonInclude(JsonInclude.Include.NON_NULL) ResourceAttachment resourceAttachment,
 			@JsonInclude(JsonInclude.Include.NON_NULL) CommunitySensitiveContentWarning sensitiveContentWarning,
