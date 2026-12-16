@@ -18,6 +18,7 @@ const expectedAvailability = new Map([
   ['GET /health/ready', 'implemented'],
   ['GET /metrics', 'implemented'],
   ['POST /internal/v1/socket-credentials', 'implemented'],
+  ['POST /api/v1/socket-credentials', 'implemented'],
   ['POST /internal/v1/community/socket-credentials', 'implemented'],
   ['POST /api/v1/community/socket-credentials', 'implemented'],
   ['GET /api/v1/conversations/{conversationId}/messages', 'implemented'],

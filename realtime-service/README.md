@@ -19,7 +19,7 @@ and the native handoff in [COMMUNITY.md](COMMUNITY.md#native-mobile-exchange-mb-
 The service `.env.example` lists active Community settings without the retired
 `REALTIME_COMMUNITY_ENABLED` switch.
 
-- Socket.IO `/realtime` namespace with one-use, 30-second browser credentials bound to Identity-issued RS256 JWTs
+- Socket.IO `/realtime` namespace with one-use, 30-second browser credentials bound to Identity-issued RS256 JWTs; the BFF exchanges at `POST /internal/v1/socket-credentials` and native clients at the identical public `POST /api/v1/socket-credentials`
 - strict versioned command, acknowledgement, error and server-event envelopes
 - Redis TTL presence and bounded per-account connection routing
 - encrypted MongoDB message persistence before acknowledgement
