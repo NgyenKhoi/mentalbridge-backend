@@ -1112,11 +1112,13 @@ describe('Database Integration', () => {
         '10_align_mb603_timed_practice_duration.sql',
         '11_record_mb603_source_content_hashes.sql',
         '12_seed_safety_directory_reviewed_inventory.sql',
+        '13_seed_safety_directory_district_aliases.sql',
       ]) {
         const sql = readFileSync(join(__dirname, '../../../migrations/review1', migration), 'utf8');
         await pool.query(sql);
         if (
           migration === '12_seed_safety_directory_reviewed_inventory.sql' ||
+          migration === '13_seed_safety_directory_district_aliases.sql' ||
           migration === '6_seed_mb556_reviewed_resource_catalogue.sql' ||
           migration === '7_seed_mb603_resource_experience.sql' ||
           migration === '9_update_mb603_resource_wellbeing_summaries.sql' ||

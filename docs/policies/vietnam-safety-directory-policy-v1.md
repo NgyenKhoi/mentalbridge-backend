@@ -112,6 +112,11 @@ The user deliberately supplies one coarse area using either a supported
 province/district selector or manual text. Selected values carry canonical area
 codes. Manual text may resolve only through reviewed aliases in the versioned
 area vocabulary; ambiguous or unmatched input is not geocoded or guessed.
+Matching ignores case, Vietnamese diacritics and administrative prefixes
+(quận, huyện, thị xã, phường, xã, thành phố, tỉnh). Comma-separated parts
+must each match an alias and together name one area. The vocabulary includes
+the districts in use before the 1 July 2025 reform, each resolving to its
+province only, so a district name returns the province's records.
 
 Lookup returns only `CURRENT` records whose reviewed coverage contains the
 selected area. Nationwide records may accompany an area result but remain
