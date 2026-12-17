@@ -830,7 +830,7 @@ void test("Mầm TEXT v3 selects a server mode for every turn and preserves the 
   );
   assert.match(
     prompt,
-    /Mình rất lo khi nghe bạn nói vậy, và bạn không phải chịu chuyện này một mình/u,
+    /Những lúc thế này có thể rất nặng nề, nhưng cảm giác này không kéo dài mãi và bạn xứng đáng được giúp đỡ\. Hãy bấm Cần trợ giúp ngay để chúng mình hỗ trợ bạn\./u,
   );
   assert.equal(
     prompt.includes("Guidance policy: companion-guidance-v2"),
