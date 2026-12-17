@@ -13,6 +13,9 @@ interface AssessmentSubmissionRepository extends JpaRepository<AssessmentSubmiss
 
 	Optional<AssessmentSubmissionEntity> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
 
+	List<AssessmentSubmissionEntity> findByAnonymousSessionIdAndVoidedAtIsNullOrderBySubmittedAtDescIdDesc(
+			UUID anonymousSessionId);
+
 	Optional<AssessmentSubmissionEntity> findByAnonymousSessionIdAndIdempotencyKey(UUID anonymousSessionId,
 			String idempotencyKey);
 

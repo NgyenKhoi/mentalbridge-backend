@@ -87,7 +87,7 @@ export class MessageRepository {
     const result = await this.database
       .collection<StoredMessage>('messages')
       .updateOne(
-        { conversationId, messageId, deletedAt: null },
+        { conversationId, messageId },
         { $set: { moderationHold: true } },
         session ? { session } : {},
       );

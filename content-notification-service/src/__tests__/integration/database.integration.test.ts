@@ -1111,10 +1111,12 @@ describe('Database Integration', () => {
         '9_update_mb603_resource_wellbeing_summaries.sql',
         '10_align_mb603_timed_practice_duration.sql',
         '11_record_mb603_source_content_hashes.sql',
+        '12_seed_safety_directory_reviewed_inventory.sql',
       ]) {
         const sql = readFileSync(join(__dirname, '../../../migrations/review1', migration), 'utf8');
         await pool.query(sql);
         if (
+          migration === '12_seed_safety_directory_reviewed_inventory.sql' ||
           migration === '6_seed_mb556_reviewed_resource_catalogue.sql' ||
           migration === '7_seed_mb603_resource_experience.sql' ||
           migration === '9_update_mb603_resource_wellbeing_summaries.sql' ||
@@ -1291,6 +1293,23 @@ describe('Database Integration', () => {
         resource_104_version: '0',
         resource_104_source_organization: null,
       });
+
+      // Real inventory imports unreviewed and inactive; only an ADMIN review publishes it.
+      const inventory = await pool.query<{ province_code: string; count: string }>(
+        `SELECT c.province_code, count(*)::text AS count
+         FROM safety_directory_entry e
+         JOIN safety_directory_coverage c ON c.entry_id = e.id
+         WHERE e.seed_key LIKE 'safety-directory-vn-20261217-%'
+           AND NOT e.active AND e.reviewed_at IS NULL AND e.verified_at IS NULL
+           AND e.source_reference LIKE 'https://%'
+         GROUP BY c.province_code
+         ORDER BY c.province_code`,
+      );
+      expect(inventory.rows).toEqual([
+        { province_code: '01', count: '5' },
+        { province_code: '48', count: '2' },
+        { province_code: '79', count: '4' },
+      ]);
     });
 
     it('materializes seven same-week dates without creating Bingo boards', async () => {

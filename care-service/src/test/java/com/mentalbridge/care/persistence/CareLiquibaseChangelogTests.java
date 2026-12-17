@@ -55,7 +55,8 @@ class CareLiquibaseChangelogTests {
 					"care-035-reassessment-symptom-checklist",
 					"care-036-owner-cycle-review-evidence",
 					"care-037-reassessment-summary-without-journal",
-					"care-038-review-due-occurrence-pause");
+					"care-038-review-due-occurrence-pause",
+					"care-039-anonymous-session-claim");
 		}
 	}
 

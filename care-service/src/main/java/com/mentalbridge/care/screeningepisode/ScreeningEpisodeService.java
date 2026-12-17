@@ -120,6 +120,50 @@ public class ScreeningEpisodeService {
 		return new EvaluationOutcome(view(episode), presentation);
 	}
 
+	@Transactional
+	public AnonymousClaimOutcome claimAnonymous(UUID userId, UUID sessionId, String sessionToken,
+			UUID correlationId) {
+		var source = assessments.anonymousClaimSource(userId, sessionId, sessionToken);
+		if (profiles.findByIdForUpdate(userId).isEmpty()) {
+			return new AnonymousClaimOutcome("PROFILE_REQUIRED", false, List.of(), null);
+		}
+		ScreeningEpisodeEntity episode = null;
+		if (source.claimedScreeningEpisodeId() == null) {
+			var open = episodes.findOpenForUpdate(userId, "INITIAL_CHECK");
+			if (!open.isEmpty() && (open.getFirst().phq9AssessmentId() != null
+					|| open.getFirst().gad7AssessmentId() != null)) {
+				throw new ApiException(HttpStatus.CONFLICT, "SCREENING_EPISODE_IN_PROGRESS",
+						"An open screening episode already holds evidence");
+			}
+			episode = open.isEmpty()
+					? episodes.saveAndFlush(new ScreeningEpisodeEntity(UUID.randomUUID(), userId, "INITIAL_CHECK",
+							clock.instant()))
+					: open.getFirst();
+		}
+		var saved = new java.util.ArrayList<AssessmentService.AssessmentView>();
+		for (var instrument : List.of("PHQ9", "GAD7")) {
+			for (var claimable : source.assessments()) {
+				if (instrument.equals(claimable.instrument())) {
+					saved.add(assessments.submitAuthenticated(userId, claimable.idempotencyKey(), correlationId,
+							claimable.command()));
+				}
+			}
+		}
+		if (episode == null) {
+			return new AnonymousClaimOutcome("CLAIMED", true, saved,
+					episodes.findByIdAndUserId(source.claimedScreeningEpisodeId(), userId).map(this::view)
+							.orElseThrow(this::notFound));
+		}
+		for (var assessment : saved) {
+			episode.attachAssessment(assessment.instrument(), assessment.assessmentId(), clock.instant());
+		}
+		episodes.saveAndFlush(episode);
+		var claimed = "READY".equals(episode.status()) ? evaluate(userId, episode.id(), correlationId).episode()
+				: view(episode);
+		assessments.markAnonymousSessionClaimed(sessionId, userId, episode.id());
+		return new AnonymousClaimOutcome("CLAIMED", true, saved, claimed);
+	}
+
 	@Transactional(readOnly = true)
 	public EpisodeView requiredCompleted(UUID userId, String purpose) {
 		var episode = current(userId, purpose);
@@ -198,6 +242,9 @@ public class ScreeningEpisodeService {
 
 	public record JourneyContext(Optional<EpisodeView> latestCompleted, boolean hasOpen,
 			Optional<EpisodeView> latestCompletedAnyPurpose) { }
+
+	public record AnonymousClaimOutcome(String status, boolean profileExists,
+			List<AssessmentService.AssessmentView> assessments, EpisodeView screeningEpisode) { }
 
 	public record EvaluationOutcome(EpisodeView episode,
 			SupportEvaluationService.EvaluationView presentationEvaluation) { }

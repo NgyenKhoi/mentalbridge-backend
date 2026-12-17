@@ -66,6 +66,17 @@ public class ScreeningEpisodeController {
 				.body(AssessmentResponse.from(assessment));
 	}
 
+	@PostMapping("/anonymous-session-claims")
+	AnonymousClaimResponse claimAnonymous(@AuthenticationPrincipal Jwt jwt,
+			@RequestHeader("X-Anonymous-Session-Token") String sessionToken,
+			@RequestHeader(name = "X-Correlation-Id", required = false) UUID correlationId,
+			@Valid @RequestBody AnonymousClaimRequest request) {
+		var outcome = episodes.claimAnonymous(subject(jwt), request.sessionId(), sessionToken,
+				correlationId == null ? UUID.randomUUID() : correlationId);
+		return new AnonymousClaimResponse(outcome.status(), outcome.profileExists(),
+				outcome.assessments().stream().map(AssessmentResponse::from).toList(), outcome.screeningEpisode());
+	}
+
 	@PostMapping("/{episodeId}/support-evaluation")
 	ResponseEntity<ScreeningEpisodeService.EvaluationOutcome> evaluate(@AuthenticationPrincipal Jwt jwt,
 			@PathVariable UUID episodeId,
@@ -84,6 +95,11 @@ public class ScreeningEpisodeController {
 					"Authenticated account identifier is invalid");
 		}
 	}
+
+	public record AnonymousClaimRequest(@NotNull UUID sessionId) { }
+
+	public record AnonymousClaimResponse(String status, boolean profileExists, List<AssessmentResponse> assessments,
+			ScreeningEpisodeService.EpisodeView screeningEpisode) { }
 
 	public record StartRequest(@NotNull @Pattern(regexp = "^(INITIAL_CHECK|REASSESSMENT)$") String purpose) { }
 

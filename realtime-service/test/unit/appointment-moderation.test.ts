@@ -148,7 +148,7 @@ describe('appointment message moderation', () => {
     expect(value.messages.tombstone).not.toHaveBeenCalled();
   });
 
-  it('reports only an existing non-deleted message and encrypts bounded context', async () => {
+  it('reports an existing message and encrypts bounded context', async () => {
     const value = setup();
     const result = await value.service.report(
       'bearer',
@@ -180,9 +180,33 @@ describe('appointment message moderation', () => {
     );
   });
 
-  it('rejects report attempts against a deleted message', async () => {
+  it('reports a message its author already deleted and holds the retained body', async () => {
     const value = setup();
-    value.messages.findInSession.mockResolvedValue(storedMessage({ deletedAt: new Date() }));
+    value.messages.findInSession.mockResolvedValue(
+      storedMessage({ senderId: peer, deletedAt: new Date() }),
+    );
+    const result = await value.service.report(
+      'bearer',
+      principal,
+      conversationId,
+      messageId,
+      key,
+      'SPAM',
+      undefined,
+      'correlation',
+    );
+    expect(result).toMatchObject({ state: 'OPEN', duplicate: false });
+    expect(value.messages.holdForModeration).toHaveBeenCalledWith(
+      conversationId,
+      messageId,
+      expect.anything(),
+    );
+    expect(value.repository.insertReport).toHaveBeenCalled();
+  });
+
+  it('rejects report attempts against a missing message', async () => {
+    const value = setup();
+    value.messages.findInSession.mockResolvedValue(null);
     await expect(
       value.service.report(
         'bearer',
@@ -196,6 +220,22 @@ describe('appointment message moderation', () => {
       ),
     ).rejects.toMatchObject({ status: 404 });
     expect(value.repository.insertReport).not.toHaveBeenCalled();
+  });
+
+  it('returns the retained original content of a deleted message only to an admin', async () => {
+    const value = setup();
+    const deletedAt = new Date('2026-11-11T01:00:00Z');
+    value.repository.findReport.mockResolvedValue(report());
+    value.messages.find.mockResolvedValue(
+      storedMessage({ senderId: peer, bodyCiphertext: 'original words', deletedAt }),
+    );
+    const detail = await value.service.detail({ ...principal, role: 'ADMIN' }, reportId);
+    expect(detail.message).toMatchObject({
+      content: 'original words',
+      state: 'DELETED',
+      deletedAt: deletedAt.toISOString(),
+    });
+    await expect(value.service.detail(principal, reportId)).rejects.toMatchObject({ status: 403 });
   });
 
   it('does not expose reporter identity in an admin report listing', async () => {

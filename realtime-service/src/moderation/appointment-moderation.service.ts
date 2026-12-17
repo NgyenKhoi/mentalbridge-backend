@@ -161,7 +161,7 @@ export class AppointmentModerationService {
     );
     const execution = await this.runCommand(command, async (session) => {
       const target = await this.messages.findInSession(conversationId, messageId, session);
-      if (!target || target.deletedAt) throw notFound();
+      if (!target) throw notFound();
       const prior = await this.repository.findReporterTarget(
         principal.accountId,
         messageId,

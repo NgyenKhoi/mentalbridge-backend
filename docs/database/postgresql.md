@@ -85,7 +85,7 @@ See [MB-691 evidence](../story-mb-691-community-notification-evidence.md).
 
 - The MB-88 executable Care migration separates questionnaire definitions, questions, score bands, submissions, answers, and results so client answers cannot become authoritative scoring fields.
 - Definitions/questions are versioned; one published definition per instrument/locale is selected as current, and each version retains its source reference and scoring identity.
-- Submission ownership is exclusive: one authenticated Care profile or one isolated anonymous session, never both. Anonymous sessions store a token hash and expiry but no account/claim field; anonymous submissions carry a required retention deadline.
+- Submission ownership is exclusive: one authenticated Care profile or one isolated anonymous session, never both. Anonymous sessions store a token hash and expiry; only an explicit user-initiated claim records the claiming account and episode (submissions stay anonymous, the claim copies them). Anonymous submissions carry a required retention deadline.
 - Submission answers are constrained to 0..3, unique per question, and use composite foreign keys so every answer belongs to the submission's exact questionnaire definition.
 - Stored total score and screening band live in the one-to-one result and are authoritative only after server validation; `scoring_version` records the algorithm, `safety_item_positive` preserves the questionnaire fact, and the paired safety status/policy version records the independent response decision.
 - Support-tier results store policy version, reason codes and exact source IDs to make decisions reproducible; safety status remains a separate assessment result.

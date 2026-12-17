@@ -31,4 +31,12 @@ class AssessmentAnswerEntity {
 		this.questionId = questionId;
 		this.answerValue = (short) answerValue;
 	}
+
+	UUID questionId() {
+		return questionId;
+	}
+
+	int answerValue() {
+		return answerValue;
+	}
 }

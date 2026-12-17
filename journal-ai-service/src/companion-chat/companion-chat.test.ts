@@ -1120,12 +1120,14 @@ void test("Mầm TEXT v3 counts the arc on all recent messages, so long turns st
   );
 });
 
-void test("Mầm TEXT v3 drops any suggestion on a SAFETY turn", async () => {
+void test("Mầm TEXT v3 drops any suggestion and marks the reply on a SAFETY turn", async () => {
+  const crisisReply =
+    "Những lúc thế này có thể rất nặng nề, nhưng cảm giác này không kéo dài mãi và bạn xứng đáng được giúp đỡ. Hãy bấm Cần trợ giúp ngay để chúng mình hỗ trợ bạn.";
   const recorder = recordingProvider(
     { destination: "RESOURCE_LIBRARY", resourceRef: null },
-    "Mình rất lo khi nghe bạn nói vậy, và bạn không phải chịu chuyện này một mình. Hãy mở Cần trợ giúp ngay trong ứng dụng ngay bây giờ để được hỗ trợ kịp thời.",
+    "Mình đang lắng nghe bạn.",
   );
-  const { service } = subject(
+  const { service, repository } = subject(
     "FREE",
     { provider: recorder.value, catalog: { items: () => Promise.resolve([]) } },
     configuration,
@@ -1137,6 +1139,32 @@ void test("Mầm TEXT v3 drops any suggestion on a SAFETY turn", async () => {
   );
   assert.equal(recorder.calls[0]?.responseMode, "SAFETY");
   assert.equal(sent.suggestion ?? null, null);
+  assert.equal(sent.safetyReply, true);
+  assert.equal(sent.assistant, crisisReply);
+  const stored = repository.conversations[0]?.messages;
+  assert.equal(stored?.[0]?.safetyReply, undefined);
+  assert.equal(stored?.[1]?.safetyReply, true);
+  const reloaded = await service.get(
+    request({}, "unused-get-key-00002"),
+    conversation.conversationId,
+  );
+  assert.deepEqual(
+    reloaded.messages.map((message) => message.safetyReply),
+    [undefined, true],
+  );
+  assert.equal(reloaded.messages[1]?.content, crisisReply);
+  const replayed = await service.send(
+    request({ message: "Mình muốn tự sát." }, "chat-mam-safety-0001"),
+    conversation.conversationId,
+  );
+  assert.equal(replayed.safetyReply, true);
+  assert.equal(replayed.assistant, crisisReply);
+  assert.equal(recorder.calls.length, 1);
+  const ordinary = await service.send(
+    request({ message: "Hôm nay đi làm mệt ghê." }, "chat-mam-safety-0002"),
+    conversation.conversationId,
+  );
+  assert.equal(ordinary.safetyReply, undefined);
 });
 
 void test("a suggestion is stored encrypted and survives reload", async () => {

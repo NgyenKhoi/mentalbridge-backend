@@ -64,8 +64,4 @@ class CloudinarySpecialistCredentialStorage implements SpecialistCredentialStora
 	private String resourceType(String mediaType) {
 		return "application/pdf".equals(mediaType) ? "raw" : "image";
 	}
-
-	static class StorageFailure extends RuntimeException {
-		StorageFailure(Throwable cause) { super(cause); }
-	}
 }

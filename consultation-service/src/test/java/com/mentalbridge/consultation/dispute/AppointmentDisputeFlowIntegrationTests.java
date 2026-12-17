@@ -1,8 +1,16 @@
 package com.mentalbridge.consultation.dispute;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -12,7 +20,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,13 +33,16 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.consultation.ConsultationTestProperties;
 import com.mentalbridge.consultation.TestcontainersConfiguration;
 import com.mentalbridge.consultation.shared.ApiException;
+import com.mentalbridge.consultation.specialist.SpecialistCredentialStorage;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -39,6 +54,202 @@ class AppointmentDisputeFlowIntegrationTests extends ConsultationTestProperties 
 	@Autowired ObjectMapper json;
 	@Autowired AppointmentSettlementGate settlementGate;
 	@Autowired AppointmentDisputeService disputeService;
+	@Autowired DisputeEvidenceImageService evidenceImages;
+	@MockitoBean SpecialistCredentialStorage storage;
+
+	@Test
+	void userReportsSpecialistConductWithAtMostThreePrivateEvidenceImages() throws Exception {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		when(storage.upload(any(byte[].class), anyString(), anyString())).thenAnswer(invocation ->
+				new SpecialistCredentialStorage.StoredFile(invocation.getArgument(1), "png", 9));
+		when(storage.viewUrl(anyString(), eq("png"), eq("image/png"), any(Instant.class), eq(false)))
+				.thenReturn("https://example.test/private-evidence");
+		mvc.perform(post("/api/v1/appointments/{id}/dispute", fixture.appointmentId())
+				.with(actor(fixture.userId(), "USER")).header("Idempotency-Key", "conduct-dispute-key-0001")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"reasonCode\":\"SPECIALIST_CONDUCT\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.reasonCode").value("SPECIALIST_CONDUCT"))
+				.andExpect(jsonPath("$.evidenceImages.length()").value(0));
+
+		String firstId = null;
+		for (int attempt = 0; attempt < 2; attempt++) {
+			var result = mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images",
+					fixture.appointmentId()).file(png((byte) 1)).with(actor(fixture.userId(), "USER"))
+					.header("Idempotency-Key", "conduct-evidence-key-001"))
+					.andExpect(status().isCreated()).andExpect(jsonPath("$.mediaType").value("image/png"))
+					.andExpect(jsonPath("$.url").value("https://example.test/private-evidence")).andReturn();
+			var current = json.readTree(result.getResponse().getContentAsByteArray()).get("id").asText();
+			if (firstId == null) firstId = current;
+			assertThat(current).isEqualTo(firstId);
+		}
+		mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", fixture.appointmentId())
+				.file(png((byte) 2)).with(actor(fixture.userId(), "USER"))
+				.header("Idempotency-Key", "conduct-evidence-key-001"))
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+		for (var index = 2; index <= 3; index++) {
+			mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", fixture.appointmentId())
+					.file(png((byte) index)).with(actor(fixture.userId(), "USER"))
+					.header("Idempotency-Key", "conduct-evidence-key-00" + index))
+					.andExpect(status().isCreated());
+		}
+		mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", fixture.appointmentId())
+				.file(png((byte) 4)).with(actor(fixture.userId(), "USER"))
+				.header("Idempotency-Key", "conduct-evidence-key-004"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("APPOINTMENT_DISPUTE_EVIDENCE_LIMIT_REACHED"));
+
+		mvc.perform(get("/api/v1/appointments/{id}/dispute", fixture.appointmentId())
+				.with(actor(fixture.userId(), "USER")))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.evidenceImages.length()").value(3));
+		mvc.perform(get("/api/v1/specialist/appointments/{id}/dispute", fixture.appointmentId())
+				.with(actor(fixture.specialistId(), "SPECIALIST")))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.evidenceImages.length()").value(0));
+		var queue = mvc.perform(get("/api/v1/admin/appointment-disputes").with(actor(UUID.randomUUID(), "ADMIN")))
+				.andExpect(status().isOk()).andReturn();
+		var listed = json.readTree(queue.getResponse().getContentAsByteArray()).get("items");
+		var match = java.util.stream.StreamSupport.stream(listed.spliterator(), false)
+				.filter(item -> item.get("appointmentId").asText().equals(fixture.appointmentId().toString()))
+				.findFirst().orElseThrow();
+		assertThat(match.get("evidenceImages")).hasSize(3);
+		assertThat(match.get("evidenceImages").get(0).get("url").asText()).isEqualTo("https://example.test/private-evidence");
+	}
+
+	@Test
+	void evidenceImagesRejectSpecialistConductFromSpecialistAndUnsupportedFiles() throws Exception {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		mvc.perform(post("/api/v1/specialist/appointments/{id}/dispute", fixture.appointmentId())
+				.with(actor(fixture.specialistId(), "SPECIALIST"))
+				.header("Idempotency-Key", "specialist-conduct-key-01")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"reasonCode\":\"SPECIALIST_CONDUCT\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("APPOINTMENT_DISPUTE_REASON_INVALID"));
+		mvc.perform(post("/api/v1/specialist/appointments/{id}/dispute", fixture.appointmentId())
+				.with(actor(fixture.specialistId(), "SPECIALIST"))
+				.header("Idempotency-Key", "specialist-outcome-key-01")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"reasonCode\":\"OUTCOME_INCORRECT\"}"))
+				.andExpect(status().isOk());
+		mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", fixture.appointmentId())
+				.file(png((byte) 1)).with(actor(fixture.userId(), "USER"))
+				.header("Idempotency-Key", "foreign-dispute-evidence-1"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("APPOINTMENT_DISPUTE_EVIDENCE_NOT_ACCEPTED"));
+		mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", fixture.appointmentId())
+				.file(png((byte) 1)).with(actor(UUID.randomUUID(), "USER"))
+				.header("Idempotency-Key", "stranger-dispute-evidence"))
+				.andExpect(status().isNotFound());
+
+		var own = completedAppointment(Instant.now().minusSeconds(300));
+		mvc.perform(post("/api/v1/appointments/{id}/dispute", own.appointmentId())
+				.with(actor(own.userId(), "USER")).header("Idempotency-Key", "own-conduct-dispute-key1")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"reasonCode\":\"SPECIALIST_CONDUCT\"}"))
+				.andExpect(status().isOk());
+		mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", own.appointmentId())
+				.file(new MockMultipartFile("file", "x.gif", "image/gif", "GIF89a-not-allowed".getBytes()))
+				.with(actor(own.userId(), "USER")).header("Idempotency-Key", "gif-evidence-key-000001"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("APPOINTMENT_DISPUTE_EVIDENCE_INVALID"));
+		var oversized = new byte[(int) DisputeEvidenceImageService.MAX_BYTES + 1];
+		System.arraycopy(png((byte) 0).getBytes(), 0, oversized, 0, 9);
+		mvc.perform(multipart("/api/v1/appointments/{id}/dispute/evidence-images", own.appointmentId())
+				.file(new MockMultipartFile("file", "big.png", "image/png", oversized))
+				.with(actor(own.userId(), "USER")).header("Idempotency-Key", "big-evidence-key-000001"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("APPOINTMENT_DISPUTE_EVIDENCE_INVALID"));
+		verify(storage, never()).upload(any(byte[].class), anyString(), anyString());
+	}
+
+	@Test
+	void concurrentUploadsAfterTwoImagesPersistAtMostOneMoreAndDeleteTheLosingObject() throws Exception {
+		var fixture = conductDispute("race-limit-dispute-key-01");
+		var barrier = new AtomicReference<CyclicBarrier>();
+		var uploaded = stubBarrierUpload(barrier);
+		evidenceImages.upload(fixture.userId(), fixture.appointmentId(), "race-limit-existing-01", png((byte) 1));
+		evidenceImages.upload(fixture.userId(), fixture.appointmentId(), "race-limit-existing-02", png((byte) 2));
+		uploaded.clear();
+
+		barrier.set(new CyclicBarrier(2));
+		var start = new CountDownLatch(1);
+		var first = concurrent(start, () -> evidenceImages.upload(fixture.userId(), fixture.appointmentId(),
+				"race-limit-upload-key-01", png((byte) 3)));
+		var second = concurrent(start, () -> evidenceImages.upload(fixture.userId(), fixture.appointmentId(),
+				"race-limit-upload-key-02", png((byte) 4)));
+		start.countDown();
+		var results = List.of(first.join(), second.join());
+
+		assertThat(results).filteredOn(AppointmentDisputeResponse.EvidenceImage.class::isInstance).hasSize(1);
+		assertThat(results).filteredOn(ApiException.class::isInstance).singleElement()
+				.extracting(value -> ((ApiException) value).code())
+				.isEqualTo("APPOINTMENT_DISPUTE_EVIDENCE_LIMIT_REACHED");
+		assertThat(evidenceCount(fixture.appointmentId())).isEqualTo(3);
+		assertThat(uploaded).hasSize(2);
+		var persisted = persistedKeys(fixture.appointmentId());
+		var losing = uploaded.stream().filter(key -> !persisted.contains(key)).toList();
+		assertThat(losing).hasSize(1);
+		verify(storage).delete(losing.getFirst(), "image/png");
+		verify(storage, times(1)).delete(anyString(), anyString());
+	}
+
+	@Test
+	void concurrentSameKeyUploadsStoreOneRowReturnTheSameImageAndDeleteTheLosingObject() throws Exception {
+		var fixture = conductDispute("race-replay-dispute-key-1");
+		var barrier = new AtomicReference<CyclicBarrier>(new CyclicBarrier(2));
+		var uploaded = stubBarrierUpload(barrier);
+
+		var start = new CountDownLatch(1);
+		var first = concurrent(start, () -> evidenceImages.upload(fixture.userId(), fixture.appointmentId(),
+				"race-replay-upload-key-01", png((byte) 5)));
+		var second = concurrent(start, () -> evidenceImages.upload(fixture.userId(), fixture.appointmentId(),
+				"race-replay-upload-key-01", png((byte) 5)));
+		start.countDown();
+		var results = List.of(first.join(), second.join());
+
+		assertThat(results).allMatch(AppointmentDisputeResponse.EvidenceImage.class::isInstance);
+		assertThat(results.get(0)).isEqualTo(results.get(1));
+		assertThat(evidenceCount(fixture.appointmentId())).isOne();
+		assertThat(uploaded).hasSize(2);
+		var persisted = persistedKeys(fixture.appointmentId());
+		var losing = uploaded.stream().filter(key -> !persisted.contains(key)).toList();
+		assertThat(losing).hasSize(1);
+		verify(storage).delete(losing.getFirst(), "image/png");
+		verify(storage, times(1)).delete(anyString(), anyString());
+	}
+
+	private Fixture conductDispute(String key) {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		disputeService.open(fixture.userId(), "USER", fixture.appointmentId(), key,
+				new OpenAppointmentDisputeRequest(OpenAppointmentDisputeRequest.ReasonCode.SPECIALIST_CONDUCT, null,
+						null));
+		return fixture;
+	}
+
+	private List<String> stubBarrierUpload(AtomicReference<CyclicBarrier> barrier) {
+		var uploaded = new CopyOnWriteArrayList<String>();
+		when(storage.upload(any(byte[].class), anyString(), anyString())).thenAnswer(invocation -> {
+			var gate = barrier.get();
+			if (gate != null) gate.await(10, TimeUnit.SECONDS);
+			uploaded.add(invocation.getArgument(1));
+			return new SpecialistCredentialStorage.StoredFile(invocation.getArgument(1), "png", 9);
+		});
+		return uploaded;
+	}
+
+	private long evidenceCount(UUID appointmentId) {
+		return jdbc.sql("""
+				select count(*) from appointment_dispute_evidence_image i
+				join appointment_dispute d on d.id=i.dispute_id where d.appointment_id=:id
+				""").param("id", appointmentId).query(Long.class).single();
+	}
+
+	private List<String> persistedKeys(UUID appointmentId) {
+		return jdbc.sql("""
+				select i.storage_key from appointment_dispute_evidence_image i
+				join appointment_dispute d on d.id=i.dispute_id where d.appointment_id=:id
+				""").param("id", appointmentId).query(String.class).list();
+	}
+
+	private MockMultipartFile png(byte marker) {
+		return new MockMultipartFile("file", "evidence.png", "image/png",
+				new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, marker});
+	}
 
 	@Test
 	void participantReplayCreatesOneDisputeAndAdminReleaseCreatesOneExplicitAdjustment() throws Exception {
@@ -63,7 +274,7 @@ class AppointmentDisputeFlowIntegrationTests extends ConsultationTestProperties 
 		mvc.perform(get("/api/v1/appointments/{id}/dispute", fixture.appointmentId())
 				.with(actor(UUID.randomUUID(), "USER"))).andExpect(status().isNotFound());
 		mvc.perform(get("/api/v1/admin/appointment-disputes").with(actor(UUID.randomUUID(), "ADMIN")))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1));
+				.andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id == '%s')]", disputeId).exists());
 
 		var admin = UUID.randomUUID();
 		var resolve = "{\"outcome\":\"RELEASE_USER_CREDIT\",\"reasonCode\":\"TECHNICAL_FAILURE_CONFIRMED\"}";

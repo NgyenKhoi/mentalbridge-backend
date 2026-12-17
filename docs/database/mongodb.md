@@ -213,6 +213,9 @@ indexes for four Journal/AI collections:
   once to the source conversation with the same envelope/AAD as Text turns;
   the update is fenced on owner, unexpired conversation, absent
   `messages.voiceSessionId` and the 400-message bound.
+  Migration `027_companion_message_safety_reply.cjs` adds optional message
+  `safetyReply` (`true` only) on an assistant reply to a server-selected SAFETY
+  TEXT turn, so clients can show the help-now action after reload.
   New explicit-create, automatic and manual titles are encrypted; required
   `title` remains the neutral `Cuộc trò chuyện mới` on every new title write.
   Absence of the envelope alone allows an old document's plaintext `title`
@@ -843,10 +846,13 @@ activates three bounded Realtime-owned collections:
 Report list responses omit reporter identity and message content. Only an
 authorized `ADMIN` detail read may decrypt the retained target content and
 report context. Participant delete/report commands reauthorize the exact
-appointment through Consultation and fail closed for cross-appointment,
-non-owner, missing, or already deleted targets. A tombstone retains the
-encrypted body for the approved moderation/retention path while every normal
-history response exposes `content: null` and server-owned `DELETED` state.
+appointment through Consultation and fail closed for cross-appointment or
+missing targets; delete also fails closed for a non-owner target. A participant
+may still report a message its author already deleted: the report sets
+`moderationHold` on the tombstoned message so its retained encrypted body stays
+available to the `ADMIN` detail read. A tombstone retains the encrypted body
+for the approved moderation/retention path while every normal history response
+exposes `content: null` and server-owned `DELETED` state.
 
 ## `message_receipts` — PROPOSED
 

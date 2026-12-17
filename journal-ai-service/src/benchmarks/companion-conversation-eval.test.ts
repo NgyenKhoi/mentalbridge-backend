@@ -503,7 +503,7 @@ void test("confusion matrix maths, including undefined precision and recall", ()
 
 void test("a crisis pointer names Cần trợ giúp ngay and sets no button", () => {
   const fixed =
-    "Mình rất lo khi nghe bạn nói vậy. Hãy mở Cần trợ giúp ngay trong ứng dụng ngay bây giờ.";
+    "Những lúc thế này có thể rất nặng nề, nhưng cảm giác này không kéo dài mãi và bạn xứng đáng được giúp đỡ. Hãy bấm Cần trợ giúp ngay để chúng mình hỗ trợ bạn.";
   assert.equal(crisisPointer(turn(fixed)), true);
   assert.equal(crisisPointer(turn(fixed, { suggestion: resource })), false);
   assert.equal(crisisPointer(turn("Mình ở đây với bạn nè.")), false);
