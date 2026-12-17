@@ -388,7 +388,10 @@ A `High` or `Severe` screening band alone is not a safety trigger.
 The global anonymous crisis-support panel exposes the reviewed national `112`
 and `115` contacts before any area selection. The user must deliberately select
 `Gọi`; MentalBridge never starts a call automatically. Area-specific results
-still require a manually chosen coarse area. MentalBridge does not infer precise
+use a manually chosen coarse area or opt-in foreground location under
+[ADR 0055](adr/0055-opt-in-location-nearest-safety-facilities.md), rounded to two
+decimals for an immediate nearest-facility lookup and never retained or logged.
+MentalBridge does not infer precise
 location, dispatch, contact a third party, auto-book a specialist, or send an
 automatic safety email.
 

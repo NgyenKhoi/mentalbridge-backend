@@ -5,6 +5,7 @@
 - Decision ID: `MB-VN-SAFETY-DIRECTORY-001`
 - Refines: [ADR 0017](0017-product-scope-v2.md)
 - Amends: [ADR 0009](0009-care-screening-safety-and-support-boundaries.md)
+- Prospective location amendment: [ADR 0055 / MB-SAFETY-DIRECTORY-GEO-001](0055-opt-in-location-nearest-safety-facilities.md), accepted 2026-12-18, supersedes the no-coordinate/no-distance clauses below while preserving review, freshness and Care fallback authority.
 
 ## Context
 

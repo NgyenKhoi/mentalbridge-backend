@@ -11,6 +11,8 @@ const currentRow: SafetyDirectoryRow = {
   entry_type: 'FACILITY',
   phone: 'DEMO-NOT-DIALABLE',
   address: 'Địa chỉ dữ liệu kiểm thử',
+  latitude: null,
+  longitude: null,
   coverage: [
     {
       level: 'PROVINCE',
@@ -41,6 +43,32 @@ function serviceWithLookup(lookup: SafetyDirectoryRepository['lookup']) {
 }
 
 describe('SafetyDirectoryService', () => {
+  it('returns near wording and distance without exposing either location', async () => {
+    const service = serviceWithLookup(
+      vi.fn(async () => ({
+        area: null,
+        entries: [{ ...currentRow, latitude: 10.78, longitude: 106.69, distance_km: 1.2 }],
+      })),
+    );
+    const result = await service.lookup({
+      nearLocation: { latitude: 10.7777, longitude: 106.6666 },
+    });
+    expect(result).toMatchObject({
+      state: 'RESULTS',
+      wording: 'Cơ sở gần vị trí bạn chia sẻ',
+      resolvedProvinceCode: null,
+      resolvedDistrictCode: null,
+      entries: [{ distanceKm: 1.2 }],
+    });
+    expect(JSON.stringify(result)).not.toMatch(/latitude|longitude|10.7777|106.6666/);
+  });
+
+  it('returns EMPTY rather than INVALID_AREA for a near lookup with no eligible entries', async () => {
+    const result = await serviceWithLookup(vi.fn(async () => ({ area: null, entries: [] }))).lookup(
+      { nearLocation: { latitude: 0, longitude: 0 } },
+    );
+    expect(result).toMatchObject({ state: 'EMPTY', entries: [], resolvedProvinceCode: null });
+  });
   it('returns only provider-filtered reviewed records with truthful area wording', async () => {
     const service = serviceWithLookup(
       vi.fn(async () => ({

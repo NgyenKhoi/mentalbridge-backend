@@ -63,6 +63,8 @@ describe('Content Administration Audit Outbox Architecture', () => {
 
   function createMockSafetyRow(overrides: Partial<SafetyDirectoryRow> = {}): SafetyDirectoryRow {
     return {
+      latitude: null,
+      longitude: null,
       id: randomUUID(),
       name: 'Đường dây nóng hỗ trợ',
       entry_type: 'HOTLINE',

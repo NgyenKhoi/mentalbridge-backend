@@ -22,6 +22,10 @@ function toAdmin(row: SafetyDirectoryRow): SafetyDirectoryAdminEntry {
     type: row.entry_type,
     phone: row.phone,
     address: row.address,
+    location:
+      row.latitude !== null && row.longitude !== null
+        ? { latitude: row.latitude, longitude: row.longitude }
+        : null,
     coverage: row.coverage,
     active: row.active,
     reviewState: row.review_state,
@@ -44,6 +48,7 @@ function toPublic(row: SafetyDirectoryRow): SafetyDirectoryPublicEntry {
     throw new Error('Current directory entry is missing review evidence');
   }
   return {
+    distanceKm: row.distance_km ?? null,
     directoryEntryId: row.id,
     name: row.name,
     type: row.entry_type,
@@ -124,7 +129,7 @@ export class SafetyDirectoryService {
   async lookup(query: SafetyDirectoryLookup): Promise<SafetyDirectoryLookupResponse> {
     return this.wrap(async () => {
       const result = await this.repository.lookup(query);
-      if (!result.area) {
+      if (!result.area && !query.nearLocation) {
         return {
           state: 'INVALID_AREA',
           wording: 'Cơ sở trong khu vực đã chọn',
@@ -136,9 +141,11 @@ export class SafetyDirectoryService {
       const entries = result.entries.map(toPublic);
       return {
         state: entries.length > 0 ? 'RESULTS' : 'EMPTY',
-        wording: 'Cơ sở trong khu vực đã chọn',
-        resolvedProvinceCode: result.area.provinceCode,
-        resolvedDistrictCode: result.area.districtCode,
+        wording: query.nearLocation
+          ? 'Cơ sở gần vị trí bạn chia sẻ'
+          : 'Cơ sở trong khu vực đã chọn',
+        resolvedProvinceCode: result.area?.provinceCode ?? null,
+        resolvedDistrictCode: result.area?.districtCode ?? null,
         entries,
       };
     });
