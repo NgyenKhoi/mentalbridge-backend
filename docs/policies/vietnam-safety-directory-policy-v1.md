@@ -23,6 +23,17 @@ emergency dispatch by MentalBridge, or guaranteed response. ADR 0024 separately
 approves the fixed national `112` and `115` web content described below; those
 nationally assigned services are not area-directory records.
 
+### Real inventory status
+
+- 2026-12-17: initial reviewed inventory for 01/48/79 prepared from official
+  sources, pending owner sign-off. Seed
+  `content-notification-service/migrations/review1/12_seed_safety_directory_reviewed_inventory.sql`
+  imports 11 `FACILITY` rows (Hà Nội 5, Đà Nẵng 2, TP. Hồ Chí Minh 4), one
+  source URL each, inactive and unreviewed. Each row reaches user lookup only
+  after an `ADMIN` re-checks it against its source and calls the review action,
+  which records the reviewer and starts the 90-day window. This note does not
+  record owner approval.
+
 ## Directory record schema
 
 Every versioned directory record contains:
