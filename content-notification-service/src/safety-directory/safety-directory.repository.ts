@@ -26,6 +26,62 @@ type ResolvedArea = {
   readonly districtCode: string | null;
 };
 
+type AreaAliasRow = {
+  readonly alias_text: string;
+  readonly province_code: string;
+  readonly district_code: string | null;
+};
+
+const AREA_PREFIX = /^(thanh pho|tp|tinh|quan|huyen|thi xa|thi tran|phuong|xa)\s+/;
+
+// Case-, diacritic- and prefix-insensitive form: "Quận Ngũ Hành Sơn" and "ngu hanh son" compare equal.
+export function normaliseAreaText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[.\-–]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(AREA_PREFIX, '');
+}
+
+// Each comma-separated part must match a reviewed alias; parts that point at
+// different provinces (or an alias text shared by two areas) stay unresolved.
+export function resolveAreaAlias(
+  value: string,
+  aliases: readonly AreaAliasRow[],
+): ResolvedArea | null {
+  const byText = new Map<string, ResolvedArea | 'AMBIGUOUS'>();
+  for (const alias of aliases) {
+    const key = normaliseAreaText(alias.alias_text);
+    const area = { provinceCode: alias.province_code, districtCode: alias.district_code };
+    const seen = byText.get(key);
+    byText.set(
+      key,
+      seen === undefined ||
+        (seen !== 'AMBIGUOUS' &&
+          seen.provinceCode === area.provinceCode &&
+          seen.districtCode === area.districtCode)
+        ? area
+        : 'AMBIGUOUS',
+    );
+  }
+  const parts = value.split(',').map(normaliseAreaText).filter(Boolean);
+  const matches = parts.map((part) => byText.get(part));
+  if (matches.length === 0 || matches.some((match) => match === undefined || match === 'AMBIGUOUS'))
+    return null;
+  const areas = matches as ResolvedArea[];
+  if (new Set(areas.map((area) => area.provinceCode)).size !== 1) return null;
+  const districts = new Set(areas.map((area) => area.districtCode).filter((code) => code !== null));
+  if (districts.size > 1) return null;
+  return {
+    provinceCode: areas[0].provinceCode,
+    districtCode: districts.size === 1 ? [...districts][0] : null,
+  };
+}
+
 const ENTRY_SELECT = `
   e.id, e.name, e.entry_type, e.phone, e.address, e.active,
   e.source_name, e.source_reference, e.source_retrieved_at, e.source_checksum,
@@ -355,21 +411,10 @@ export class SafetyDirectoryRepository {
     // vocabulary (safety_directory_area_alias). This table is independent of
     // directory-entry coverage rows, so the result is deterministic regardless
     // of how many entries cover a province or district.
-    const result = await this.db.query<{
-      province_code: string;
-      district_code: string | null;
-    }>(
-      `SELECT province_code, district_code
-       FROM safety_directory_area_alias
-       WHERE lower(btrim(alias_text)) = lower(btrim($1))
-       LIMIT 1`,
-      [value.trim()],
+    const result = await this.db.query<AreaAliasRow>(
+      `SELECT alias_text, province_code, district_code FROM safety_directory_area_alias`,
     );
-    if (result.rows.length !== 1) return null;
-    return {
-      provinceCode: result.rows[0].province_code,
-      districtCode: result.rows[0].district_code,
-    };
+    return resolveAreaAlias(value, result.rows);
   }
 
   private async replaceCoverage(

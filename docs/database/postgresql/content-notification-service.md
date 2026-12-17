@@ -598,7 +598,7 @@ Reviewed, deterministic vocabulary for resolving deliberately entered manual are
 | `id` | Immutable UUID for the vocabulary row. |
 | `alias_text` | Reviewed province or district spelling; a normalized case-insensitive uniqueness rule ensures one area result per alias. |
 | `province_code` | Canonical province code returned by manual-area resolution. |
-| `district_code` | Canonical district code when the alias names a district; null for province-only aliases. |
+| `district_code` | Canonical district code when the alias names a district; null for province aliases and for pre-2025 district names that resolve to their province only (review1/13). |
 | `canonical` | Marks the preferred reviewed label for the area pair without changing lookup eligibility. |
 | `seed_key` | Optional unique controlled-release identifier used only by owner migrations. |
 | `created_at` | Immutable database UTC insertion instant. |
