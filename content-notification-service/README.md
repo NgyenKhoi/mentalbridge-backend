@@ -162,7 +162,7 @@ a compatibility repair path for accounts created before this consumer existed.
 - `POST /internal/v1/resource-eligibility:resolve` — authenticated USER-context batch resolution for Care with exact-version outcomes and no content or moderation payload
 - `POST /internal/v1/resources/current-versions:resolve` — authenticated USER-context lookup of 1–50 unique resource IDs returning each current row version in request order (`null` only for a nonexistent ID); metadata only, never eligibility; DRAFT/ARCHIVED rows still report their version and database uncertainty is 503 with no partial result
 - MB-337 controlled-demo eligibility matrix — six explicit immutable `vi-VN` resource-version decisions with reviewed provenance and Care-compatible fixture evidence
-- `POST /api/v1/safety-directory:lookup` — public coarse-area lookup returning only active reviewed records verified within 90 days; no coordinates or proximity claim
+- `POST /api/v1/safety-directory:lookup` — public area or opt-in `nearLocation` lookup of CURRENT reviewed entries; location inputs are rounded to two decimals in memory and never logged/stored. Near results carry `distanceKm`, rank at most 20 coordinate-bearing facilities by haversine distance then UUID, and append CURRENT nationwide entries with null distance. Area results retain existing ordering and wording.
 - `/api/v1/safety-directory/admin/entries` — ADMIN-only create, review/verify/activate, update/invalidate, deactivate, and audit-preserving lifecycle
 
 - `GET /health/live` — liveness without a database dependency

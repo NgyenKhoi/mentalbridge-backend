@@ -215,7 +215,7 @@ backfilled or silently dual-written.
 
 ### Consent and access
 
-1. General privacy acceptance, L1 AI trò chuyện (`AI_PROCESSING` v2), dependent L2 AI dùng bối cảnh (`AI_CONTEXT_PROCESSING` v1), separate Voice v2, research-data consent, and specialist access are separate decisions. Existing current AI v2 grants remain L1-only; L2 is never backfilled. Withdrawal suspends dependent L2 without rewriting its decision; explicit L1 regrant restores a current true L2. See [ADR 0050](adr/0050-two-level-ai-consent.md).
+1. General privacy acceptance, L1 AI trò chuyện (`AI_PROCESSING` v2), dependent L2 AI dùng bối cảnh (`AI_CONTEXT_PROCESSING` v1), separate Voice v3 (ADR 0048 fixui-1218 amendment), research-data consent, and specialist access are separate decisions. Existing current AI v2 grants remain L1-only; L2 is never backfilled. Withdrawal suspends dependent L2 without rewriting its decision; explicit L1 regrant restores a current true L2. See [ADR 0050](adr/0050-two-level-ai-consent.md).
 2. Specialist grants are scoped: `ASSESSMENTS`, `RISK_SUMMARY`, `EMOTION_TRENDS`, `JOURNAL_ENTRIES`.
 3. Journal access should support selected-entry scope; "all past and future journals" must never be the quiet default.
 4. Revocation blocks new reads immediately but does not falsify historical audit records.

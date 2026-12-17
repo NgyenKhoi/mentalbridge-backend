@@ -27,7 +27,7 @@ MentalBridge must not combine these purposes into one broad toggle:
 | Deterministic assessment processing | `PRIVACY_POLICY` / `privacy-capstone-v3`; independent processing gate, never AI permission |
 | L1 — AI trò chuyện | `AI_PROCESSING` / `ai-processing-capstone-v2`; actively sent content and bounded eligible same-conversation memory only; current existing v2 grants remain valid without reconsent |
 | L2 — AI dùng bối cảnh | `AI_CONTEXT_PROCESSING` / `ai-context-processing-capstone-v1`; new independent grant for bounded approved personal context, effective only with current granted L1; no backfill |
-| Voice microphone/processing | Separate `AI_VOICE_PROCESSING` / `ai-voice-processing-capstone-v2`, plus effective L1; L2 cannot replace it or broaden Voice sources |
+| Voice microphone/processing | Separate `AI_VOICE_PROCESSING` / `ai-voice-processing-capstone-v3`, plus effective L1; L2 cannot replace it or broaden Voice sources |
 | Specialist sharing | Separate revocable subject/specialist/appointment/snapshot/purpose/window grant |
 | Research use | Deferred; `RESEARCH_DATA` remains unavailable |
 | Marketing notification | Deferred; `MARKETING_NOTIFICATION` remains unavailable |
@@ -71,15 +71,17 @@ encryption, quotas, public-catalogue suggestions and Care decision authority sta
 
 ### Current Voice consent boundary
 
-The implemented Voice v2 boundary follows
+The implemented Voice v3 boundary follows
 [ADR 0046](../adr/0046-ai-voice-companion-contract.md) as amended by
 [ADR 0048](../adr/0048-opt-in-text-voice-context.md). Voice requires L1 and its
-separate immutable `ai-voice-processing-capstone-v2` notice, entitlement/quota and
+separate immutable `ai-voice-processing-capstone-v3` notice, entitlement/quota and
 fresh owner/session authority at admission, reconnect, renewal, every generation
 and publication. The explicitly selected Text handoff remains bounded to eligible
 empty-kind pairs; L2 unlocks no further Voice source. Withdrawal follows existing
-current-call cutoff and RAM purge. Voice v1 is historical; the v2 notice and
-reacceptance rules are unchanged. Voice metadata's separate 30-day bound does not
+current-call cutoff and RAM purge. Voice v1/v2 are historical. The fixui-1218 amendment requires fresh v3
+consent and allows at most four eligible Text pairs / 4,000 UTF-8 bytes, sharing
+eight pairs / 6,000 UTF-8 bytes with the current call (oldest trimmed first).
+Historical notices and exact decision replays keep their original versions. Voice metadata's separate 30-day bound does not
 rewrite assessment, text-history or Care decision retention.
 
 ### Immutable L2 disclosure text

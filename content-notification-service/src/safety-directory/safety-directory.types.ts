@@ -17,6 +17,9 @@ export interface SafetyDirectoryRow {
   readonly entry_type: SafetyDirectoryEntryType;
   readonly phone: string;
   readonly address: string | null;
+  readonly latitude: number | null;
+  readonly longitude: number | null;
+  readonly distance_km?: number | null;
   readonly active: boolean;
   readonly source_name: string;
   readonly source_reference: string;
@@ -35,6 +38,7 @@ export interface SafetyDirectoryRow {
 }
 
 export interface SafetyDirectoryPublicEntry {
+  readonly distanceKm: number | null;
   readonly directoryEntryId: string;
   readonly name: string;
   readonly type: SafetyDirectoryEntryType;
@@ -48,6 +52,7 @@ export interface SafetyDirectoryPublicEntry {
 }
 
 export interface SafetyDirectoryAdminEntry {
+  readonly location: { readonly latitude: number; readonly longitude: number } | null;
   readonly directoryEntryId: string;
   readonly recordVersion: number;
   readonly name: string;
@@ -72,7 +77,7 @@ export interface SafetyDirectoryAdminEntry {
 
 export interface SafetyDirectoryLookupResponse {
   readonly state: SafetyDirectoryLookupState;
-  readonly wording: 'Cơ sở trong khu vực đã chọn';
+  readonly wording: 'Cơ sở trong khu vực đã chọn' | 'Cơ sở gần vị trí bạn chia sẻ';
   readonly resolvedProvinceCode: string | null;
   readonly resolvedDistrictCode: string | null;
   readonly entries: SafetyDirectoryPublicEntry[];

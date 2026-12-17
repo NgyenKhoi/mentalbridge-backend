@@ -70,6 +70,30 @@ async function token(roles: string[]) {
 }
 
 describe('safety directory HTTP boundary', () => {
+  it('accepts a public near lookup and never echoes coordinates', async () => {
+    vi.mocked(repository.lookup).mockResolvedValueOnce({ area: null, entries: [] });
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/safety-directory:lookup')
+      .send({ nearLocation: { latitude: 10.77777, longitude: 106.66666 } })
+      .expect(200)
+      .expect('Cache-Control', 'no-store');
+    expect(response.body).toMatchObject({
+      state: 'EMPTY',
+      wording: 'Cơ sở gần vị trí bạn chia sẻ',
+      resolvedProvinceCode: null,
+    });
+    expect(JSON.stringify(response.body)).not.toMatch(/latitude|longitude|10.77777|106.66666/);
+  });
+
+  it('rejects invalid near coordinates without exposing values in Problem Details', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/safety-directory:lookup')
+      .send({ nearLocation: { latitude: 90.12345, longitude: 180.54321 } })
+      .expect(422)
+      .expect('Cache-Control', 'no-store');
+    expect(JSON.stringify(response.body)).not.toMatch(/90.12345|180.54321/);
+    expect(repository.lookup).not.toHaveBeenCalled();
+  });
   it('keeps coarse lookup public and prevents caching', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/safety-directory:lookup')

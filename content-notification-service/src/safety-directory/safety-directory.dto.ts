@@ -26,12 +26,20 @@ export const SafetyDirectoryCoverageSchema = z
     }
   });
 
+export const SafetyDirectoryLocationSchema = z
+  .object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+  })
+  .strict();
+
 export const SafetyDirectoryEntryWriteSchema = z
   .object({
     name: trimmed(200),
     type: z.enum(['FACILITY', 'HOTLINE']),
     phone: trimmed(64),
     address: nullableTrimmed(500),
+    location: SafetyDirectoryLocationSchema.nullable().optional(),
     coverage: z.array(SafetyDirectoryCoverageSchema).min(1).max(100),
     sourceName: trimmed(200),
     sourceReference: trimmed(2000),
@@ -54,15 +62,17 @@ export const SafetyDirectoryLookupSchema = z
     provinceCode: trimmed(32).optional(),
     districtCode: trimmed(32).optional(),
     manualLocation: trimmed(120).optional(),
+    nearLocation: SafetyDirectoryLocationSchema.optional(),
   })
   .strict()
   .superRefine((lookup, context) => {
     const selected = lookup.provinceCode !== undefined;
     const manual = lookup.manualLocation !== undefined;
-    if (selected === manual) {
+    const near = lookup.nearLocation !== undefined;
+    if (Number(selected) + Number(manual) + Number(near) !== 1) {
       context.addIssue({
         code: 'custom',
-        message: 'provide exactly one of provinceCode or manualLocation',
+        message: 'provide exactly one of provinceCode, manualLocation or nearLocation',
       });
     }
     if (lookup.districtCode !== undefined && !selected) {

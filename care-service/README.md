@@ -32,7 +32,7 @@ Saved-brief AI enqueue requires effective L2 before loading personal draft sourc
 the async worker checks it before assembling and sending every attempt, including
 retry. Refusal leaves no suggestion and the existing deterministic brief stays
 available. Successful new suggestions cite the current L2 version. Voice remains
-L1 plus independent Voice v2 with no additional source access from L2.
+L1 plus independent Voice v3 (ADR 0048 fixui-1218 amendment) with no additional source access from L2.
 
 Migration `033-ai-consent-levels.sql` (`care-034-ai-consent-levels`) only expands
 the consent type constraint and preserves all rows/checksums, without backfill.
@@ -84,14 +84,14 @@ is [care-service-v1.yaml](../contracts/openapi/care-service-v1.yaml). Journal
 voice admission, media, worker execution and actual voice enablement remain
 separate downstream work.
 
-MB-790 advances `AI_VOICE_PROCESSING` to the immutable Vietnamese
+Historically, MB-790 advanced `AI_VOICE_PROCESSING` to the immutable Vietnamese
 `ai-voice-processing-capstone-v2` notice, published 2026-11-02. Existing
-`AI_PROCESSING` v2 is unchanged. Every former Voice v1 user must accept Voice v2
+`AI_PROCESSING` v2 is unchanged. At that time, every former Voice v1 user had to accept Voice v2
 before a new call; the historical v1 resource/decisions are retained without
 backfill. The v2 notice permits optional, explicit continuation from one selected
 Text conversation, or a call with zero Text context. The selected snapshot is
-at most two eligible recent pairs; pairs that used personal source context are
-excluded. Journal enforces the combined current-call bound of four pairs/2,000
+now at most four eligible recent pairs under fixui-1218; pairs that used personal source context are
+excluded. Journal enforces the combined current-call bound of eight pairs/6,000
 UTF-8 bytes and the existing counted 1,900-input-token ceiling, then purges the
 RAM snapshot on end/withdrawal. Consent alone never attaches context, authorizes
 another conversation, starts media or expands access to Journal, assessments,
@@ -841,3 +841,24 @@ day 14 during review. Legacy plans omit it. activatedAt retains its existing
 current-period meaning. Frontend regenerates care-service-v1.yaml and forwards
 currentDay to Content supportPlan.currentDay for the current resource journey.
 No persisted state, event or migration changes.
+
+## fixui-1218 screening detail and Voice consent v3
+
+Combined meaning evidence now includes optional `bandExplanation`,
+`bandExplanationContentVersion` and `answerHighlights` (frequent/fine lists).
+Care's draft catalogue and item labels are documented verbatim in
+`docs/policies/combined-screening-meaning-draft-v1.md`; owner copy review is pending.
+Reads use the original owned or session-authorized assessment answers, exclude
+PHQ-9 item 9 and keep existing independent safety behavior.
+
+Current Voice disclosure/authorization requires `ai-voice-processing-capstone-v3`,
+published 2026-12-18, for four selected Text pairs / 4,000 UTF-8 bytes. V1/v2
+notices and decisions are retained; fresh grants require v3, exact historical
+replays remain non-current and changed-version key reuse conflicts. No database
+shape change or migration is needed. `origin/dev` ended at file 038 / changeset
+care-039 when checked; no new changeset number is consumed.
+
+Web consumer: `D:/mb-fixui2/mentalbridge` must run `npm run contracts:sync` with
+`CARE_OPENAPI_SOURCE=D:/mb-fixui2-be/contracts/openapi/care-service-v1.yaml` and
+`JOURNAL_AI_OPENAPI_SOURCE=D:/mb-fixui2-be/contracts/openapi/journal-ai-service-v1.yaml`
+before adapting the result card and Voice v3 consent.

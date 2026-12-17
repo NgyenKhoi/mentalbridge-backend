@@ -43,7 +43,7 @@ public class VoiceConsentController {
 			@RequestHeader("Idempotency-Key") @Pattern(regexp = UUID_PATTERN) String idempotencyKey,
 			@RequestBody String body) {
 		var command = object(body, Set.of("consentVersion", "granted"));
-		if (!Set.of(VoiceConsentService.VERSION, VoiceConsentService.LEGACY_VERSION).contains(text(command, "consentVersion"))
+		if (!VoiceConsentService.REPLAYABLE_VERSIONS.contains(text(command, "consentVersion"))
 				|| !command.path("granted").isBoolean()) {
 			throw invalid();
 		}

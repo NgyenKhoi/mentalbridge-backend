@@ -110,7 +110,7 @@ void test("Voice HTTP boundary isolates JWT/USER checks, no-store and current-ow
               ...binding,
               aiProcessingGranted: true,
               voiceProcessingGranted: voiceGranted,
-              voiceConsentVersion: "ai-voice-processing-capstone-v2",
+              voiceConsentVersion: "ai-voice-processing-capstone-v3",
               authorized: voiceGranted,
             },
             entitlement: {

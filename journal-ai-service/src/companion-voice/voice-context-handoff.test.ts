@@ -230,7 +230,7 @@ void test("120-second expiry, process affinity and missing session RAM cannot si
   }, code("STALE_ATTEMPT"));
 });
 
-void test("selection is at most two recent pairs, stops at private-context provenance and never decrypts excluded messages", async () => {
+void test("selection stops at private-context provenance before decrypting excluded messages", async () => {
   const f = fixture();
   f.add("EXCLUDED_PRIVATE_SOURCE", "Không được chuyển.", true);
   f.add("Chủ đề gần đây", "Mình lắng nghe.");
@@ -249,7 +249,7 @@ void test("selection is at most two recent pairs, stops at private-context prove
 void test("oversized latest pair is not silently truncated or skipped to an older topic; disabled means no read", async () => {
   const f = fixture();
   f.add("Ngắn", "Mình nghe.");
-  f.add("ắ".repeat(800), "Mình nghe.");
+  f.add("ắ".repeat(1400), "Mình nghe.");
   await assert.rejects(
     f.handoffs.prepare(f.owner, f.id),
     code("INVALID_REQUEST"),
@@ -263,6 +263,70 @@ void test("preparation limits each owner to four live tickets and releases expir
   await assert.rejects(f.handoffs.prepare(f.owner, f.id), code("RATE_LIMITED"));
   f.advance(120000);
   assert.equal((await f.handoffs.prepare(f.owner, f.id)).selectedPairs, 1);
+});
+
+void test("the latest four complete pairs are preserved in questionnaire-independent conversation order", async () => {
+  const f = fixture();
+  for (let n = 1; n <= 6; n++)
+    f.add(`Câu hỏi ${String(n)}`, `Trả lời ${String(n)}`);
+  const ticket = await f.handoffs.prepare(f.owner, f.id);
+  const prepared = await f.handoffs.resolve(f.owner, ticket.handoffToken);
+  assert.equal(ticket.selectedPairs, 4);
+  assert.deepEqual(
+    prepared.pairs,
+    [3, 4, 5, 6].map((n) => ({
+      user: `Câu hỏi ${String(n)}`,
+      assistant: `Trả lời ${String(n)}`,
+    })),
+  );
+});
+
+void test("three Vietnamese pairs around 1.9 KB fit whole, and UTF-8 JSON framing enforces the 4000-byte boundary", async () => {
+  const f = fixture();
+  const expected = [1, 2, 3].map((n) => ({
+    user: `Câu ${String(n)} ${"ắ".repeat(100)}`,
+    assistant: "Mình đang lắng nghe. ".repeat(12),
+  }));
+  for (const p of expected) f.add(p.user, p.assistant);
+  const size = Buffer.byteLength(JSON.stringify(expected), "utf8");
+  assert.ok(size > 1800 && size < 2200);
+  const ticket = await f.handoffs.prepare(f.owner, f.id);
+  assert.equal(ticket.selectedPairs, 3);
+  assert.deepEqual(
+    (await f.handoffs.resolve(f.owner, ticket.handoffToken)).pairs,
+    expected,
+  );
+
+  const boundary = fixture();
+  const emptyPair = { user: "", assistant: "" };
+  const exactPair = {
+    ...emptyPair,
+    user: "x".repeat(4000 - Buffer.byteLength(JSON.stringify([emptyPair]))),
+  };
+  boundary.add(exactPair.user, exactPair.assistant);
+  assert.equal(
+    (await boundary.handoffs.prepare(boundary.owner, boundary.id))
+      .selectedPairs,
+    1,
+  );
+  const over = fixture();
+  over.add(exactPair.user + "ắ", exactPair.assistant);
+  await assert.rejects(
+    over.handoffs.prepare(over.owner, over.id),
+    code("INVALID_REQUEST"),
+  );
+});
+
+void test("an older oversized pair stops selection while newer complete pairs survive within 4000 bytes", async () => {
+  const f = fixture();
+  f.add("ắ".repeat(1000), "Nội dung trước");
+  f.add("ắ".repeat(500), "Nội dung gần đây");
+  f.add("Câu cuối", "Trả lời cuối");
+  const ticket = await f.handoffs.prepare(f.owner, f.id);
+  const prepared = await f.handoffs.resolve(f.owner, ticket.handoffToken);
+  assert.equal(ticket.selectedPairs, 2);
+  assert.equal(prepared.pairs[0]?.user, "ắ".repeat(500));
+  assert.ok(Buffer.byteLength(JSON.stringify(prepared.pairs)) <= 4000);
 });
 
 for (const kind of [

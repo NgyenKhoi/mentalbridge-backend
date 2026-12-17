@@ -43,7 +43,7 @@ validation. The effective snapshot reads both streams at repeatable-read isolati
 | --- | --- |
 | `id` | Immutable UUID used to cite this exact consent decision in audit and REST results. |
 | `user_id` | Care-owned user profile that made the consent decision. |
-| `consent_type` | Stable independent platform-consent category. The generic API exposes `PRIVACY_POLICY`, `AI_PROCESSING` (L1 active conversation, current v2 grants remain valid) and `AI_CONTEXT_PROCESSING` (new L2 personal-context processing, v1). L2 requires effective L1; no L1 grant implies L2. `AI_VOICE_PROCESSING` retains its separate voice API and immutable v2 disclosure and requires L1 plus Voice, without L2. Research/marketing remain unavailable; specialist access uses a separate scoped grant. |
+| `consent_type` | Stable independent platform-consent category. The generic API exposes `PRIVACY_POLICY`, `AI_PROCESSING` (L1 active conversation, current v2 grants remain valid) and `AI_CONTEXT_PROCESSING` (new L2 personal-context processing, v1). L2 requires effective L1; no L1 grant implies L2. `AI_VOICE_PROCESSING` retains its separate voice API and immutable v3 disclosure (v1/v2 historical) and requires L1 plus Voice, without L2. Research/marketing remain unavailable; specialist access uses a separate scoped grant. |
 | `policy_version` | Exact approved policy text/version accepted or refused so the decision remains reproducible. |
 | `granted` | Authoritative explicit decision value; false records a refusal or withdrawal. Raw true is not effective authorization: the latest decision must use the current version, and L2 additionally depends on effective L1. |
 | `evidence` | Minimized JSON object such as approved channel or document hash; never raw health content. |
