@@ -546,6 +546,8 @@ Versioned, administrator-reviewed facility or hotline contact owned by Content/N
 
 The partial lookup index begins with `active` and recent `verified_at`; coverage is joined through the area index. Ordering is by name and stable UUID, never distance.
 
+The fixui-1217 inventory seed (`review1/12_seed_safety_directory_reviewed_inventory.sql`) inserts eleven facilities with stable `seed_key` values and province coverage (01: five, 48: two, 79: four). It grants no review or publication: `active` is false and the review/verification actor and time fields remain null. Reapplying the seed does not overwrite an administrator's subsequent review or activation. Owner sign-off and an explicit ADMIN review/activation are required before public lookup can return these entries.
+
 ### `public.safety_directory_coverage`
 
 Reviewed coarse Vietnam coverage attached to the exact directory record version. No coordinates, precise user location, or inferred geocoding are stored.
