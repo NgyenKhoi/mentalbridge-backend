@@ -11,7 +11,8 @@ public record OpenAppointmentDisputeRequest(@NotNull ReasonCode reasonCode,
 		OUTCOME_INCORRECT,
 		PARTICIPATION_EVIDENCE_INCORRECT,
 		SESSION_DELIVERY_NOT_RECOGNIZED,
-		TECHNICAL_FAILURE
+		TECHNICAL_FAILURE,
+		SPECIALIST_CONDUCT
 	}
 
 	public enum EvidenceType {

@@ -25,3 +25,13 @@ When a terminal consumed/forfeited credit is released, Consultation appends an
 The original terminal ledger event remains immutable. Open and resolve commands
 are idempotent and transactionally local; unavailable external services cannot
 change the result.
+
+## Amendment 2026-12-17: specialist conduct and user evidence images
+
+Owner-approved (fixui-1217 N4). The user, never the specialist, may open the
+dispute with reason `SPECIALIST_CONDUCT`. While a dispute the user opened is
+`OPEN`, the user may attach up to three JPEG/PNG/WebP images of at most 5 MiB
+each. This narrows the "never stores raw content" rule above for these
+user-chosen images only: they are kept in authenticated private storage, shown
+only to the submitting user and ADMIN through five-minute signed links, never
+to the specialist, and never logged. Resolution outcomes are unchanged.

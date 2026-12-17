@@ -405,6 +405,10 @@ The legacy headings below route directly to the corresponding owner sections. Re
 
 [Open field definitions](postgresql/consultation-service.md#consultationappointment_dispute).
 
+### `consultation.appointment_dispute_evidence_image`
+
+[Open field definitions](postgresql/consultation-service.md#consultationappointment_dispute_evidence_image).
+
 ### `consultation.specialist_client_continuity_audit`
 
 [Open field definitions](postgresql/consultation-service.md#consultationspecialist_client_continuity_audit).

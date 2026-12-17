@@ -358,7 +358,7 @@ MB-619's one-per-appointment dispute aggregate. It stores only operational reaso
 | `id` / `appointment_id` | Stable dispute identity and unique contested appointment. |
 | `appointment_version` | Exact appointment version observed when the dispute opened. |
 | `opened_by_account_id` / `opened_by_role` | Server-authenticated participant provenance; role is `USER` or assigned `SPECIALIST`. |
-| `reason_code` | Stable bounded operational reason; never free-text session content. |
+| `reason_code` | Stable bounded operational reason; never free-text session content. `SPECIALIST_CONDUCT` is accepted only when `opened_by_role` is `USER` (changeset `20261217090000`). |
 | `evidence_type` / `evidence_occurred_at` | Optional minimized operational metadata identifying an access, connection, or provider fact and its occurrence time. |
 | `opened_at` / `eligible_until` | Server timestamps proving the command was accepted inside the 24-hour post-settlement window. |
 | `status` | `OPEN` gates future earning eligibility; `RESOLVED` is immutable. |
@@ -369,6 +369,20 @@ MB-619's one-per-appointment dispute aggregate. It stores only operational reaso
 | `credit_action` | Exact `NONE`, `ALREADY_AVAILABLE`, or `ADJUSTED_RELEASED` result. |
 | `open_idempotency_key` / `resolution_idempotency_key` | Stable command identities for replay-safe open and resolution. |
 | `created_at` / `updated_at` / `version` | UTC persistence timestamps and optimistic resolution version. |
+
+### `consultation.appointment_dispute_evidence_image`
+
+Up to three user-attached JPEG/PNG/WebP evidence images (at most 5 MiB each) for an `OPEN` dispute the user opened (changeset `20261217090000`). Originals live in authenticated private Cloudinary storage under `appointment-disputes/<disputeId>/<imageId>`; only the submitting user and ADMIN receive five-minute signed links, never the specialist. The service locks the dispute row before counting so concurrent uploads cannot exceed three.
+
+| Field | Purpose |
+| --- | --- |
+| `id` / `dispute_id` | Stable image identity and owning dispute. |
+| `uploaded_by_account_id` | Server-authenticated submitting user. |
+| `media_type` / `file_bytes` | Type detected from file content and stored size; checked `image/jpeg`, `image/png`, `image/webp`, 1..5242880 bytes. |
+| `content_sha256` | Content digest so an idempotent replay with a different file is rejected. |
+| `storage_key` / `storage_format` | Private provider object key (unique) and format used to sign view links; never returned or logged. |
+| `idempotency_key` | Upload command identity, unique per submitting user. |
+| `created_at` | UTC upload time. |
 
 ### `consultation.specialist_client_continuity_audit`
 
