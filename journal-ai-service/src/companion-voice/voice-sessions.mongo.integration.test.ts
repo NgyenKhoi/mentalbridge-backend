@@ -186,7 +186,7 @@ void test("Voice media lifecycle remains atomic, fenced and content-free on real
                 aiProcessingGranted: aiConsent,
                 voiceProcessingGranted: voiceConsent,
                 authorized: aiConsent && voiceConsent,
-                voiceConsentVersion: "ai-voice-processing-capstone-v2" as const,
+                voiceConsentVersion: "ai-voice-processing-capstone-v3" as const,
               },
               entitlement: {
                 ...binding,

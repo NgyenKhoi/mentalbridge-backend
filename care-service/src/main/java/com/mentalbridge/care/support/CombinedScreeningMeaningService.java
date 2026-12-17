@@ -23,12 +23,14 @@ public class CombinedScreeningMeaningService {
 	private final SupportEvaluationRepository evaluations;
 	private final SupportRoutingPolicy routing;
 	private final DraftCombinedScreeningMeaningCatalog catalog;
+	private final DraftScreeningBandExplanationCatalog bandCatalog;
 
 	public CombinedScreeningMeaningService(SupportEvaluationRepository evaluations, SupportRoutingPolicy routing,
-			DraftCombinedScreeningMeaningCatalog catalog) {
+			DraftCombinedScreeningMeaningCatalog catalog, DraftScreeningBandExplanationCatalog bandCatalog) {
 		this.evaluations = evaluations;
 		this.routing = routing;
 		this.catalog = catalog;
+		this.bandCatalog = bandCatalog;
 	}
 
 	@Transactional(readOnly = true)
@@ -55,7 +57,8 @@ public class CombinedScreeningMeaningService {
 				episode == null ? null : episode.getEpisodeId(), episode == null ? null : episode.getPurpose(),
 				episode == null ? null : episode.getCompletedAt(), episode == null ? null : episode.getSupportEvaluationId(),
 				episode == null ? null : episode.getSupportGuideId(),
-				List.of(view(phq9), view(gad7)), evaluation.supportTier(),
+				List.of(withBandDetails(view(phq9), evaluations.findAnswers(userId, phq9.assessmentId())),
+						withBandDetails(view(gad7), evaluations.findAnswers(userId, gad7.assessmentId()))), evaluation.supportTier(),
 				new BaseMeaningView(base.code(), base.text(), base.rationale(), base.supportTier()),
 				priority(evaluation.supportTier()),
 				new SupportEvaluationService.NextStep(guidance.code(), guidance.contentVersion(), guidance.text(),
@@ -120,6 +123,15 @@ public class CombinedScreeningMeaningService {
 				evidence.scoringVersion(), evidence.totalScore(), evidence.screeningLevel(), evidence.safetyStatus());
 	}
 
+	EvidenceView withBandDetails(EvidenceView evidence, List<SupportEvaluationRepository.AnswerRow> answers) {
+		return new EvidenceView(evidence.assessmentId(), evidence.instrument(), evidence.questionnaireVersion(),
+				evidence.scoringVersion(), evidence.totalScore(), evidence.screeningLevel(), evidence.safetyStatus(),
+				bandCatalog.explanation(evidence.instrument(), evidence.screeningLevel()),
+				DraftScreeningBandExplanationCatalog.CONTENT_VERSION,
+				bandCatalog.highlights(evidence.instrument(), answers.stream()
+						.map(answer -> new DraftScreeningBandExplanationCatalog.Answer(answer.getItemNumber(), answer.getAnswerValue())).toList()));
+	}
+
 	ApiException unavailable() {
 		return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "COMBINED_SCREENING_MEANING_UNAVAILABLE",
 				"The saved screening context cannot provide a compatible combined meaning");
@@ -133,6 +145,13 @@ public class CombinedScreeningMeaningService {
 			SupportTier supportTier, BaseMeaningView baseMeaning, PresentationPriority presentationPriority,
 			SupportEvaluationService.NextStep nextStep, String safetyGuidance, String disclaimerCode, String disclaimer) { }
 	public record EvidenceView(UUID assessmentId, String instrument, String questionnaireVersion, String scoringVersion,
-			int totalScore, ScreeningLevel screeningLevel, SafetyStatus safetyStatus) { }
+			int totalScore, ScreeningLevel screeningLevel, SafetyStatus safetyStatus, String bandExplanation,
+			String bandExplanationContentVersion, DraftScreeningBandExplanationCatalog.AnswerHighlights answerHighlights) {
+		public EvidenceView(UUID assessmentId, String instrument, String questionnaireVersion, String scoringVersion,
+				int totalScore, ScreeningLevel screeningLevel, SafetyStatus safetyStatus) {
+			this(assessmentId, instrument, questionnaireVersion, scoringVersion, totalScore, screeningLevel, safetyStatus,
+					null, null, null);
+		}
+	}
 	public record BaseMeaningView(String code, String text, String rationale, SupportTier supportTier) { }
 }

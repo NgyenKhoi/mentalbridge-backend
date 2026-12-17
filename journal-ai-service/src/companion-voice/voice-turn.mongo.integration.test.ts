@@ -306,7 +306,7 @@ void test("guarded Voice turns keep current-call content in RAM and fence paid e
                   voiceProcessingGranted: voice,
                   authorized: ai && voice,
                   voiceConsentVersion:
-                    "ai-voice-processing-capstone-v2" as const,
+                    "ai-voice-processing-capstone-v3" as const,
                 },
                 entitlement: {
                   ...binding,
@@ -1622,12 +1622,12 @@ void test("guarded Voice turns keep current-call content in RAM and fence paid e
           const sentCount = Array.isArray(sent)
             ? sent.length
             : sent.selectedText.length + sent.currentCall.length;
-          assert.ok(sentCount <= 4);
+          assert.ok(sentCount <= 8);
           assert.ok(
             Buffer.byteLength(outgoing, "utf8") +
               Buffer.byteLength(text, "utf8") +
               128 <=
-              2000,
+              6000,
           );
           const contexts: unknown = Reflect.get(f.left.turns, "contexts");
           assert.ok(contexts instanceof Map);
@@ -1637,12 +1637,12 @@ void test("guarded Voice turns keep current-call content in RAM and fence paid e
               textPairs: z.array(pair),
             })
             .parse(contexts.get(f.active.id));
-          assert.ok(retained.textPairs.length + retained.pairs.length <= 4);
+          assert.ok(retained.textPairs.length + retained.pairs.length <= 8);
           const content = retained.textPairs.length
             ? { selectedText: retained.textPairs, currentCall: retained.pairs }
             : retained.pairs;
           assert.ok(
-            Buffer.byteLength(JSON.stringify(content), "utf8") + 128 <= 2000,
+            Buffer.byteLength(JSON.stringify(content), "utf8") + 128 <= 6000,
           );
         }
         await f.left.sessions.end(f.owner, f.active.id, randomUUID());
@@ -1651,20 +1651,34 @@ void test("guarded Voice turns keep current-call content in RAM and fence paid e
   );
 
   await t.test(
-    "a long Vietnamese current input trims selected Text before provider work without exceeding the shared byte cap",
+    "a long Vietnamese current input now preserves selected Text within the expanded shared byte cap",
     async () => {
       const f = await fixture(false, true);
       const text = "Tôi ".repeat(360).trim();
       assert.ok(Buffer.byteLength(text, "utf8") > 1700);
       await f.generate(f.input(1, text));
       assert.equal(f.calls(), 1);
-      assert.equal(f.contexts[0], "[]");
+      const outgoing = f.contexts[0];
+      assert.ok(outgoing);
+      assert.ok(outgoing.includes("selectedText"));
       assert.ok(
-        Buffer.byteLength(f.contexts[0], "utf8") +
+        Buffer.byteLength(outgoing, "utf8") +
           Buffer.byteLength(text, "utf8") +
           128 <=
-          2000,
+          6000,
       );
+      await f.left.sessions.end(f.owner, f.active.id, randomUUID());
+    },
+  );
+
+  await t.test(
+    "oldest Text is discarded before a large older spoken turn even when dropping that turn frees room",
+    async () => {
+      const f = await fixture(false, true);
+      await f.generate(f.input(1, "ắ".repeat(1800)));
+      assert.ok(f.contexts[0]?.includes("selectedText"));
+      await f.generate(f.input(2, "ắ".repeat(200)));
+      assert.equal(f.contexts[1], "[]");
       await f.left.sessions.end(f.owner, f.active.id, randomUUID());
     },
   );
@@ -1747,8 +1761,8 @@ void test("guarded Voice turns keep current-call content in RAM and fence paid e
       assert.ok(f.contexts[1]?.includes(text));
       for (const context of f.contexts) {
         const pairs = JSON.parse(context) as unknown[];
-        assert.ok(pairs.length <= 4);
-        assert.ok(Buffer.byteLength(context, "utf8") < 2000);
+        assert.ok(pairs.length <= 8);
+        assert.ok(Buffer.byteLength(context, "utf8") < 6000);
       }
       const snapshot = JSON.stringify(
         await f.db

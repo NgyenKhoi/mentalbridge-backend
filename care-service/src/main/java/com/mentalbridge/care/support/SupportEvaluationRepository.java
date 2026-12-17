@@ -29,6 +29,26 @@ interface SupportEvaluationRepository extends JpaRepository<SupportEvaluationEnt
 			""", nativeQuery = true)
 	Optional<EvidenceRow> findEvidenceRow(@Param("userId") UUID userId, @Param("assessmentId") UUID assessmentId);
 
+	@Query(value = """
+			select q.item_number as "itemNumber", a.answer_value as "answerValue"
+			from assessment_submission s
+			join assessment_answer a on a.submission_id = s.id and a.definition_id = s.definition_id
+			join questionnaire_question q on q.id = a.question_id and q.definition_id = a.definition_id
+			where s.user_id = :userId and s.id = :assessmentId and s.voided_at is null
+			order by q.item_number
+			""", nativeQuery = true)
+	List<AnswerRow> findAnswers(@Param("userId") UUID userId, @Param("assessmentId") UUID assessmentId);
+
+	@Query(value = """
+			select q.item_number as "itemNumber", a.answer_value as "answerValue"
+			from assessment_submission s
+			join assessment_answer a on a.submission_id = s.id and a.definition_id = s.definition_id
+			join questionnaire_question q on q.id = a.question_id and q.definition_id = a.definition_id
+			where s.anonymous_session_id = :sessionId and s.id = :assessmentId and s.voided_at is null
+			order by q.item_number
+			""", nativeQuery = true)
+	List<AnswerRow> findAnonymousAnswers(@Param("sessionId") UUID sessionId, @Param("assessmentId") UUID assessmentId);
+
 	default Optional<Evidence> findEvidence(UUID userId, UUID assessmentId) {
 		return findEvidenceRow(userId, assessmentId).map(row -> new Evidence(row.getAssessmentId(),
 				row.getDefinitionId(), row.getVoidedAt(), row.getInstrument(), row.getQuestionnaireVersion(),
@@ -171,6 +191,11 @@ interface SupportEvaluationRepository extends JpaRepository<SupportEvaluationEnt
 		String getScoringVersion();
 		String getSafetyStatus();
 		String getSafetyPolicyVersion();
+	}
+
+	interface AnswerRow {
+		int getItemNumber();
+		int getAnswerValue();
 	}
 
 	interface CombinedMeaningEpisodeRow {

@@ -37,7 +37,10 @@
     "requestTimeoutSeconds": 10,
     "startAttemptsPerMinute": 3,
     "startAttemptsPerDay": 10,
-    "maxContextTurnPairs": 4,
+    "maxContextTurnPairs": 8,
+    "maxContextBytes": 6000,
+    "maxSelectedTextPairs": 4,
+    "maxSelectedTextBytes": 4000,
     "maxContextTokens": 2000,
     "maxFinalTranscriptCharacters": 2000,
     "maxSpokenReplyCharacters": 1000

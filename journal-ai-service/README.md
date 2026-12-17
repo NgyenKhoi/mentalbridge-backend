@@ -93,7 +93,7 @@ uncertainty refuses dispatch and releases the quota reservation. Clearing source
 selection needs no consent; selecting sources requires L2 and owner validation.
 All existing context kinds are personal; the public Resource catalogue is separate.
 
-Voice continues to require L1 plus Voice v2, current entitlement, quota and lease
+Voice continues to require L1 plus Voice v3 (fixui-1218 amendment), current entitlement, quota and lease
 authority. Its explicit bounded Text handoff still accepts only empty-kind pairs;
 L2 does not expand Voice sources. Existing encrypted shapes and validators are
 unchanged, so this story adds no Mongo migration or provider rollout.
@@ -262,16 +262,18 @@ stdout logs with synthetic replies belong outside the repository.
 
 Selected Text handoff is always available since MB-846d (no flag). It does
 not enable Voice admission or providers. Every caller needs current independent
-Voice v2 consent plus unchanged AI_PROCESSING. See
+Voice v3 consent plus unchanged L1 AI_PROCESSING. See
 [the accepted context amendment](../docs/adr/0048-opt-in-text-voice-context.md)
 and [implementation/rollback](../docs/story-mb-790-text-voice-handoff.md).
 
 Preparation accepts only an owner conversation ID. The signed 120-second ticket
 contains no content; admission consumes its HMAC once, revalidates the snapshot
-and binds at most two eligible pairs/1,200 bytes in RAM. Current-call context and
-selected Text share the existing bounds. Keep process affinity for preparation,
+and binds at most four eligible pairs/4,000 UTF-8 bytes in RAM. Current-call context
+and selected Text share eight pairs/6,000 UTF-8 bytes (including framing, input
+and the existing 128-byte reserve), oldest selected Text trimmed first. Runtime
+input-token authorization remains independently authoritative. Keep process affinity for preparation,
 admission and turns: RAM loss fails closed, without historical content recovery.
-Old v1 consent/replays stay historical. Existing quota and provider caps remain.
+Old v1/v2 consents and exact replays stay historical; callers must accept v3. Existing quota and provider caps remain.
 
 ## MB-762 scoped Voice provider
 
@@ -591,7 +593,7 @@ Journal process or turn routing affinity to the original context process;
 replica failover/restart never restores dialogue. A fresh call needs a fresh
 authorized session, not an automatic generation retry.
 
-Recent context is at most four current-call pairs and a conservative 2,000-byte
+Recent context shares eight selected Text/current-call pairs and a 6,000-byte
 UTF-8 allowance, including the current recognized text and serialization margin.
 Older pairs are dropped first; speech that cannot fit returns 422 before a claim
 or provider call, even below the structural 2,000-character ceiling. This admits

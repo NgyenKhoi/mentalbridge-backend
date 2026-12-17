@@ -34,6 +34,14 @@ class CombinedScreeningMeaningContractTests {
 				.doesNotContainKeys("totalScore", "compositeScore", "overallSeverity", "mentalHealthLevel", "answers", "aiOutput");
 		assertThat(((Schema<?>) schema.getProperties().get("contentVersion")).getConst())
 				.isEqualTo("mb-combined-screening-meaning-vi-vn-v1-draft.3");
+		var evidence = api.getComponents().getSchemas().get("CombinedScreeningMeaningEvidence");
+		assertThat(evidence.getProperties()).containsKeys("bandExplanation", "bandExplanationContentVersion", "answerHighlights");
+		assertThat(evidence.getRequired()).doesNotContain("bandExplanation", "bandExplanationContentVersion", "answerHighlights");
+		assertThat(((Schema<?>) evidence.getProperties().get("bandExplanationContentVersion")).getConst())
+				.isEqualTo("mb-screening-band-explanation-vi-vn-v1-draft.1");
+		var highlights = api.getComponents().getSchemas().get("ScreeningAnswerHighlights");
+		assertThat(highlights.getRequired()).containsExactlyInAnyOrder("frequent", "fine");
+		for (var property : highlights.getProperties().values()) assertThat(((Schema<?>) property).getMaxItems()).isEqualTo(4);
 		assertThat(api.getComponents().getSchemas().get("SupportEvaluation").getProperties())
 				.doesNotContainKeys("combinedMeaning", "baseMeaning", "presentationPriority", "presentationPolicyVersion");
 		var v2 = new OpenAPIV3Parser().readLocation(Path.of("..", "contracts", "openapi",
