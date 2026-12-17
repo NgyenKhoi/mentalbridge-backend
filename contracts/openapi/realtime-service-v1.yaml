@@ -173,6 +173,9 @@ paths:
       tags: [Appointment message moderation]
       operationId: reportAppointmentMessage
       summary: Report an existing appointment message as an eligible participant
+      description: >-
+        A message its author already deleted stays reportable; the retained
+        encrypted body is held for the administrator detail read.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/ConversationId"
