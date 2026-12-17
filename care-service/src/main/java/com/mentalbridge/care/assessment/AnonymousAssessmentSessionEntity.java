@@ -27,6 +27,12 @@ class AnonymousAssessmentSessionEntity {
 
 	private Instant createdAt;
 
+	private UUID claimedByUserId;
+
+	private Instant claimedAt;
+
+	private UUID claimedScreeningEpisodeId;
+
 	protected AnonymousAssessmentSessionEntity() {
 	}
 
@@ -46,6 +52,21 @@ class AnonymousAssessmentSessionEntity {
 
 	Instant expiresAt() {
 		return expiresAt;
+	}
+
+	UUID claimedByUserId() {
+		return claimedByUserId;
+	}
+
+	UUID claimedScreeningEpisodeId() {
+		return claimedScreeningEpisodeId;
+	}
+
+	void claim(UUID userId, UUID screeningEpisodeId, Instant now) {
+		claimedByUserId = userId;
+		claimedScreeningEpisodeId = screeningEpisodeId;
+		claimedAt = now;
+		closedAt = now;
 	}
 
 	boolean unavailableAt(Instant now) {

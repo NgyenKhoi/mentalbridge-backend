@@ -75,6 +75,7 @@ class AssessmentFlowIntegrationTests extends CareTestProperties {
 			"GET /api/v1/home-next-step",
 			"POST /api/v1/screening-episodes/{episodeId}/assessments/{instrument}",
 			"POST /api/v1/screening-episodes/{episodeId}/support-evaluation",
+			"POST /api/v1/screening-episodes/anonymous-session-claims",
 			"POST /api/v1/screening-episodes/{episodeId}/support-guide",
 			"POST /api/v1/support-evaluations",
 			"GET /api/v1/support-evaluations",
