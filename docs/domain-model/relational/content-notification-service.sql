@@ -515,6 +515,8 @@ CREATE TABLE content.safety_directory_entry (
     entry_type varchar(16) NOT NULL,
     phone varchar(64) NOT NULL,
     address varchar(500),
+    latitude numeric(8,5) CHECK (latitude BETWEEN -90 AND 90),
+    longitude numeric(8,5) CHECK (longitude BETWEEN -180 AND 180),
     active boolean NOT NULL,
     source_name varchar(200) NOT NULL,
     source_reference varchar(2000) NOT NULL,
@@ -527,7 +529,8 @@ CREATE TABLE content.safety_directory_entry (
     seed_key varchar(128) UNIQUE,
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
-    record_version bigint NOT NULL
+    record_version bigint NOT NULL,
+    CHECK ((latitude IS NULL) = (longitude IS NULL))
 );
 
 CREATE TABLE content.safety_directory_coverage (

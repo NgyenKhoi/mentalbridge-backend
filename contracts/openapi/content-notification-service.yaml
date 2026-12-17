@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Content-Notification Service API
-  version: 1.13.0
+  version: 1.14.0
   description: >
     MentalBridge Content/Notification bounded context.
     Manages reviewed self-help resources, reviewed Vietnam safety-directory
@@ -1315,11 +1315,14 @@ paths:
     x-mentalbridge-status: implemented
     post:
       tags: [Safety directory]
-      summary: Resolve active reviewed current records for one deliberate coarse area
+      summary: Resolve CURRENT reviewed records for an area or opt-in location
       operationId: lookupSafetyDirectory
       description: >
         Public read-only owner lookup used by Care. Manual text is matched only
-        against reviewed area labels; no geocoding, proximity, or location sharing occurs.
+        against reviewed area labels. Alternatively nearLocation is rounded to two decimals
+        in memory for SQL haversine ordering; no user coordinates are logged, stored or
+        returned. At most 20 coordinate-bearing facilities precede CURRENT nationwide entries.
+        No geocoding or third-party location sharing occurs.
       requestBody:
         required: true
         content:
@@ -2167,6 +2170,13 @@ components:
         provinceName: { type: [string, "null"], minLength: 1, maxLength: 120 }
         districtCode: { type: [string, "null"], minLength: 1, maxLength: 32 }
         districtName: { type: [string, "null"], minLength: 1, maxLength: 120 }
+    SafetyDirectoryLocation:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
     SafetyDirectoryEntryWrite:
       type: object
       additionalProperties: false
@@ -2195,6 +2205,11 @@ components:
         sourceReference: { type: string, minLength: 1, maxLength: 2000 }
         sourceRetrievedAt: { type: string, format: date-time }
         sourceChecksum: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        location:
+          description: Facility coordinates; null clears them. Omission preserves location on PATCH. Every PATCH invalidates review.
+          oneOf:
+            - $ref: "#/components/schemas/SafetyDirectoryLocation"
+            - type: "null"
     SafetyDirectoryReviewState:
       type: string
       enum: [UNREVIEWED, CURRENT, STALE, INACTIVE]
@@ -2227,47 +2242,79 @@ components:
         sourceReference: { type: string }
         reviewedAt: { type: string, format: date-time }
         verifiedAt: { type: string, format: date-time }
+        distanceKm:
+          type: [number, "null"]
+          minimum: 0
+          description: Approximate great-circle kilometres for nearLocation results; null for area and nationwide entries.
     SafetyDirectoryAdminEntry:
-      allOf:
-        - $ref: "#/components/schemas/SafetyDirectoryPublicEntry"
-        - type: object
-          additionalProperties: true
-          required:
-            [
-              recordVersion,
-              active,
-              reviewState,
-              reviewedBy,
-              verifiedBy,
-              sourceRetrievedAt,
-              sourceChecksum,
-              seedKey,
-              createdAt,
-              updatedAt,
-            ]
-          properties:
-            recordVersion: { type: integer, format: int64, minimum: 0 }
-            active: { type: boolean }
-            reviewState:
-              { $ref: "#/components/schemas/SafetyDirectoryReviewState" }
-            reviewedBy: { type: [string, "null"], format: uuid }
-            verifiedBy: { type: [string, "null"], format: uuid }
-            sourceRetrievedAt: { type: string, format: date-time }
-            sourceChecksum:
-              { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
-            seedKey: { type: [string, "null"], maxLength: 128, readOnly: true }
-            createdAt: { type: string, format: date-time }
-            updatedAt: { type: string, format: date-time }
+      type: object
+      additionalProperties: false
+      required:
+        [
+          directoryEntryId,
+          recordVersion,
+          name,
+          type,
+          phone,
+          address,
+          location,
+          coverage,
+          active,
+          reviewState,
+          sourceName,
+          sourceReference,
+          sourceRetrievedAt,
+          sourceChecksum,
+          reviewedBy,
+          reviewedAt,
+          verifiedBy,
+          verifiedAt,
+          seedKey,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        directoryEntryId: { type: string, format: uuid }
+        recordVersion: { type: integer, format: int64, minimum: 0 }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/SafetyDirectoryEntryType" }
+        phone: { type: string }
+        address: { type: [string, "null"] }
+        location:
+          oneOf:
+            - $ref: "#/components/schemas/SafetyDirectoryLocation"
+            - type: "null"
+        coverage:
+          type: array
+          items: { $ref: "#/components/schemas/SafetyDirectoryCoverage" }
+        active: { type: boolean }
+        reviewState: { $ref: "#/components/schemas/SafetyDirectoryReviewState" }
+        sourceName: { type: string }
+        sourceReference: { type: string }
+        sourceRetrievedAt: { type: string, format: date-time }
+        sourceChecksum: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        reviewedBy: { type: [string, "null"], format: uuid }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        verifiedBy: { type: [string, "null"], format: uuid }
+        verifiedAt: { type: [string, "null"], format: date-time }
+        seedKey: { type: [string, "null"], maxLength: 128, readOnly: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     SafetyDirectoryLookupRequest:
       type: object
       additionalProperties: false
+      description: Exactly one location input. nearLocation is used once in memory, rounded to two decimals before querying, never logged, persisted or emitted in events.
       properties:
         provinceCode: { type: string, minLength: 1, maxLength: 32 }
         districtCode: { type: string, minLength: 1, maxLength: 32 }
         manualLocation: { type: string, minLength: 1, maxLength: 120 }
+        nearLocation: { $ref: "#/components/schemas/SafetyDirectoryLocation" }
       oneOf:
         - required: [provinceCode]
         - required: [manualLocation]
+        - required: [nearLocation]
+      dependentRequired:
+        districtCode: [provinceCode]
     SafetyDirectoryLookupState:
       type: string
       enum: [RESULTS, EMPTY, INVALID_AREA]
@@ -2278,12 +2325,15 @@ components:
         [state, wording, resolvedProvinceCode, resolvedDistrictCode, entries]
       properties:
         state: { $ref: "#/components/schemas/SafetyDirectoryLookupState" }
-        wording: { type: string, const: Cơ sở trong khu vực đã chọn }
+        wording:
+          type: string
+          enum: [Cơ sở trong khu vực đã chọn, Cơ sở gần vị trí bạn chia sẻ]
         resolvedProvinceCode: { type: [string, "null"] }
         resolvedDistrictCode: { type: [string, "null"] }
         entries:
           type: array
           maxItems: 100
+          description: Area results have at most 100 entries. nearLocation returns at most 20 coordinate-bearing facilities ordered by distance then UUID, followed by CURRENT nationwide entries with null distanceKm. With no eligible coordinate-bearing facilities, nearLocation returns EMPTY and no entries. Area codes are null for nearLocation.
           items: { $ref: "#/components/schemas/SafetyDirectoryPublicEntry" }
     LiveResponse:
       type: object

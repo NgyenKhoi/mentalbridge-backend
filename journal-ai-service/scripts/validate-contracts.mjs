@@ -618,7 +618,7 @@ const careContractPath = fileURLToPath(
 );
 const care = await SwaggerParser.validate(careContractPath);
 const careSchemas = care.components.schemas;
-assert.equal(care.info.version, "1.14.0");
+assert.equal(care.info.version, "1.15.0");
 assert.equal(contract.info.version, "1.24.0");
 assert.deepEqual(careSchemas.ConsentType.enum, [
   "PRIVACY_POLICY",

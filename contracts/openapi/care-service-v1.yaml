@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Care API
-  version: 1.14.0
+  version: 1.15.0
   description: |
     V1 contracts for the Care-owned profile, platform consent, and PHQ-9 foundation.
     Profile, consent, questionnaire, and assessment paths are implemented. Assessment
@@ -3293,13 +3293,16 @@ paths:
     post:
       tags: [Safety directory]
       operationId: lookupReviewedSafetyDirectory
-      summary: Return Care-owned safety fallback with optional current area-directory results
+      summary: Return Care-owned safety fallback with optional CURRENT area or nearby facilities
       description: |
         Positive PHQ-9 item 9 and the explicit help-now action enter this same
         flow. Calling this public endpoint is itself an explicit help-now action;
         the trigger value is presentation provenance and never a risk label.
         Care always returns local reviewed fallback even when Content is empty,
         malformed, timed out, circuit-open, or unavailable.
+        Exactly one of provinceCode, manualLocation or nearLocation is accepted.
+        nearLocation is validated and rounded to two decimals before forwarding;
+        user coordinates are never logged, persisted or returned.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -5055,18 +5058,31 @@ components:
       type: string
       description: Presentation provenance only; never a suicide-risk classification
       enum: [POSITIVE_ITEM_9, HELP_NOW]
+    CareSafetyDirectoryLocation:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
     CareSafetyDirectoryLookupRequest:
       type: object
       additionalProperties: false
+      description: Exactly one location input. nearLocation is rounded to two decimals for a single lookup; user coordinates never enter storage, logs, errors, analytics or events.
       required: [trigger]
       properties:
         trigger: { $ref: "#/components/schemas/SafetyDirectoryTrigger" }
         provinceCode: { type: string, minLength: 1, maxLength: 32 }
         districtCode: { type: string, minLength: 1, maxLength: 32 }
         manualLocation: { type: string, minLength: 1, maxLength: 120 }
+        nearLocation:
+          { $ref: "#/components/schemas/CareSafetyDirectoryLocation" }
       oneOf:
         - required: [trigger, provinceCode]
         - required: [trigger, manualLocation]
+        - required: [trigger, nearLocation]
+      dependentRequired:
+        districtCode: [provinceCode]
     CareSafetyDirectoryState:
       type: string
       enum: [RESULTS, EMPTY, INVALID_AREA, UNAVAILABLE]
@@ -5102,6 +5118,10 @@ components:
         sourceReference: { type: string }
         reviewedAt: { type: string, format: date-time }
         verifiedAt: { type: string, format: date-time }
+        distanceKm:
+          type: [number, "null"]
+          minimum: 0
+          description: Approximate great-circle kilometres for nearLocation results; null for area and nationwide entries.
     CareSafetyDirectoryLookupResponse:
       type: object
       additionalProperties: false
@@ -5110,7 +5130,9 @@ components:
       properties:
         trigger: { $ref: "#/components/schemas/SafetyDirectoryTrigger" }
         state: { $ref: "#/components/schemas/CareSafetyDirectoryState" }
-        areaWording: { type: string, const: Cơ sở trong khu vực đã chọn }
+        areaWording:
+          type: string
+          enum: [Cơ sở trong khu vực đã chọn, Cơ sở gần vị trí bạn chia sẻ]
         safetyGuidance:
           type: string
           const: Nếu bạn cảm thấy mình không an toàn hoặc có nguy cơ gây hại cho bản thân, hãy chủ động liên hệ dịch vụ khẩn cấp hoặc cơ sở y tế phù hợp tại khu vực của bạn.

@@ -27,6 +27,19 @@ const commandRecords = requiredMigration('5_add_resource_command_records.sql');
 const resourceEligibility = requiredMigration('6_add_resource_eligibility_v1.sql');
 const safetyDirectory = requiredMigration('7_add_safety_directory.sql');
 const safetyDirectoryAreaAlias = requiredMigration('8_add_safety_directory_area_alias.sql');
+const safetyDirectoryCoordinates = requiredMigration('35_add_safety_directory_coordinates.sql');
+assert.match(safetyDirectoryCoordinates, /ADD COLUMN latitude numeric\(8,5\)/);
+assert.match(safetyDirectoryCoordinates, /ADD COLUMN longitude numeric\(8,5\)/);
+assert.match(safetyDirectoryCoordinates, /ck_safety_directory_location_pair/);
+assert.match(safetyDirectoryCoordinates, /latitude BETWEEN -90 AND 90/);
+assert.match(safetyDirectoryCoordinates, /longitude BETWEEN -180 AND 180/);
+const coordinateSeed = await readFile(
+  new URL('../migrations/review1/14_seed_safety_directory_coordinates.sql', import.meta.url),
+  'utf8',
+);
+assert.match(coordinateSeed, /entry.latitude IS NULL\s+AND entry.longitude IS NULL/);
+assert.match(coordinateSeed, /active = false/);
+assert.doesNotMatch(coordinateSeed, /79-bvtt-hcm-co-so-4/);
 const resourceSourceProvenance = requiredMigration('9_add_resource_source_provenance.sql');
 const notificationPreferences = requiredMigration('10_persist_notification_preferences.sql');
 const notificationInbox = requiredMigration('11_persist_notification_inbox.sql');

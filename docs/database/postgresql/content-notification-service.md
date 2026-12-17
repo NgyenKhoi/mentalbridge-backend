@@ -521,7 +521,7 @@ delete the snapshot or rewrite downstream historical references.
 
 ### `public.safety_directory_entry`
 
-Versioned, administrator-reviewed facility or hotline contact owned by Content/Notification. It is eligible for area lookup only while active, reviewed, verified, source-backed, and strictly inside the 90-day verification window.
+Versioned, administrator-reviewed facility or hotline contact owned by Content/Notification. It is eligible for area or opt-in location lookup only while active, reviewed, verified, source-backed, and strictly inside the 90-day verification window.
 
 | Field | Purpose |
 | --- | --- |
@@ -530,6 +530,8 @@ Versioned, administrator-reviewed facility or hotline contact owned by Content/N
 | `entry_type` | Restricted `FACILITY` or `HOTLINE` presentation category; it does not assert a clinical capability. |
 | `phone` | Reviewed contact string displayed unchanged; it is never synthesized into another number. |
 | `address` | Reviewed user-visible address, required for facilities and nullable for non-location hotlines. |
+| `latitude` | Nullable facility latitude in degrees, `numeric(8,5)`, −90..90. Content-owned reviewed reference data; paired with longitude, never a user's location. ADMIN edits invalidate review and increment the version. |
+| `longitude` | Nullable facility longitude in degrees, `numeric(8,5)`, −180..180. Both coordinates must be present or absent; creation defaults to null, omitted PATCH preserves, explicit null clears both. |
 | `active` | Authoritative publication switch; review and freshness checks are still required for public lookup. |
 | `source_name` | Accountable issuing organization or evidence source for the current record version. |
 | `source_reference` | Stable URI or controlled evidence reference used to reproduce the review decision. |
@@ -544,9 +546,11 @@ Versioned, administrator-reviewed facility or hotline contact owned by Content/N
 | `updated_at` | UTC instant of the latest persisted content, review, activation, or deactivation change. |
 | `record_version` | Non-negative optimistic-lock counter incremented by updates and lifecycle decisions to prevent lost review changes. |
 
-The partial lookup index begins with `active` and recent `verified_at`; coverage is joined through the area index. Ordering is by name and stable UUID, never distance.
+The partial lookup index begins with `active` and recent `verified_at`; coverage is joined through the area index. Area ordering is by name and UUID. ADR 0055 adds an ephemeral rounded origin for SQL haversine ordering by distance then UUID, limited to 20 coordinate-bearing facilities with CURRENT nationwide entries appended once and null distance. Neither user coordinates nor derived distance are stored. Migration `35_add_safety_directory_coordinates.sql` is additive; its pair/range constraints protect facility reference data.
 
 The fixui-1217 inventory seed (`review1/12_seed_safety_directory_reviewed_inventory.sql`) inserts eleven facilities with stable `seed_key` values and province coverage (01: five, 48: two, 79: four). It grants no review or publication: `active` is false and the review/verification actor and time fields remain null. Reapplying the seed does not overwrite an administrator's subsequent review or activation. Owner sign-off and an explicit ADMIN review/activation are required before public lookup can return these entries.
+
+The sd-geo-1218 enrichment (`review1/14_seed_safety_directory_coordinates.sql`) fills ten absent coordinate pairs from the 2026-12-18 inventory, skips LOW-confidence HCM cơ sở 4, and leaves existing coordinates unchanged. A changed row increments `record_version`, updates `updated_at`, and clears active/review/verification state. Reapplying it is a no-op, including after a later ADMIN review. HCM cơ sở 3 is MEDIUM confidence (street interpolation, about ±100 m); cơ sở 1 uses the current 766 Võ Văn Kiệt location and needs rechecking for its reported 2027-01-11 move. These are reference coordinates, not user data.
 
 ### `public.safety_directory_coverage`
 
