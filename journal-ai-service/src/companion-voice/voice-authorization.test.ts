@@ -30,7 +30,7 @@ const consent = {
   ...binding,
   aiProcessingGranted: true,
   voiceProcessingGranted: true,
-  voiceConsentVersion: "ai-voice-processing-capstone-v2",
+  voiceConsentVersion: "ai-voice-processing-capstone-v3",
   authorized: true,
 };
 const entitlement = {
@@ -42,6 +42,25 @@ const entitlement = {
 };
 const response = (value: unknown, headers = { "Cache-Control": "no-store" }) =>
   Response.json(value, { headers });
+
+void test("a Care response claiming authorization under Voice v2 cannot authorize a v3 caller", async () => {
+  const authorizer = new CurrentVoiceOwnerAuthorizer(
+    configuration,
+    () => now,
+    transport({
+      consent: {
+        ...consent,
+        voiceConsentVersion: "ai-voice-processing-capstone-v2",
+      },
+    }),
+  );
+  await assert.rejects(
+    authorizer.check(ownerId, voiceSessionId, correlationId),
+    (error: unknown) =>
+      error instanceof VoiceAuthorizationError &&
+      error.code === "CONSENT_UNAVAILABLE",
+  );
+});
 const transport =
   (
     overrides: {

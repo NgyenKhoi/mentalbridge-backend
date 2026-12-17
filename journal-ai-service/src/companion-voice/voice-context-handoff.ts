@@ -9,7 +9,7 @@ import { VoiceAccessError } from "./voice-access.js";
 import type { VoiceSession } from "./voice-ledger.js";
 
 export const TEXT_VOICE_HANDOFF_POLICY = "text-voice-handoff-v1";
-export const VOICE_CONSENT_VERSION = "ai-voice-processing-capstone-v2";
+export const VOICE_CONSENT_VERSION = "ai-voice-processing-capstone-v3";
 export const voiceStartCommandSchema = z
   .object({
     handoffToken: z.string().min(40).max(4096).optional(),
@@ -77,7 +77,7 @@ export class VoiceContextHandoffs {
       JSON.stringify({ updatedAt: row.updatedAt, messages: row.messages }),
     );
     const pairs: VoiceHandoffPair[] = [];
-    for (let i = row.messages.length - 1; i > 0 && pairs.length < 2; i -= 2) {
+    for (let i = row.messages.length - 1; i > 0 && pairs.length < 4; i -= 2) {
       const assistant = row.messages[i],
         user = row.messages[i - 1];
       if (
@@ -93,7 +93,7 @@ export class VoiceContextHandoffs {
         user: this.crypto.decrypt(owner, id, user),
         assistant: this.crypto.decrypt(owner, id, assistant),
       };
-      if (Buffer.byteLength(JSON.stringify([pair, ...pairs]), "utf8") > 1200)
+      if (Buffer.byteLength(JSON.stringify([pair, ...pairs]), "utf8") > 4000)
         break;
       pairs.unshift(pair);
     }

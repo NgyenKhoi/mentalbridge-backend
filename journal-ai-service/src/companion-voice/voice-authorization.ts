@@ -15,7 +15,7 @@ const consentSchema = z
     ...ownerBinding,
     aiProcessingGranted: z.boolean(),
     voiceProcessingGranted: z.boolean(),
-    voiceConsentVersion: z.literal("ai-voice-processing-capstone-v2"),
+    voiceConsentVersion: z.literal("ai-voice-processing-capstone-v3"),
     authorized: z.boolean(),
   })
   .strict()

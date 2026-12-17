@@ -111,3 +111,60 @@ to that exact pair on read, with the same eligibility, instrument and safety che
 Nothing is saved and no account, Guide, plan, history or event is involved. Safety
 precedence and the 503 `COMBINED_SCREENING_MEANING_UNAVAILABLE` rule are unchanged.
 The client still never derives the meaning itself.
+
+## Draft band explanation and answer highlights (fixui-1218, 2026-12-18)
+
+Status: **DRAFT — Vietnamese wording awaiting owner review; not clinical or production approval.**
+Care's immutable `DraftScreeningBandExplanationCatalog` owns content version
+`mb-screening-band-explanation-vi-vn-v1-draft.1`, independently of the unchanged
+combined meaning `mb-combined-screening-meaning-vi-vn-v1-draft.3`.
+Both authenticated and session-authorized anonymous combined meaning reads expose
+`bandExplanation`, `bandExplanationContentVersion` and `answerHighlights` on
+each instrument's evidence. The web shows the explanation and item labels
+verbatim; it adds no classification, rewriting, diagnosis, advice or global
+severity. These additive fields are optional for historical payload compatibility.
+
+Each explanation describes typical experiences over the last two weeks; it does
+not infer actual daily functioning from a total score. Actual saved answers may
+vary within one band. Care returns short labels from the exact assessment's
+saved answers, never another or the latest standalone assessment: `frequent`
+means value 2 or 3, `fine` means value 0, and value 1 is omitted. Each list keeps
+questionnaire order and at most four labels. The same symptom labels are used
+in both lists: `fine` records the symptom's absence, not a claim about recovery
+or functioning. PHQ-9 item 9 has no label and is always excluded, including a
+zero answer. Independent safety evidence, guidance and precedence stay intact.
+No raw answer values, migrations, historical rewrites, AI, new scoring or new
+routing are introduced. Missing historical answer rows produce empty lists.
+The item label reference follows the owner questionnaire texts in Care changeset
+`008-gad7-and-phq9-v2-reference-data.sql`; it is a code catalogue, not a new table.
+
+| Instrument | Screening level | Draft explanation |
+| --- | --- | --- |
+| PHQ9 | MINIMAL | Trong 2 tuần qua, dấu hiệu trầm cảm thường ít xuất hiện hoặc chỉ thoáng qua. Sinh hoạt hằng ngày thường ít bị xáo trộn bởi những cảm giác này. |
+| PHQ9 | MILD | Trong 2 tuần qua, dấu hiệu trầm cảm có thể xuất hiện vào vài ngày, như buồn hoặc mệt mỏi. Việc học, làm việc, ăn ngủ thường vẫn duy trì được dù đôi lúc cần thêm sức. |
+| PHQ9 | MODERATE | Trong 2 tuần qua, dấu hiệu trầm cảm thường xuất hiện nhiều ngày hơn, như buồn, ít hứng thú hoặc thiếu năng lượng. Những việc quen thuộc như học, làm việc hay giữ nếp ăn ngủ có thể trở nên khó hơn. |
+| PHQ9 | MODERATELY_SEVERE | Trong 2 tuần qua, dấu hiệu trầm cảm thường xuất hiện khá thường xuyên và rõ hơn. Việc bắt đầu hoặc duy trì học tập, công việc và sinh hoạt có thể mất nhiều sức, nhiều việc dễ bị gián đoạn. |
+| PHQ9 | SEVERE | Trong 2 tuần qua, nhiều dấu hiệu trầm cảm thường xuất hiện gần như mỗi ngày. Những việc hằng ngày như ra khỏi giường, ăn ngủ, học hay làm việc có thể trở nên rất khó duy trì. |
+| GAD7 | MINIMAL | Trong 2 tuần qua, dấu hiệu lo âu thường ít xuất hiện hoặc chỉ thoáng qua. Những lo lắng này thường ít làm gián đoạn sinh hoạt hằng ngày. |
+| GAD7 | MILD | Trong 2 tuần qua, dấu hiệu lo âu có thể xuất hiện vào vài ngày, như lo lắng hoặc khó thư giãn. Việc học, làm việc và nghỉ ngơi thường vẫn duy trì được dù đôi lúc thấy căng thẳng. |
+| GAD7 | MODERATE | Trong 2 tuần qua, dấu hiệu lo âu thường xuất hiện nhiều ngày hơn, như khó dừng lo lắng hoặc khó thư giãn. Những cảm giác này có thể khiến việc tập trung, học, làm việc hay nghỉ ngơi khó hơn. |
+| GAD7 | SEVERE | Trong 2 tuần qua, nhiều dấu hiệu lo âu thường xuất hiện rất thường xuyên, có thể gần như mỗi ngày. Lo lắng, bồn chồn hoặc căng thẳng có thể làm gián đoạn rõ rệt việc học, làm việc và nghỉ ngơi. |
+
+| Instrument | Item | Draft label |
+| --- | --- | --- |
+| PHQ9 | 1 | ít hứng thú, ít niềm vui |
+| PHQ9 | 2 | buồn, chán nản, vô vọng |
+| PHQ9 | 3 | khó ngủ hoặc ngủ quá nhiều |
+| PHQ9 | 4 | mệt mỏi, thiếu năng lượng |
+| PHQ9 | 5 | kém ăn hoặc ăn quá nhiều |
+| PHQ9 | 6 | cảm giác tồi tệ về bản thân |
+| PHQ9 | 7 | khó tập trung |
+| PHQ9 | 8 | chậm chạp hoặc bồn chồn hơn thường ngày |
+| GAD7 | 1 | hồi hộp, lo lắng hoặc cáu kỉnh |
+| GAD7 | 2 | khó dừng hoặc kiểm soát lo lắng |
+| GAD7 | 3 | lo quá nhiều về nhiều việc |
+| GAD7 | 4 | khó thư giãn |
+| GAD7 | 5 | bồn chồn, khó ngồi yên |
+| GAD7 | 6 | dễ bực mình, cáu kỉnh |
+| GAD7 | 7 | sợ điều tồi tệ xảy ra |
+| PHQ9 | 9 | Excluded; no label |

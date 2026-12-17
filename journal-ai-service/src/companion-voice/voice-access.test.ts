@@ -29,7 +29,7 @@ const decision = (): VoiceOwnerDecision => ({
     purpose: "AI_COMPANION_VOICE",
     aiProcessingGranted: true,
     voiceProcessingGranted: true,
-    voiceConsentVersion: "ai-voice-processing-capstone-v2",
+    voiceConsentVersion: "ai-voice-processing-capstone-v3",
     authorized: true,
     checkedAt: now.toISOString(),
   },

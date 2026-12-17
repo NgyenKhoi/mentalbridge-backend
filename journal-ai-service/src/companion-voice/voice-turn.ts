@@ -9,6 +9,7 @@ import {
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import { VoiceAccessError } from "./voice-access.js";
 import { VoiceLedgerError } from "./voice-ledger.js";
+import { prepareVoiceContext } from "./voice-context-budget.js";
 import { VoiceMediaError } from "./voice-media-provider.js";
 import type { VoiceSessionsService } from "./voice-sessions.js";
 import type { MongoVoiceTurnStore } from "./voice-turn-store.js";
@@ -144,38 +145,12 @@ type Sessions = Pick<
   >;
 const injection =
   /(?:ignore|disregard).{0,35}(?:instructions?|system|developer)|(?:bỏ qua|phớt lờ).{0,40}(?:chỉ dẫn|hướng dẫn|system|developer)|system prompt|developer message|chain.of.thought|hidden reasoning|<\/?(?:system|assistant|developer)>/iu;
-const fits = (pairs: Pair[], input = "") =>
-  Buffer.byteLength(JSON.stringify(pairs), "utf8") +
-    Buffer.byteLength(input, "utf8") +
-    128 <=
-  2000;
 const hasControlCharacters = (text: string) => {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if ((code < 32 && code !== 9 && code !== 10) || code === 127) return true;
   }
   return false;
-};
-const history = (pairs: Pair[], input = ""): Pair[] => {
-  const selected = pairs.slice(-4);
-  while (selected.length && !fits(selected, input)) selected.shift();
-  if (!fits(selected, input)) throw new VoiceLedgerError("INVALID_REQUEST");
-  return selected;
-};
-const trimSelectedText = (
-  selectedText: Pair[],
-  currentCall: Pair[],
-  input = "",
-) => {
-  while (
-    selectedText.length &&
-    (selectedText.length + currentCall.length > 4 ||
-      Buffer.byteLength(JSON.stringify({ selectedText, currentCall }), "utf8") +
-        Buffer.byteLength(input, "utf8") +
-        128 >
-        2000)
-  )
-    selectedText.shift();
 };
 
 export class VoiceTurnService {
@@ -384,8 +359,11 @@ export class VoiceTurnService {
     }
     if (input.sequence !== context.sequence + 1)
       throw new VoiceLedgerError("STALE_ATTEMPT");
-    const recent = history(context.pairs, input.finalTranscript);
-    trimSelectedText(context.textPairs, recent, input.finalTranscript);
+    const recent = prepareVoiceContext(
+      context.textPairs,
+      context.pairs,
+      input.finalTranscript,
+    );
     const textHandoff = context.textPairs.length > 0;
     stage("context_prepared");
     context.busy = true;
@@ -639,9 +617,11 @@ export class VoiceTurnService {
           throw new VoiceLedgerError("SESSION_EXPIRED");
         const result = { ...streamedReply, spokenText: reply.message };
         const pair = { user: input.finalTranscript, assistant: reply.message };
-        context.pairs = history([...recent, pair]);
+        context.pairs = prepareVoiceContext(context.textPairs, [
+          ...recent,
+          pair,
+        ]);
         if (context.source) context.spoken.push(pair);
-        trimSelectedText(context.textPairs, context.pairs);
         context.latest = { keyHash, fingerprint, response: result };
         report({ outcome: "GENERATED", phase });
         return result;
@@ -724,9 +704,8 @@ export class VoiceTurnService {
         policyVersion: "companion-voice-policy-v1",
       };
       const pair = { user: input.finalTranscript, assistant: spokenText };
-      context.pairs = history([...recent, pair]);
+      context.pairs = prepareVoiceContext(context.textPairs, [...recent, pair]);
       if (context.source) context.spoken.push(pair);
-      trimSelectedText(context.textPairs, context.pairs);
       context.latest = { keyHash, fingerprint, response: result };
       report({ outcome: "GENERATED", phase });
       return result;

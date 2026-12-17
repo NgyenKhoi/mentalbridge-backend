@@ -22,6 +22,8 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -48,8 +50,9 @@ class VoiceConsentIntegrationTests extends CareTestProperties {
 	@Autowired ConsentDecisionRepository decisions;
 	@Autowired VoiceConsentProperties voiceProperties;
 
-	@Test
-	void v1HistoryNeedsV2ReconsentAndExactReplayCannotRelabelOrRestoreIt() throws Exception {
+	@ParameterizedTest
+	@ValueSource(strings = { "ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2" })
+	void historicalVoiceNeedsV3ReconsentAndExactReplayCannotRelabelOrRestoreIt(String version) throws Exception {
 		var owner = profile();
 		var session = UUID.randomUUID();
 		existing.record(owner, "synthetic-v2-reconsent-ai-key", new ConsentService.DecisionCommand(
@@ -59,31 +62,31 @@ class VoiceConsentIntegrationTests extends CareTestProperties {
 		mac.init(new SecretKeySpec(voiceProperties.idempotencyHmacKey().getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
 		var storedKey = HexFormat.of().formatHex(mac.doFinal(("voice-consent-key|" + owner + "|" + key).getBytes(StandardCharsets.UTF_8)));
 		var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
-				("AI_VOICE_PROCESSING|" + VoiceConsentService.LEGACY_VERSION + "|true").getBytes(StandardCharsets.UTF_8)));
+				("AI_VOICE_PROCESSING|" + version + "|true").getBytes(StandardCharsets.UTF_8)));
 		var old = decisions.saveAndFlush(new ConsentDecisionEntity(owner, "AI_VOICE_PROCESSING",
-				VoiceConsentService.LEGACY_VERSION, true, storedKey, hash, Instant.parse("2026-10-31T00:00:00Z")));
+				version, true, storedKey, hash, Instant.parse("2026-10-31T00:00:00Z")));
 		assertThat(voice.current(owner).current()).isFalse();
 		assertThat(voice.current(owner).granted()).isFalse();
 		assertThat(voice.authorize(owner, session).authorized()).isFalse();
-		var legacyReplay = voice.record(owner, key, VoiceConsentService.LEGACY_VERSION, true);
-		assertThat(legacyReplay.consentVersion()).isEqualTo(VoiceConsentService.LEGACY_VERSION);
+		var legacyReplay = voice.record(owner, key, version, true);
+		assertThat(legacyReplay.consentVersion()).isEqualTo(version);
 		assertThat(legacyReplay.current()).isFalse();
 		assertThat(legacyReplay.acceptedAt()).isEqualTo(old.decidedAt());
-		assertThatThrownBy(() -> voice.record(owner, UUID.randomUUID().toString(), VoiceConsentService.LEGACY_VERSION, true))
+		assertThatThrownBy(() -> voice.record(owner, UUID.randomUUID().toString(), version, true))
 				.isInstanceOfSatisfying(VoiceApiException.class, exception -> assertThat(exception.code()).isEqualTo("INVALID_REQUEST"));
 		assertThatThrownBy(() -> voice.record(owner, key, VoiceConsentService.VERSION, true))
 				.isInstanceOfSatisfying(VoiceApiException.class, exception -> assertThat(exception.code()).isEqualTo("IDEMPOTENCY_CONFLICT"));
 		voice.record(owner, UUID.randomUUID().toString(), VoiceConsentService.VERSION, true);
 		assertThat(voice.authorize(owner, session).authorized()).isTrue();
-		voice.record(owner, key, VoiceConsentService.LEGACY_VERSION, true);
+		voice.record(owner, key, version, true);
 		assertThat(voice.current(owner).consentVersion()).isEqualTo(VoiceConsentService.VERSION);
 		assertThat(voice.current(owner).granted()).isTrue();
 		voice.record(owner, UUID.randomUUID().toString(), VoiceConsentService.VERSION, false);
-		voice.record(owner, key, VoiceConsentService.LEGACY_VERSION, true);
+		voice.record(owner, key, version, true);
 		assertThat(voice.authorize(owner, session).authorized()).isFalse();
 		assertThat(existing.authorizeAiProcessing(owner).authorized()).isTrue();
 		assertThat(jdbc.sql("select policy_version from consent_decision where id=:id").param("id", old.id()).query(String.class).single())
-				.isEqualTo(VoiceConsentService.LEGACY_VERSION);
+				.isEqualTo(version);
 		assertThat(jdbc.sql("select count(*) from consent_decision where user_id=:owner and consent_type='AI_VOICE_PROCESSING'")
 				.param("owner", owner).query(Long.class).single()).isEqualTo(3);
 	}
@@ -168,7 +171,7 @@ class VoiceConsentIntegrationTests extends CareTestProperties {
 	void realHttpBoundaryUsesOwnedSubjectAndServiceAssertionWithoutUserBearer() throws Exception {
 		var owner = profile();
 		var other = profile();
-		var body = "{\"consentVersion\":\"ai-voice-processing-capstone-v2\",\"granted\":true}";
+		var body = "{\"consentVersion\":\"ai-voice-processing-capstone-v3\",\"granted\":true}";
 		mvc.perform(post(PUBLIC).with(user(owner)).header("Idempotency-Key", UUID.randomUUID())
 				.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
 				.andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.acceptedAt").isString());

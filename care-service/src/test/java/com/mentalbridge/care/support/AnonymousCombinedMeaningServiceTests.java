@@ -31,7 +31,7 @@ class AnonymousCombinedMeaningServiceTests {
 	private final SupportRoutingPolicy routing = new SupportRoutingPolicy();
 	private final DraftCombinedScreeningMeaningCatalog catalog = new DraftCombinedScreeningMeaningCatalog();
 	private final AnonymousCombinedMeaningService service = new AnonymousCombinedMeaningService(assessments,
-			evaluations, routing, catalog, new CombinedScreeningMeaningService(evaluations, routing, catalog));
+			evaluations, routing, catalog, new CombinedScreeningMeaningService(evaluations, routing, catalog, new DraftScreeningBandExplanationCatalog()));
 	private final UUID sessionId = UUID.randomUUID();
 	private final UUID phq9Id = UUID.randomUUID();
 	private final UUID gad7Id = UUID.randomUUID();
@@ -60,6 +60,11 @@ class AnonymousCombinedMeaningServiceTests {
 				.containsExactly(phq9Id, gad7Id);
 		assertThat(result.sourcePolicyVersion()).isEqualTo(SOURCE_POLICY);
 		assertThat(result.safetyGuidance()).isNull();
+		assertThat(result.evidence().getFirst().bandExplanationContentVersion())
+				.isEqualTo(DraftScreeningBandExplanationCatalog.CONTENT_VERSION);
+		assertThat(result.evidence().getFirst().answerHighlights().frequent()).isEmpty();
+		org.mockito.Mockito.verify(evaluations).findAnonymousAnswers(sessionId, phq9Id);
+		org.mockito.Mockito.verify(evaluations).findAnonymousAnswers(sessionId, gad7Id);
 	}
 
 	@Test

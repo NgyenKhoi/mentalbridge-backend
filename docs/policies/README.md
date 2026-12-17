@@ -2,7 +2,9 @@
 
 MB-806 [Care consent policy 1.2-capstone](care-consent-and-retention-policy.md)
 and [ADR 0050](../adr/0050-two-level-ai-consent.md) govern current L1/L2 AI
-authorization; historical notice text and separate Voice v2 remain immutable.
+authorization; historical notice text and Voice v1/v2 decisions remain immutable; the
+[fixui-1218 amendment](../adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18)
+requires separate Voice v3 for future calls.
 
 [Companion Voice policy v1](companion-voice-policy-v1.md) and its
 [machine-readable snapshot](companion-voice-policy-v1.json) are the MB-755

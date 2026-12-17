@@ -23,7 +23,8 @@ import com.mentalbridge.care.profile.UserProfileRepository;
 @Service
 public class VoiceConsentService {
 	static final String CONSENT_TYPE = "AI_VOICE_PROCESSING";
-	static final String VERSION = "ai-voice-processing-capstone-v2";
+	static final String VERSION = "ai-voice-processing-capstone-v3";
+	static final java.util.Set<String> REPLAYABLE_VERSIONS = java.util.Set.of(VERSION, "ai-voice-processing-capstone-v2", "ai-voice-processing-capstone-v1");
 	static final String LEGACY_VERSION = "ai-voice-processing-capstone-v1";
 	static final String PURPOSE = "AI_COMPANION_VOICE";
 	private final ConsentDecisionRepository decisions;
@@ -43,7 +44,7 @@ public class VoiceConsentService {
 	}
 
 	public Disclosure disclosure() {
-		return new Disclosure(CONSENT_TYPE, VERSION, "vi-VN", disclosureText, Instant.parse("2026-11-02T00:00:00Z"));
+		return new Disclosure(CONSENT_TYPE, VERSION, "vi-VN", disclosureText, Instant.parse("2026-12-18T00:00:00Z"));
 	}
 
 	@Transactional(readOnly = true)
@@ -55,7 +56,7 @@ public class VoiceConsentService {
 
 	@Transactional
 	public Consent record(UUID ownerId, String idempotencyKey, String version, boolean granted) {
-		if (!VERSION.equals(version) && !LEGACY_VERSION.equals(version)) {
+		if (!REPLAYABLE_VERSIONS.contains(version)) {
 			throw new VoiceApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_REQUEST",
 					"The current voice disclosure version is required");
 		}

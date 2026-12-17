@@ -137,3 +137,10 @@ an old L2 consumer. Unknown/absent L2 authority fails closed. The frontend rende
 Care's immutable notices and current authorization, does not preselect either
 checkbox and never derives L2 from an existing L1 grant. ngocquyen owns MB-805/807
 and runs `npm run contracts:sync` from the merged backend contract manifest.
+
+## fixui-1218 cross-reference (2026-12-18)
+
+The [prospective context-budget amendment to ADR 0048](0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18)
+advances the separate Voice notice to `ai-voice-processing-capstone-v3`.
+V1/v2 remain historical and require explicit v3 reacceptance before further
+Voice use; L1/L2 purposes and existing L1 authority remain unchanged.

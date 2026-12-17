@@ -31,12 +31,12 @@ class VoiceConsentContractTests {
 		}
 		assertThat(schemas.get("VoiceOwnerCheck").getProperties()).containsOnlyKeys("ownerId", "voiceSessionId", "purpose");
 		assertThat(((io.swagger.v3.oas.models.media.Schema<?>) schemas.get("VoiceDisclosure").getProperties().get("consentVersion")).getConst())
-				.isEqualTo("ai-voice-processing-capstone-v2");
+				.isEqualTo("ai-voice-processing-capstone-v3");
 		assertThat(((io.swagger.v3.oas.models.media.Schema<?>) schemas.get("VoiceDualConsentDecision").getProperties().get("voiceConsentVersion")).getConst())
-				.isEqualTo("ai-voice-processing-capstone-v2");
+				.isEqualTo("ai-voice-processing-capstone-v3");
 		for (var schema : List.of("VoiceConsent", "VoiceConsentCommand")) {
 			assertThat(((io.swagger.v3.oas.models.media.Schema<?>) schemas.get(schema).getProperties().get("consentVersion")).getEnum())
-					.isEqualTo(List.of("ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2"));
+					.isEqualTo(List.of("ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2", "ai-voice-processing-capstone-v3"));
 		}
 		assertThat(schemas.get("VoiceProblem").getAdditionalProperties()).isEqualTo(false);
 		assertThat(schemas.get("VoiceProblem").getProperties()).containsOnlyKeys("type", "title", "status", "code", "correlationId");

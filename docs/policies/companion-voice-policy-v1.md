@@ -5,7 +5,8 @@ Current AI authorization is prospectively amended by
 and [Care consent policy 1.2-capstone](care-consent-and-retention-policy.md).
 Existing current `AI_PROCESSING` v2 is L1 only; personal sources, analysis and
 accompaniment require the independent dependent `AI_CONTEXT_PROCESSING` v1 L2.
-Voice retains L1 plus unchanged Voice v2 and bounded empty-kind Text handoff.
+Voice retains L1 plus separate Voice v3 under the [fixui-1218 amendment](../adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18),
+with v1/v2 kept historical and a bounded empty-kind Text handoff.
 Historical policy snapshots and notices below remain unchanged.
 
 
@@ -241,8 +242,12 @@ Unknown dispatch outcomes are reconciled by the same session/attempt identity;
 they do not authorize another agent or session. Worker claims, heartbeat and
 finish reports are fenced and replay-safe.
 
-Current-call context is bounded to four recent user/assistant pairs and 2,000
-tokens. Recognized text is at most 2,000 characters per turn; spoken response
+Under the [fixui-1218 amendment to ADR 0048](../adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18),
+current-call and selected Text context share eight recent user/assistant pairs
+and 6,000 UTF-8 bytes including JSON framing, current input and the 128-byte
+reserve. Selected Text alone is at most four pairs / 4,000 bytes. Oldest selected
+Text is trimmed first. Existing model input-token authorization remains separate
+and authoritative; this byte allowance does not increase a provider token cap. Recognized text is at most 2,000 characters per turn; spoken response
 text is at most 1,000 characters. Generation must not automatically retry after
 any spoken prefix. A lost response does not authorize persisting transcript or
 reply text in an idempotency snapshot to make it replayable.

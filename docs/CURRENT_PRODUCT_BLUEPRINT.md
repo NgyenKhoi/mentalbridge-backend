@@ -26,8 +26,8 @@ are current for AI authorization. Existing current `AI_PROCESSING` v2 grants
 remain valid for L1 “AI trò chuyện” only. New `AI_CONTEXT_PROCESSING` v1 is L2
 “AI dùng bối cảnh”, requires effective L1 and is never backfilled. Personal
 sources, Journal analysis and accompaniment require L2; deterministic Care
-fallbacks stay available. Voice keeps L1 plus its separate unchanged Voice v2
-grant and bounded empty-kind Text handoff.
+fallbacks stay available. Voice keeps L1 plus its separate Voice v3
+grant under the [fixui-1218 amendment](adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18) and bounded empty-kind Text handoff.
 
 AI Voice Companion has an accepted prospective contract in
 [ADR 0046 / MB-AI-VOICE-COMPANION-001](adr/0046-ai-voice-companion-contract.md)
