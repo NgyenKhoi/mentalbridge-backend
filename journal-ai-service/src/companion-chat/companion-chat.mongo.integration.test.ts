@@ -1544,6 +1544,102 @@ void test("migration 017 accepts an encrypted suggestion, rejects a plaintext on
   }
 });
 
+void test("migration 027 preserves legacy bytes, persists safety replies and guards rollback", async () => {
+  const safetyMigration =
+    require("../../migrations/027_companion_message_safety_reply.cjs") as {
+      up(database: unknown): Promise<void>;
+      down(database: unknown): Promise<void>;
+    };
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const client = new MongoClient(mongo.getUri());
+  const database = client.db("companion_safety_reply_migration_integration");
+  try {
+    for (const migration of migrations) await migration.up(database);
+    for (const filename of [
+      "023_companion_memory_note.cjs",
+      "024_companion_voice_message_channel.cjs",
+    ]) {
+      const migration = require(`../../migrations/${filename}`) as {
+        up(database: unknown): Promise<void>;
+      };
+      await migration.up(database);
+    }
+    const now = new Date();
+    const conversation: Conversation = {
+      _id: randomUUID(),
+      ownerAccountId: randomUUID(),
+      title: "Cuộc trò chuyện mới",
+      context: {
+        sources: {
+          plan: false,
+          diary: false,
+          screening: false,
+          resourceIds: [],
+        },
+        updatedAt: now,
+      },
+      messages: [
+        {
+          messageId: randomUUID(),
+          role: "ASSISTANT",
+          content: {
+            ciphertext: Buffer.from("sealed"),
+            iv: Buffer.alloc(12, 1),
+            tag: Buffer.alloc(16, 2),
+            algorithm: "AES-256-GCM",
+            keyId: "single-key",
+          },
+          createdAt: now,
+          route: null,
+          contextKinds: [],
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+    };
+    const conversations = database.collection<Conversation>(
+      "ai_companion_conversations",
+    );
+    const filter = { _id: conversation._id };
+    await conversations.insertOne(conversation);
+    const before = await conversations.findOne(filter);
+    assert.ok(before);
+    const legacyBytes = BSON.serialize(before);
+    await safetyMigration.up(database);
+    const after = await conversations.findOne(filter);
+    assert.ok(after);
+    assert.deepEqual(BSON.serialize(after), legacyBytes);
+    await conversations.updateOne(filter, {
+      $set: { "messages.0.safetyReply": true },
+    });
+    assert.equal(
+      (await conversations.findOne(filter))?.messages[0]?.safetyReply,
+      true,
+    );
+    await assert.rejects(
+      conversations.updateOne(filter, {
+        $set: { "messages.0.safetyReply": false },
+      }),
+      /validation/u,
+    );
+    await assert.rejects(safetyMigration.down(database), /Cannot remove/u);
+    await conversations.updateOne(filter, {
+      $unset: { "messages.0.safetyReply": "" },
+    });
+    await safetyMigration.down(database);
+    await assert.rejects(
+      conversations.updateOne(filter, {
+        $set: { "messages.0.safetyReply": true },
+      }),
+      /validation/u,
+    );
+  } finally {
+    await client.close();
+    await mongo.stop();
+  }
+});
+
 void test("migration 018 changes only the validator, preserves legacy bytes and guards encrypted-title rollback", async () => {
   const titleMigration =
     require("../../migrations/018_companion_conversation_title.cjs") as {

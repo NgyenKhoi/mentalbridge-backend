@@ -53,6 +53,7 @@ import {
 import {
   companionGuidanceSystem,
   companionReplyMaxCharacters,
+  MAM_CRISIS_REPLY,
   MAM_MEMORY_NOTE_MAX_CHARACTERS,
   MAM_MEMORY_NOTE_VERSION,
   MAM_TEXT_V3_MAX_CHARACTERS,
@@ -228,6 +229,7 @@ export interface ChatMessage {
   suggestion?: EncryptedChatText;
   channel?: "VOICE";
   voiceSessionId?: string;
+  safetyReply?: true;
 }
 
 export type ContextKind =
@@ -294,6 +296,7 @@ export interface SendResult {
   contextKinds: ContextKind[];
   quota: QuotaSnapshot;
   suggestion: CompanionSuggestion | null;
+  safetyReply?: true;
   title?: string;
   titleVersion?: string;
 }
@@ -2612,6 +2615,7 @@ const publicConversation = (
       message,
     ),
     ...(message.channel ? { channel: message.channel } : {}),
+    ...(message.safetyReply ? { safetyReply: true } : {}),
   })),
 });
 
@@ -3191,6 +3195,7 @@ export class CompanionChatService {
         firstFailure = terminalFailure;
       }
       if (!reply || !assistant) throw deadlineFailure();
+      if (responseMode === "SAFETY") assistant = MAM_CRISIS_REPLY;
       // A SAFETY turn never shows a suggestion button, whatever the model returned.
       const suggestion =
         !opening && responseMode !== "SAFETY"
@@ -3224,6 +3229,7 @@ export class CompanionChatService {
         createdAt,
         route,
         contextKinds: minimized.kinds,
+        ...(responseMode === "SAFETY" ? { safetyReply: true as const } : {}),
         ...(suggestion
           ? {
               suggestion: this.crypto.encryptSuggestion(
@@ -3254,6 +3260,7 @@ export class CompanionChatService {
           limitDisplayed: decision.packageCode !== "PREMIUM",
         },
         suggestion,
+        ...(responseMode === "SAFETY" ? { safetyReply: true as const } : {}),
       };
       // The replay snapshot is plaintext; the suggestion lives only on the encrypted message.
       if (Date.now() >= sendDeadline) throw deadlineFailure();

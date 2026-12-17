@@ -17,7 +17,8 @@ info:
 
     Fields not marked nullable reject null. Omitted optional profile fields leave
     no stored value. Anonymous session credentials are bearer secrets returned
-    once, stored only as hashes, and never attach an anonymous result to an account.
+    once, stored only as hashes, and never attach an anonymous result to an account
+    silently: only the explicit, user-initiated anonymous-session claim saves a copy.
 servers:
   - url: /
 tags:
@@ -918,6 +919,49 @@ paths:
         "403": { $ref: "#/components/responses/ForbiddenProblem" }
         "404": { $ref: "#/components/responses/NotFoundProblem" }
         "409": { $ref: "#/components/responses/ConflictProblem" }
+  /api/v1/screening-episodes/anonymous-session-claims:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Assessment, Anonymous assessment]
+      operationId: claimAnonymousAssessmentSession
+      summary: Save an unexpired anonymous session's completed assessments to the signed-in user's Care record
+      description: |
+        Runs only when the signed-in USER explicitly asks to save the anonymous result; Care never
+        attaches anonymous results silently. The caller proves both the account (bearer) and the
+        session (X-Anonymous-Session-Token). For each instrument the latest non-voided anonymous
+        PHQ-9 and/or GAD-7 is submitted again through the authenticated assessment path (same
+        definition, answers, scoring, consent and disclosure checks) and attached to the user's
+        open empty INITIAL_CHECK episode, or a new one. A claimed GAD-7 may precede PHQ-9 in that
+        episode. When both are attached Care completes the episode through the normal support
+        evaluation, creating the SupportEvaluation pair. The anonymous rows are not moved; the
+        session is closed and records the claim. Without a Care profile nothing is saved and the
+        response says PROFILE_REQUIRED, so the client can complete the profile and claim again
+        before the session expires. The session is the idempotency identity: the same user
+        retrying a claimed session receives the current outcome; another account gets 409
+        ANONYMOUS_SESSION_ALREADY_CLAIMED. An expired session returns 410 and saves nothing.
+        Other 409 codes: ANONYMOUS_SESSION_EMPTY, SCREENING_EPISODE_IN_PROGRESS (an open episode
+        already holds evidence), PRIVACY_DISCLOSURE_REQUIRED, QUESTIONNAIRE_VERSION_UNAVAILABLE.
+      security:
+        - bearerAuth: []
+          anonymousSessionToken: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnonymousSessionClaimRequest" }
+      responses:
+        "200":
+          description: Claim outcome and what the user's Care record now holds
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnonymousSessionClaim" }
+        "400": { $ref: "#/components/responses/ValidationProblem" }
+        "401": { $ref: "#/components/responses/InvalidAnonymousSessionProblem" }
+        "403": { $ref: "#/components/responses/ForbiddenProblem" }
+        "409": { $ref: "#/components/responses/ConflictProblem" }
+        "410": { $ref: "#/components/responses/ExpiredAnonymousSessionProblem" }
   /api/v1/screening-episodes/{episodeId}/support-evaluation:
     x-mentalbridge-status: implemented
     post:
@@ -3153,9 +3197,9 @@ paths:
       summary: Submit and score a complete published assessment inside one anonymous session
       description: |
         Session ownership is proven by the anonymous token, never by the path UUID
-        alone. The result expires with the session and cannot be claimed by a later
-        authenticated account. Scoring and atomic persistence are identical to the
-        authenticated flow.
+        alone. The result expires with the session; a signed-in user may save it only
+        through the explicit anonymous-session claim before expiry. Scoring and atomic
+        persistence are identical to the authenticated flow.
       security:
         - anonymousSessionToken: []
       parameters:
@@ -5524,6 +5568,31 @@ components:
       properties:
         supportPlanId: { type: string, format: uuid }
         completedAt: { type: string, format: date-time }
+    AnonymousSessionClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [sessionId]
+      properties:
+        sessionId: { type: string, format: uuid }
+    AnonymousSessionClaim:
+      type: object
+      additionalProperties: false
+      required: [status, profileExists, assessments]
+      description: >-
+        screeningEpisode is present only when CLAIMED. A COMPLETED episode carries presentationEvaluationId
+        (combined meaning) and supportEvaluationId; an IN_PROGRESS episode shows the instrument still missing.
+      properties:
+        status:
+          type: string
+          enum: [CLAIMED, PROFILE_REQUIRED]
+          description: PROFILE_REQUIRED saved nothing; create the Care profile, then claim again before expiry.
+        profileExists: { type: boolean }
+        assessments:
+          type: array
+          maxItems: 2
+          description: The user's saved PHQ9 then GAD7 assessments created by this claim; empty when PROFILE_REQUIRED.
+          items: { $ref: "#/components/schemas/Assessment" }
+        screeningEpisode: { $ref: "#/components/schemas/ScreeningEpisode" }
     ScreeningEpisodeEvaluationOutcome:
       type: object
       additionalProperties: false

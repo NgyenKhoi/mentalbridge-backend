@@ -66,7 +66,10 @@ CREATE TABLE care.anonymous_assessment_session (
     token_hash varchar(64) NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
     closed_at timestamptz,
-    created_at timestamptz NOT NULL
+    created_at timestamptz NOT NULL,
+    claimed_by_user_id uuid,
+    claimed_at timestamptz,
+    claimed_screening_episode_id uuid
 );
 
 CREATE TABLE care.questionnaire_definition (

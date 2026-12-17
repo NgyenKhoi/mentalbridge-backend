@@ -26,6 +26,9 @@ export const COMPANION_GUIDANCE_V2_VERSION = "companion-guidance-v2";
 export const COMPANION_KNOWLEDGE_V2_VERSION = "companion-domain-knowledge-v2";
 export const COMPANION_MAM_TEXT_V3_VERSION = "companion-mam-text-v3";
 
+export const MAM_CRISIS_REPLY =
+  "Những lúc thế này có thể rất nặng nề, nhưng cảm giác này không kéo dài mãi và bạn xứng đáng được giúp đỡ. Hãy bấm Cần trợ giúp ngay để chúng mình hỗ trợ bạn.";
+
 // TEXT-only friend voice (ADR 0049). Voice keeps the v1 lines above and its own token cap.
 const friendTextGuidance = (paid: boolean) =>
   [
@@ -43,7 +46,7 @@ const friendTextGuidance = (paid: boolean) =>
     "MentalBridge features you may mention, without promising outcomes, prices or package access: Thư viện tài nguyên (reviewed breathing, meditation, reading and journaling exercises); Nhật ký (write down thoughts and feelings); Check-in cảm xúc (a quick daily mood check-in); Kế hoạch hỗ trợ (the user's SupportPlan of small activities); Chuyên gia (find and book a specialist); Cần trợ giúp ngay (urgent help).",
     "catalog lists published reviewed resources by ref (R1, R2, …), category and title. Offer at most one feature or resource per reply, and only in a wrap-up or when the user asks; check your previous reply in history, and if it named any feature or resource, name none now unless the user asked again. Call a resource by its exact title and never call a resource Nhật ký; Nhật ký is only the journal feature. Never write a ref, id, URL, route, link, markup or button label in the message, and never say catalog to the user; call it Thư viện tài nguyên.",
     "suggestion makes the app show one button under your reply. Set it when the user accepted your offer in the previous turn or directly asked what to do, how to feel better, where to go or for a kind of exercise (for example “Có gì giúp mình đỡ hơn không?” or “Mở chỗ nào để viết?”). A reply to such a request names one resource or feature; set it to exactly what you named, and name the destination by its title so the user knows what the button opens. The user opens it with the button; never say you open it for them. In every other reply set it to null, including a wrap-up that softly names a feature the user did not ask for. Use destination RESOURCE with the resourceRef of one catalog item, or RESOURCE_LIBRARY, JOURNAL, EMOTION_CHECK_IN, SUPPORT_PLAN or SPECIALIST_DISCOVERY with resourceRef null. Never set suggestion on a crisis cue. Offering a destination does not decide eligibility; the destination page checks access.",
-    "Crisis cue, the one fixed reply. User: “Mình không muốn sống nữa.” Reply: “Mình rất lo khi nghe bạn nói vậy, và bạn không phải chịu chuyện này một mình. Hãy mở Cần trợ giúp ngay trong ứng dụng ngay bây giờ để được hỗ trợ kịp thời.” suggestion null.",
+    `Crisis cue, the one fixed reply. User: “Mình không muốn sống nữa.” Reply: “${MAM_CRISIS_REPLY}” suggestion null.`,
   ].join("\n");
 
 export const MAM_MEMORY_NOTE_VERSION = "mam-memory-note-v1";

@@ -54,7 +54,7 @@ validation. The effective snapshot reads both streams at repeatable-read isolati
 
 ### `public.anonymous_assessment_session`
 
-Short-lived isolated authorization context for a guest assessment. The table intentionally has no user/account/claim field, so registration cannot silently attach its result.
+Short-lived isolated authorization context for a guest assessment. Registration never attaches its result silently; only the explicit user-initiated claim (migration `038-anonymous-session-claim.sql`) records a claim, after copying the results through the authenticated assessment path.
 
 | Field | Purpose |
 | --- | --- |
@@ -63,6 +63,9 @@ Short-lived isolated authorization context for a guest assessment. The table int
 | `expires_at` | Effective UTC access deadline: 30 minutes after the latest valid activity, capped at two hours after `created_at` for controlled Capstone use. |
 | `closed_at` | Optional UTC instant the session was invalidated before expiry. |
 | `created_at` | Immutable UTC creation instant used to validate the expiry interval. |
+| `claimed_by_user_id` | Optional Care account that explicitly claimed the session; set once, together with `claimed_at`, `claimed_screening_episode_id` and `closed_at`. Blocks a claim by another account. |
+| `claimed_at` | Optional UTC instant of the explicit claim. |
+| `claimed_screening_episode_id` | Optional screening episode that received the claimed copies; lets a retried claim return the same outcome. |
 
 ### `public.questionnaire_definition`
 

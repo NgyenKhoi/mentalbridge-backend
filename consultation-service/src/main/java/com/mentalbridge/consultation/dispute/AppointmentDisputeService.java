@@ -24,11 +24,14 @@ public class AppointmentDisputeService {
 
 	private final JdbcClient jdbc;
 	private final ServiceCreditService credits;
+	private final DisputeEvidenceImageService evidenceImages;
 	private final Clock clock;
 
-	public AppointmentDisputeService(JdbcClient jdbc, ServiceCreditService credits, Clock clock) {
+	public AppointmentDisputeService(JdbcClient jdbc, ServiceCreditService credits,
+			DisputeEvidenceImageService evidenceImages, Clock clock) {
 		this.jdbc = jdbc;
 		this.credits = credits;
+		this.evidenceImages = evidenceImages;
 		this.clock = clock;
 	}
 
@@ -43,11 +46,16 @@ public class AppointmentDisputeService {
 					|| !sameInstant(replay.evidenceOccurredAt(), request.evidenceOccurredAt())) {
 				throw conflict("IDEMPOTENCY_KEY_REUSED", "Idempotency-Key was already used for another dispute command");
 			}
-			return replay;
+			return visibleTo(actorRole, replay);
 		}
 		if (!List.of("USER", "SPECIALIST").contains(actorRole)) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "APPOINTMENT_DISPUTE_PARTICIPANT_REQUIRED",
 					"Only an appointment participant can open a dispute");
+		}
+		if (request.reasonCode() == OpenAppointmentDisputeRequest.ReasonCode.SPECIALIST_CONDUCT
+				&& !"USER".equals(actorRole)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "APPOINTMENT_DISPUTE_REASON_INVALID",
+					"Only the user can report specialist conduct");
 		}
 		var target = lockParticipantAppointment(actorId, actorRole, appointmentId);
 		var now = clock.instant();
@@ -87,12 +95,12 @@ public class AppointmentDisputeService {
 				.param("evidenceAt", database(request.evidenceOccurredAt())).param("now", database(now))
 				.param("eligibleUntil", database(eligibleUntil)).param("key", idempotencyKey).update();
 		if (inserted == 0) throw conflict("APPOINTMENT_DISPUTE_ALREADY_EXISTS", "The appointment already has a dispute");
-		return findParticipant(actorId, actorRole, appointmentId);
+		return visibleTo(actorRole, findParticipant(actorId, actorRole, appointmentId));
 	}
 
 	@Transactional(readOnly = true)
 	public AppointmentDisputeResponse participant(UUID actorId, String actorRole, UUID appointmentId) {
-		return findParticipant(actorId, actorRole, appointmentId);
+		return visibleTo(actorRole, findParticipant(actorId, actorRole, appointmentId));
 	}
 
 	@Transactional(readOnly = true)
@@ -103,7 +111,7 @@ public class AppointmentDisputeService {
 		}
 		var items = jdbc.sql(BASE_SELECT + " where d.status=:status order by d.opened_at, d.id limit :limit")
 				.param("status", status).param("limit", ADMIN_LIMIT).query(this::map).list();
-		return new AppointmentDisputeResponse.ListResponse(items, items.size(), clock.instant());
+		return new AppointmentDisputeResponse.ListResponse(evidenceImages.attach(items), items.size(), clock.instant());
 	}
 
 	@Transactional
@@ -113,7 +121,7 @@ public class AppointmentDisputeService {
 		if (dispute.status().equals("RESOLVED")) {
 			if (idempotencyKey.equals(dispute.resolutionKey())
 					&& request.outcome().name().equals(dispute.resolutionOutcome())
-					&& request.reasonCode().name().equals(dispute.resolutionReason())) return find(disputeId);
+					&& request.reasonCode().name().equals(dispute.resolutionReason())) return adminView(disputeId);
 			throw conflict("APPOINTMENT_DISPUTE_ALREADY_RESOLVED", "The dispute already has an immutable resolution");
 		}
 		if (dispute.version() != expectedVersion) {
@@ -139,7 +147,15 @@ public class AppointmentDisputeService {
 				.param("adminId", adminId).param("now", database(now)).param("appointmentStatus", target.status())
 				.param("sessionOutcome", target.sessionOutcome()).param("creditAction", creditAction)
 				.param("key", idempotencyKey).param("id", disputeId).param("version", expectedVersion).update();
-		return find(disputeId);
+		return adminView(disputeId);
+	}
+
+	private AppointmentDisputeResponse visibleTo(String actorRole, AppointmentDisputeResponse dispute) {
+		return "USER".equals(actorRole) ? evidenceImages.attach(List.of(dispute)).getFirst() : dispute;
+	}
+
+	private AppointmentDisputeResponse adminView(UUID disputeId) {
+		return evidenceImages.attach(List.of(find(disputeId))).getFirst();
 	}
 
 	private void validateResolution(ResolveAppointmentDisputeRequest request) {
@@ -214,7 +230,7 @@ public class AppointmentDisputeService {
 				row.getString("resolution_reason"), instant(row, "resolved_at"),
 				row.getString("prior_appointment_status"), row.getString("prior_session_outcome"),
 				row.getString("resulting_appointment_status"), row.getString("resulting_session_outcome"),
-				row.getString("credit_action"), row.getLong("version"));
+				row.getString("credit_action"), row.getLong("version"), List.of());
 	}
 
 	private Instant instant(java.sql.ResultSet row, String column) throws java.sql.SQLException {

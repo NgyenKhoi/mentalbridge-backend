@@ -1376,7 +1376,7 @@ paths:
       - $ref: '#/components/parameters/AppointmentId'
     get:
       operationId: getOwnAppointmentDispute
-      description: Returns the one dispute for an owned appointment without exposing the other participant's account identity or private evidence.
+      description: Returns the one dispute for an owned appointment without exposing the other participant's account identity. Evidence images the user attached are listed with five-minute signed links; never cache or log the links.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -1388,7 +1388,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFoundProblem' }
     post:
       operationId: openOwnAppointmentDispute
-      description: Opens the single dispute for an eligible settled appointment within 24 hours. The command records only stable reason and optional bounded operational evidence metadata; it gates specialist earning eligibility and never carries chat, brief, Journal, assessment, recording, or clinical content.
+      description: Opens the single dispute for an eligible settled appointment within 24 hours. The command records only stable reason and optional bounded operational evidence metadata; it gates specialist earning eligibility and never carries chat, brief, Journal, assessment, recording, or clinical content. SPECIALIST_CONDUCT is accepted only from the user.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1407,6 +1407,36 @@ paths:
         '401': { $ref: '#/components/responses/UnauthorizedProblem' }
         '404': { $ref: '#/components/responses/NotFoundProblem' }
         '409': { $ref: '#/components/responses/ConflictProblem' }
+  /api/v1/appointments/{appointmentId}/dispute/evidence-images:
+    x-mentalbridge-status: implemented
+    parameters:
+      - $ref: '#/components/parameters/AppointmentId'
+    post:
+      operationId: addOwnAppointmentDisputeEvidenceImage
+      description: Stores one JPEG, PNG or WebP image (at most 5 MiB, detected from file content) in authenticated private storage and attaches it to the open dispute the user opened. At most three images per dispute. Only the submitting user and ADMIN can view them, through five-minute signed links. Same key and file replays the stored image; a different file or appointment returns 409 IDEMPOTENCY_KEY_REUSED.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "JPEG, PNG or WebP; at most 5 MiB." }
+      responses:
+        '201':
+          description: Stored evidence image or exact command replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppointmentDisputeEvidenceImage' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '409': { $ref: '#/components/responses/ConflictProblem' }
+        '503': { $ref: '#/components/responses/UnavailableProblem' }
   /api/v1/appointments/{appointmentId}/rating:
     x-mentalbridge-status: implemented
     parameters:
@@ -4332,7 +4362,7 @@ paths:
       - $ref: '#/components/parameters/AppointmentId'
     get:
       operationId: getAssignedAppointmentDispute
-      description: Returns the one dispute only when the authenticated specialist is assigned to the appointment.
+      description: Returns the one dispute only when the authenticated specialist is assigned to the appointment. Evidence images are never returned to the specialist (evidenceImages is empty).
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -4367,7 +4397,7 @@ paths:
     x-mentalbridge-status: implemented
     get:
       operationId: listAppointmentDisputesForAdmin
-      description: Lists a bounded operational dispute queue without participant identity, raw session content, or private evidence.
+      description: Lists a bounded operational dispute queue without participant identity or raw session content. User-attached evidence images are listed with five-minute signed links; never cache or log the links.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [OPEN, RESOLVED], default: OPEN } }
@@ -7385,7 +7415,7 @@ components:
       properties:
         reasonCode:
           type: string
-          enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE]
+          enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE, SPECIALIST_CONDUCT]
         evidenceType:
           type: [string, 'null']
           enum: [ACCESS_LOG, CONNECTION_INCIDENT, PROVIDER_INCIDENT, null]
@@ -7402,14 +7432,14 @@ components:
     AppointmentDispute:
       type: object
       additionalProperties: false
-      required: [id, appointmentId, appointmentVersion, status, openedByRole, reasonCode, evidenceType, evidenceOccurredAt, openedAt, eligibleUntil, settlementGated, resolutionOutcome, resolutionReason, resolvedAt, priorAppointmentStatus, priorSessionOutcome, resultingAppointmentStatus, resultingSessionOutcome, creditAction, version]
+      required: [id, appointmentId, appointmentVersion, status, openedByRole, reasonCode, evidenceType, evidenceOccurredAt, openedAt, eligibleUntil, settlementGated, resolutionOutcome, resolutionReason, resolvedAt, priorAppointmentStatus, priorSessionOutcome, resultingAppointmentStatus, resultingSessionOutcome, creditAction, version, evidenceImages]
       properties:
         id: { type: string, format: uuid }
         appointmentId: { type: string, format: uuid }
         appointmentVersion: { type: integer, format: int64, minimum: 0 }
         status: { type: string, enum: [OPEN, RESOLVED] }
         openedByRole: { type: string, enum: [USER, SPECIALIST] }
-        reasonCode: { type: string, enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE] }
+        reasonCode: { type: string, enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE, SPECIALIST_CONDUCT] }
         evidenceType: { type: [string, 'null'], enum: [ACCESS_LOG, CONNECTION_INCIDENT, PROVIDER_INCIDENT, null] }
         evidenceOccurredAt: { type: [string, 'null'], format: date-time }
         openedAt: { type: string, format: date-time }
@@ -7424,6 +7454,22 @@ components:
         resultingSessionOutcome: { type: [string, 'null'] }
         creditAction: { type: [string, 'null'], enum: [NONE, ALREADY_AVAILABLE, ADJUSTED_RELEASED, null] }
         version: { type: integer, format: int64, minimum: 0 }
+        evidenceImages:
+          type: array
+          maxItems: 3
+          description: User-attached images; returned to the submitting user and ADMIN only, empty for the specialist.
+          items: { $ref: '#/components/schemas/AppointmentDisputeEvidenceImage' }
+    AppointmentDisputeEvidenceImage:
+      type: object
+      additionalProperties: false
+      required: [id, mediaType, fileBytes, createdAt, url, urlExpiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        mediaType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        fileBytes: { type: integer, format: int64, minimum: 1, maximum: 5242880 }
+        createdAt: { type: string, format: date-time }
+        url: { type: [string, 'null'], format: uri, description: "Five-minute signed link; null while private storage is unavailable. Never cache or log it." }
+        urlExpiresAt: { type: [string, 'null'], format: date-time }
     AppointmentDisputeList:
       type: object
       additionalProperties: false

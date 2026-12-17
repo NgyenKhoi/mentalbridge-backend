@@ -3927,6 +3927,13 @@ components:
           description: >-
             Present only on a message spoken in a Voice call that continued this conversation through a Text
             handoff and was written back when the call ended. Absent means a Text message.
+        safetyReply:
+          type: boolean
+          const: true
+          description: >-
+            Present (true) only on an assistant reply to a TEXT turn the server classified as a self-harm,
+            suicide or immediate-danger cue (response mode SAFETY). Clients show their help-now action under
+            it. It is a delivery marker, not a safety decision or risk assessment; absent means an ordinary reply.
     AiConversation:
       type: object
       additionalProperties: false
@@ -3994,6 +4001,10 @@ components:
           items: { $ref: "#/components/schemas/AiContextKind" }
         quota: { $ref: "#/components/schemas/AiQuota" }
         suggestion: { $ref: "#/components/schemas/AiCompanionSuggestion" }
+        safetyReply:
+          type: boolean
+          const: true
+          description: Same marker as AiMessage.safetyReply for the assistant reply; replays keep it.
     Emotion:
       type: string
       description: Self-selected, non-clinical label shared with Journal authoring.

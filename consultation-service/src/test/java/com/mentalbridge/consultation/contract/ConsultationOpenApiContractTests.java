@@ -74,6 +74,7 @@ class ConsultationOpenApiContractTests {
 			"POST /api/v1/appointments/{appointmentId}/cancel",
 			"GET /api/v1/appointments/{appointmentId}/dispute",
 			"POST /api/v1/appointments/{appointmentId}/dispute",
+			"POST /api/v1/appointments/{appointmentId}/dispute/evidence-images",
 			"GET /api/v1/appointments/{appointmentId}/rating",
 			"PUT /api/v1/appointments/{appointmentId}/rating",
 			"GET /api/v1/appointments/{appointmentId}/session-summaries",
@@ -595,7 +596,8 @@ class ConsultationOpenApiContractTests {
 		assertThat(dispute.getProperties()).containsOnlyKeys("id", "appointmentId", "appointmentVersion", "status",
 				"openedByRole", "reasonCode", "evidenceType", "evidenceOccurredAt", "openedAt", "eligibleUntil",
 				"settlementGated", "resolutionOutcome", "resolutionReason", "resolvedAt", "priorAppointmentStatus",
-				"priorSessionOutcome", "resultingAppointmentStatus", "resultingSessionOutcome", "creditAction", "version")
+				"priorSessionOutcome", "resultingAppointmentStatus", "resultingSessionOutcome", "creditAction", "version",
+				"evidenceImages")
 				.doesNotContainKeys("userAccountId", "specialistAccountId", "email", "content", "message",
 						"clinicalConclusion", "summary");
 	}

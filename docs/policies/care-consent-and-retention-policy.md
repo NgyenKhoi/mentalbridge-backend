@@ -163,6 +163,7 @@ Required behavior:
 - no specialist access;
 - no AI personalization requiring a persistent profile;
 - no silent attachment to a later registered account;
+- explicit, user-initiated claim only (fixui-1217, owner-approved): after the user taps the save action and signs in, `POST /api/v1/screening-episodes/anonymous-session-claims` with the bearer and the session token saves a copy of the session's latest completed PHQ-9 and/or GAD-7 through the normal authenticated assessment path (profile, `PRIVACY_POLICY` consent and disclosure checks, screening episode pairing, SupportEvaluation). The anonymous rows are not moved; the session is closed and records the claiming account and episode, so another account cannot claim it. An expired session saves nothing;
 - expiry and cleanup are enforced by Care and cannot depend on the client clock.
 
 Approved controlled-Capstone values:

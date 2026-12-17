@@ -74,3 +74,6 @@ databaseChangeLog:
   - include:
       file: changes/20261207090000-partial-specialist-payout.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/20261217090000-dispute-conduct-evidence-images.sql
+      relativeToChangelogFile: true

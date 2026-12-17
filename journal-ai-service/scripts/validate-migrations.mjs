@@ -322,6 +322,15 @@ assert.deepEqual(
 assert.ok(
   voiceChannelMigration.conversationValidator.$jsonSchema.properties.memoryNote,
 );
+const safetyReplyMigration = require("../migrations/027_companion_message_safety_reply.cjs");
+assert.equal(typeof safetyReplyMigration.up, "function");
+assert.equal(typeof safetyReplyMigration.down, "function");
+const safetyReplyMessage =
+  safetyReplyMigration.conversationValidator.$jsonSchema.properties.messages
+    .items;
+assert.equal(safetyReplyMessage.required.includes("safetyReply"), false);
+assert.deepEqual(safetyReplyMessage.properties.safetyReply.enum, [true]);
+assert.deepEqual(safetyReplyMessage.properties.channel.enum, ["VOICE"]);
 assert.equal(
   benchmarkGovernanceMigration.commandCollection,
   "benchmark_admin_commands",
@@ -454,5 +463,5 @@ await assert.rejects(
   /Cannot remove/u,
 );
 console.log(
-  "Validated Mongo migrations: 001 through 026, including voice measurement, benchmark execution governance and companion state",
+  "Validated Mongo migrations: 001 through 027, including voice measurement, benchmark execution governance, companion state and safety replies",
 );
