@@ -1,5 +1,6 @@
 # MentalBridge ADR register
 
+- [0055 — Opt-in location for nearest safety facilities](0055-opt-in-location-nearest-safety-facilities.md) (`MB-SAFETY-DIRECTORY-GEO-001`), owner-approved 2026-12-18; amends the no-distance clauses of ADR 0018.
 - [0054 — Vietnam-only locale for timezone and language](0054-vietnam-only-locale.md) (`MB-VN-LOCALE-001`), owner-approved 2026-11-29.
 - [0053 — Mầm companion state and daily decisions](0053-mam-companion-state-and-daily-decisions.md) (`MB-MAM-COMPANION-STATE-001`), accepted for the owner's Mầm v3 request on 2026-11-27.
 - [0052 — Private Community sharing groups](0052-private-community-sharing-groups.md), owner-approved 2026-11-07.
@@ -51,6 +52,7 @@ still planned. Native-only credential ingress is the scoped
 | [0050-two-level-ai-consent.md](0050-two-level-ai-consent.md) | `MB-TWO-LEVEL-AI-CONSENT-001` | Accepted by owner for MB-806, 2026-11-06 | Existing current AI_PROCESSING grants become L1 only; independent dependent L2 gates personal sources, analysis and accompaniment, without backfill |
 | [0053-mam-companion-state-and-daily-decisions.md](0053-mam-companion-state-and-daily-decisions.md) | `MB-MAM-COMPANION-STATE-001` | Accepted for Mầm v3, 2026-11-27 | Mầm objective and deterministic daily decision table; Journal/AI-owned encrypted companion state (focus, chặng answers, commitments, guide UI) with no AI processing |
 | [0054-vietnam-only-locale.md](0054-vietnam-only-locale.md) | `MB-VN-LOCALE-001` | Accepted by owner, 2026-11-29 | Vietnam-only product: UI hides timezone and language; writes carry `vi` and `Asia/Ho_Chi_Minh`; contracts and data unchanged |
+| [0055-opt-in-location-nearest-safety-facilities.md](0055-opt-in-location-nearest-safety-facilities.md) | `MB-SAFETY-DIRECTORY-GEO-001` | Accepted by owner, 2026-12-18 | Foreground opt-in location, rounded ephemeral origin, reviewed facility coordinates and haversine ordering; area fallback unchanged |
 
 For clauses explicitly amended by ADR 0022, ADR 0024, ADR 0034, or [0043-plan-scoped-resource-progress.md](0043-plan-scoped-resource-progress.md), the relevant
 latest amendment is the current prospective authority. Historical records keep
