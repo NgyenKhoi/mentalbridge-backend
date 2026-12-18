@@ -37,8 +37,8 @@ class CombinedScreeningMeaningContractTests {
 		var evidence = api.getComponents().getSchemas().get("CombinedScreeningMeaningEvidence");
 		assertThat(evidence.getProperties()).containsKeys("bandExplanation", "bandExplanationContentVersion", "answerHighlights");
 		assertThat(evidence.getRequired()).doesNotContain("bandExplanation", "bandExplanationContentVersion", "answerHighlights");
-		assertThat(((Schema<?>) evidence.getProperties().get("bandExplanationContentVersion")).getConst())
-				.isEqualTo("mb-screening-band-explanation-vi-vn-v1-draft.1");
+		assertThat(((Schema<?>) evidence.getProperties().get("bandExplanationContentVersion")).getPattern())
+				.isEqualTo("^mb-screening-band-explanation-vi-vn-v1-draft\\.[0-9]+$");
 		var highlights = api.getComponents().getSchemas().get("ScreeningAnswerHighlights");
 		assertThat(highlights.getRequired()).containsExactlyInAnyOrder("frequent", "fine");
 		for (var property : highlights.getProperties().values()) assertThat(((Schema<?>) property).getMaxItems()).isEqualTo(4);
