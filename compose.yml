@@ -560,6 +560,8 @@ services:
       REALTIME_COMMUNITY_BFF_KEY_ID: ${REALTIME_COMMUNITY_BFF_KEY_ID:-}
       COMMUNITY_SERVICE_URL: http://community:8084
       COMMUNITY_SERVICE_TIMEOUT_MS: ${COMMUNITY_SERVICE_TIMEOUT_MS:-15000}
+      # Goong map tiles key (ADR 0056); empty hides the map and keeps the list.
+      GOONG_MAPTILES_KEY: ${GOONG_MAPTILES_KEY:-}
     ports:
       - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_PORT:-3000}:3000"
     depends_on:
