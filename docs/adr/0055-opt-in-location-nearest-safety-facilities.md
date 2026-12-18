@@ -4,6 +4,7 @@
 - Date: 2026-12-18
 - Decision ID: `MB-SAFETY-DIRECTORY-GEO-001`
 - Amends: [ADR 0018 / MB-VN-SAFETY-DIRECTORY-001](0018-reviewed-vietnam-safety-directory.md), its no-coordinate/no-distance clauses prospectively
+- Amended by: [ADR 0056 / MB-SAFETY-DIRECTORY-MAP-001](0056-safety-facility-map-display.md) (facility coordinates in responses, opt-in map)
 
 ## Context
 

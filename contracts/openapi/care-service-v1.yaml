@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Care API
-  version: 1.16.0
+  version: 1.17.0
   description: |
     V1 contracts for the Care-owned profile, platform consent, and PHQ-9 foundation.
     Profile, consent, questionnaire, and assessment paths are implemented. Assessment
@@ -5122,6 +5122,11 @@ components:
           type: [number, "null"]
           minimum: 0
           description: Approximate great-circle kilometres for nearLocation results; null for area and nationwide entries.
+        location:
+          description: Reviewed facility coordinates relayed from Content for a map; null when the entry has none. Never the user's location.
+          oneOf:
+            - $ref: "#/components/schemas/CareSafetyDirectoryLocation"
+            - type: "null"
     CareSafetyDirectoryLookupResponse:
       type: object
       additionalProperties: false

@@ -39,6 +39,7 @@ export interface SafetyDirectoryRow {
 
 export interface SafetyDirectoryPublicEntry {
   readonly distanceKm: number | null;
+  readonly location: { readonly latitude: number; readonly longitude: number } | null;
   readonly directoryEntryId: string;
   readonly name: string;
   readonly type: SafetyDirectoryEntryType;

@@ -33,7 +33,7 @@ class SafetyDirectoryServiceTests {
 		var current = new SafetyDirectoryContract.Entry(
 				"123e4567-e89b-42d3-a456-426614174000", "Synthetic facility", "FACILITY",
 				"not-dialable", "Synthetic address", List.of(new Object()), "Synthetic source",
-				"controlled-test-reference", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00Z", 1.25);
+				"controlled-test-reference", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00Z", 1.25, null);
 		when(client.lookup(any(), any())).thenReturn(new ProviderResponse("RESULTS", "ignored", List.of(current)));
 		var result = service.lookup(new LookupRequest(Trigger.HELP_NOW, null, null, null,
 				new Location(10.77777, 106.66666)), "correlation");
@@ -85,9 +85,10 @@ class SafetyDirectoryServiceTests {
 		var current = new SafetyDirectoryContract.Entry(
 				"123e4567-e89b-42d3-a456-426614174000", "Synthetic facility", "FACILITY",
 				"not-dialable", "Synthetic address", List.of(new Object()), "Synthetic source",
-				"controlled-test-reference", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00Z", null);
+				"controlled-test-reference", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00Z", null, new Location(10.75246, 106.67829));
 		when(client.lookup(any(), any())).thenReturn(new ProviderResponse("RESULTS", "ignored", List.of(current)));
 		var result = service.lookup(new LookupRequest(Trigger.HELP_NOW, "79", null, null, null), "correlation");
+		assertThat(result.entries().getFirst().location()).isEqualTo(new Location(10.75246, 106.67829));
 		assertThat(result.state()).isEqualTo(State.RESULTS);
 		assertThat(result.entries()).containsExactly(current);
 		assertThat(result.areaWording()).isEqualTo("Cơ sở trong khu vực đã chọn");
@@ -109,7 +110,7 @@ class SafetyDirectoryServiceTests {
 		var malformed = new SafetyDirectoryContract.Entry(
 				"entry", "Synthetic facility", "FACILITY", "not-dialable", "Synthetic address",
 				List.of(), "Synthetic source", "controlled-test-reference", "not-a-timestamp",
-				"2026-09-01T00:00:00Z", null);
+				"2026-09-01T00:00:00Z", null, null);
 		when(client.lookup(any(), any())).thenReturn(new ProviderResponse("RESULTS", "ignored", List.of(malformed)));
 
 		var result = service.lookup(new LookupRequest(Trigger.HELP_NOW, "79", null, null, null), "correlation");
@@ -120,11 +121,24 @@ class SafetyDirectoryServiceTests {
 	}
 
 	@Test
+	void failsClosedWhenProviderReturnsAnImpossibleFacilityLocation() {
+		for (var location : List.of(new Location(91.0, 0.0), new Location(0.0, Double.NaN), new Location(null, 106.0))) {
+			var entry = new SafetyDirectoryContract.Entry(
+					"123e4567-e89b-42d3-a456-426614174000", "Synthetic facility", "FACILITY",
+					"not-dialable", "Synthetic address", List.of(new Object()), "Synthetic source",
+					"controlled-test-reference", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00Z", null, location);
+			when(client.lookup(any(), any())).thenReturn(new ProviderResponse("RESULTS", "ignored", List.of(entry)));
+			assertThat(service.lookup(new LookupRequest(Trigger.HELP_NOW, "79", null, null, null), "c").state())
+					.isEqualTo(State.UNAVAILABLE);
+		}
+	}
+
+	@Test
 	void rejectsStaleEntriesAtTheNinetyDayBoundary() {
 		var stale = new SafetyDirectoryContract.Entry(
 				"123e4567-e89b-42d3-a456-426614174000", "Synthetic facility", "FACILITY",
 				"not-dialable", "Synthetic address", List.of(new Object()), "Synthetic source",
-				"controlled-test-reference", "2026-06-20T00:00:00Z", "2026-06-20T00:00:00Z", null);
+				"controlled-test-reference", "2026-06-20T00:00:00Z", "2026-06-20T00:00:00Z", null, null);
 		when(client.lookup(any(), any())).thenReturn(new ProviderResponse("RESULTS", "ignored", List.of(stale)));
 
 		var result = service.lookup(new LookupRequest(Trigger.HELP_NOW, "79", null, null, null), "correlation");

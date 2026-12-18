@@ -92,7 +92,7 @@ describe('content safety directory contract', () => {
     expect(stateSchema.enum).toHaveLength(3);
   });
 
-  it('public entry preserves provenance and adds nullable distance without coordinates', async () => {
+  it('public entry preserves provenance and adds nullable distance and facility location (ADR 0056)', async () => {
     const api = await SwaggerParser.dereference(contractPath);
     const schemas = (api.components as { schemas: Record<string, unknown> }).schemas;
     const entry = schemas['SafetyDirectoryPublicEntry'] as {
@@ -124,9 +124,12 @@ describe('content safety directory contract', () => {
       'distance',
       'distanceMeters',
       'nearest',
-      'location',
       'geoLocation',
     ];
+    expect(entry.required).not.toContain('location');
+    expect(entry.properties['location']).toMatchObject({
+      oneOf: [{ required: ['latitude', 'longitude'] }, { type: 'null' }],
+    });
     for (const field of forbiddenFields) {
       expect(Object.keys(entry.properties ?? {})).not.toContain(field);
     }
