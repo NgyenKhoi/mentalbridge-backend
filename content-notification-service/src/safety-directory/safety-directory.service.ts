@@ -14,6 +14,12 @@ import type {
   SafetyDirectoryRow,
 } from './safety-directory.types.js';
 
+function locationOf(row: SafetyDirectoryRow) {
+  return row.latitude !== null && row.longitude !== null
+    ? { latitude: row.latitude, longitude: row.longitude }
+    : null;
+}
+
 function toAdmin(row: SafetyDirectoryRow): SafetyDirectoryAdminEntry {
   return {
     directoryEntryId: row.id,
@@ -22,10 +28,7 @@ function toAdmin(row: SafetyDirectoryRow): SafetyDirectoryAdminEntry {
     type: row.entry_type,
     phone: row.phone,
     address: row.address,
-    location:
-      row.latitude !== null && row.longitude !== null
-        ? { latitude: row.latitude, longitude: row.longitude }
-        : null,
+    location: locationOf(row),
     coverage: row.coverage,
     active: row.active,
     reviewState: row.review_state,
@@ -49,6 +52,7 @@ function toPublic(row: SafetyDirectoryRow): SafetyDirectoryPublicEntry {
   }
   return {
     distanceKm: row.distance_km ?? null,
+    location: locationOf(row),
     directoryEntryId: row.id,
     name: row.name,
     type: row.entry_type,

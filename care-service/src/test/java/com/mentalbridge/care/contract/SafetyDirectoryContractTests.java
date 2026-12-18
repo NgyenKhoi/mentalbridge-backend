@@ -140,7 +140,7 @@ class SafetyDirectoryContractTests {
 	}
 
 	@Test
-	void entrySchemaRequiresProvenanceAndAllowsNullableDistanceWithoutCoordinates() {
+	void entrySchemaRequiresProvenanceAndAllowsNullableDistanceAndFacilityLocation() {
 		var contract = Path.of("..", "contracts", "openapi", "care-service-v1.yaml").toAbsolutePath();
 		var openApi = new OpenAPIV3Parser().readLocation(contract.toUri().toString(), null, null).getOpenAPI();
 
@@ -152,9 +152,11 @@ class SafetyDirectoryContractTests {
 				.contains("directoryEntryId", "name", "type", "phone", "address",
 						"coverage", "sourceName", "sourceReference", "reviewedAt", "verifiedAt");
 		assertThat(entry.getProperties().keySet())
-				.as("entry must not expose coordinates, distance, or nearest-proximity fields")
+				.as("facility coordinates live only under the optional location object (ADR 0056)")
+				.contains("location")
 				.doesNotContain("latitude", "longitude", "coordinates", "distance",
-						"distanceMeters", "nearest", "location");
+						"distanceMeters", "nearest");
+		assertThat(entry.getRequired()).doesNotContain("location");
 	}
 
 	@Test

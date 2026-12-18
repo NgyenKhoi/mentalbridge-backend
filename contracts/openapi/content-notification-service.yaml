@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Content-Notification Service API
-  version: 1.14.0
+  version: 1.15.0
   description: >
     MentalBridge Content/Notification bounded context.
     Manages reviewed self-help resources, reviewed Vietnam safety-directory
@@ -2246,6 +2246,11 @@ components:
           type: [number, "null"]
           minimum: 0
           description: Approximate great-circle kilometres for nearLocation results; null for area and nationwide entries.
+        location:
+          description: Reviewed facility coordinates for showing the place on a map; null when the entry has none (hotlines, facilities without a reviewed point).
+          oneOf:
+            - $ref: "#/components/schemas/SafetyDirectoryLocation"
+            - type: "null"
     SafetyDirectoryAdminEntry:
       type: object
       additionalProperties: false
