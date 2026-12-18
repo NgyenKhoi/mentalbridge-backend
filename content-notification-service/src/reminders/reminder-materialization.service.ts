@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 
+import type { AchievementService } from '../achievements/achievement.service.js';
 import {
+  ACHIEVEMENT_SERVICE_TOKEN,
   NOTIFICATION_SERVICE_TOKEN,
   REMINDER_ACTIVITY_CLIENT_TOKEN,
   REMINDER_CLOCK_TOKEN,
@@ -152,6 +154,8 @@ export class ReminderMaterializationService {
     private readonly notifications: NotificationService,
     @Inject(REMINDER_CLOCK_TOKEN) private readonly clock: ReminderClock,
     @Inject(SupportPlanReminderClient) private readonly supportPlan: SupportPlanReminderClient,
+    @Inject(ACHIEVEMENT_SERVICE_TOKEN)
+    private readonly achievements: Pick<AchievementService, 'notifyEarned'>,
   ) {}
 
   async materializeSupportPlan(
@@ -214,6 +218,8 @@ export class ReminderMaterializationService {
       ownerId,
       preferences.quietHours.timeZone,
       correlationId,
+      true,
+      true,
     );
     const local = localParts(now, preferences.quietHours.timeZone);
     if (
@@ -235,7 +241,13 @@ export class ReminderMaterializationService {
     for (const notification of commands) {
       await this.notifications.create(notification);
     }
-    return commands.length;
+    const achievements = await this.achievements.notifyEarned(
+      ownerId,
+      activity.achievementFacts,
+      preferences.contentGroups.streakMilestone,
+      correlationId,
+    );
+    return commands.length + achievements;
   }
 
   private commands(

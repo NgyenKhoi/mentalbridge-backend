@@ -139,7 +139,9 @@ export class CommunityNotificationRepository {
         if (group.rows[0])
           return finish({ notificationId: group.rows[0].id, delivered: true, replayed: false });
       }
-      const inserted = await client.query<ExistingNotificationRow>(
+      const inserted = await client.query<
+        ExistingNotificationRow & { version: string; created_at: Date; expires_at: Date }
+      >(
         `INSERT INTO notification
            (recipient_id, category, title, body, action_type, action_target_id, priority,
             expires_at, occurred_at, source, source_identity, request_fingerprint,
@@ -147,7 +149,7 @@ export class CommunityNotificationRepository {
          VALUES ($1,$2,$3,$4,$10,$5,'NORMAL',
            now() + interval '90 days',$6,$11,$7,$8,$9,$12)
          ON CONFLICT (recipient_id, source, source_identity) DO NOTHING
-         RETURNING id, request_fingerprint, delivery_state`,
+         RETURNING id, request_fingerprint, delivery_state, version, created_at, expires_at`,
         [
           projection.ownerId,
           projection.kind,
@@ -164,6 +166,21 @@ export class CommunityNotificationRepository {
         ],
       );
       if (inserted.rows[0]) {
+        if (delivered && projection.kind === 'COMMUNITY_POST_REMOVED')
+          await client.query(
+            `INSERT INTO specialist_notification_live_outbox (
+               notification_id,recipient_account_id,recipient_role,aggregate_version,
+               correlation_id,causation_id,occurred_at,expires_at
+             ) VALUES ($1,$2,'USER',$3,$4,$4,$5,$6)`,
+            [
+              inserted.rows[0].id,
+              projection.ownerId,
+              inserted.rows[0].version,
+              projection.eventId,
+              inserted.rows[0].created_at,
+              inserted.rows[0].expires_at,
+            ],
+          );
         return finish({
           notificationId: inserted.rows[0].id,
           delivered,

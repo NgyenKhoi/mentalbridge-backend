@@ -139,6 +139,27 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
+	void removingAReportedPostQueuesOneAuthorNoticeWithoutReporterOrModeratorIdentity() throws Exception {
+		var postId = createPost();
+		report(postId, "HARASSMENT", "moderation-report-remove-0001");
+		var caseId = jdbc.sql("select id from community_moderation_case").query(UUID.class).single();
+
+		act(caseId, "moderation-action-remove-0001", "REMOVE", "CONFIRMED_HARASSMENT");
+		act(caseId, "moderation-action-remove-0001", "REMOVE", "CONFIRMED_HARASSMENT");
+		act(caseId, "moderation-action-remove-0002", "REMOVE", "CONFIRMED_HARASSMENT");
+
+		var payloads = jdbc.sql("select event_payload::text from community_interaction_outbox where deduplication_key like :key")
+				.param("key", "MODERATION_REMOVED:" + postId + ":%").query(String.class).list();
+		assertThat(payloads).hasSize(1);
+		var payload = objectMapper.readTree(payloads.getFirst());
+		assertThat(payload.path("interactionKind").asText()).isEqualTo("POST_REMOVED");
+		assertThat(payload.path("targetOwnerRoutingReference").asText()).isEqualTo(AUTHOR.toString());
+		assertThat(payload.path("targetId").asText()).isEqualTo(postId.toString());
+		assertThat(payload.has("actorCommunityProfileId")).isFalse();
+		assertThat(payloads.getFirst()).doesNotContain(REPORTER.toString(), ADMIN.toString(), "HARASSMENT");
+	}
+
+	@Test
 	void hidingAndRestoringACommentKeepsTheActiveCountAndRevisionAuditConsistent() throws Exception {
 		var postId = createPost();
 		var commentId = createComment(postId);

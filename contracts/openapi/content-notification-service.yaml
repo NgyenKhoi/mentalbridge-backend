@@ -1842,6 +1842,8 @@ components:
           COMMUNITY_MESSAGE,
           COMMUNITY_REQUEST,
           COMMUNITY_INVITATION,
+          COMMUNITY_POST_REMOVED,
+          ACHIEVEMENT_EARNED,
           ASSESSMENT_RESULT_AVAILABLE,
           SUPPORT_GUIDE_AVAILABLE,
           ACCOUNT_STATUS,
@@ -1868,6 +1870,8 @@ components:
           OPEN_COMMUNITY_INVITATION,
           OPEN_SUPPORT_GUIDE,
           OPEN_SUPPORT_PLAN,
+          OPEN_ACHIEVEMENTS,
+          OPEN_COMMUNITY_GUIDELINES,
         ]
     NotificationAction:
       type: object
