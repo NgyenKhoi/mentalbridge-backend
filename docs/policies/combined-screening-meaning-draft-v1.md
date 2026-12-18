@@ -114,9 +114,10 @@ The client still never derives the meaning itself.
 
 ## Draft band explanation and answer highlights (fixui-1218, 2026-12-18)
 
-Status: **DRAFT — Vietnamese wording awaiting owner review; not clinical or production approval.**
+Status: **DRAFT — owner-reviewed Vietnamese wording (2026-12-18, draft.2); expert review is still required before real users; not clinical or production approval.**
+The draft.2 wording follows the owner review against Kroenke, Spitzer & Williams (2001) for PHQ-9 and Spitzer et al. (2006) for GAD-7: score bands track symptom frequency and reported functional difficulty in those study samples, so each explanation says what is common in a band and uses "có thể"; it is not the official instrument wording and does not describe a given person.
 Care's immutable `DraftScreeningBandExplanationCatalog` owns content version
-`mb-screening-band-explanation-vi-vn-v1-draft.1`, independently of the unchanged
+`mb-screening-band-explanation-vi-vn-v1-draft.2`, independently of the unchanged
 combined meaning `mb-combined-screening-meaning-vi-vn-v1-draft.3`.
 Both authenticated and session-authorized anonymous combined meaning reads expose
 `bandExplanation`, `bandExplanationContentVersion` and `answerHighlights` on
@@ -140,15 +141,15 @@ The item label reference follows the owner questionnaire texts in Care changeset
 
 | Instrument | Screening level | Draft explanation |
 | --- | --- | --- |
-| PHQ9 | MINIMAL | Trong 2 tuần qua, dấu hiệu trầm cảm thường ít xuất hiện hoặc chỉ thoáng qua. Sinh hoạt hằng ngày thường ít bị xáo trộn bởi những cảm giác này. |
-| PHQ9 | MILD | Trong 2 tuần qua, dấu hiệu trầm cảm có thể xuất hiện vào vài ngày, như buồn hoặc mệt mỏi. Việc học, làm việc, ăn ngủ thường vẫn duy trì được dù đôi lúc cần thêm sức. |
-| PHQ9 | MODERATE | Trong 2 tuần qua, dấu hiệu trầm cảm thường xuất hiện nhiều ngày hơn, như buồn, ít hứng thú hoặc thiếu năng lượng. Những việc quen thuộc như học, làm việc hay giữ nếp ăn ngủ có thể trở nên khó hơn. |
-| PHQ9 | MODERATELY_SEVERE | Trong 2 tuần qua, dấu hiệu trầm cảm thường xuất hiện khá thường xuyên và rõ hơn. Việc bắt đầu hoặc duy trì học tập, công việc và sinh hoạt có thể mất nhiều sức, nhiều việc dễ bị gián đoạn. |
-| PHQ9 | SEVERE | Trong 2 tuần qua, nhiều dấu hiệu trầm cảm thường xuất hiện gần như mỗi ngày. Những việc hằng ngày như ra khỏi giường, ăn ngủ, học hay làm việc có thể trở nên rất khó duy trì. |
-| GAD7 | MINIMAL | Trong 2 tuần qua, dấu hiệu lo âu thường ít xuất hiện hoặc chỉ thoáng qua. Những lo lắng này thường ít làm gián đoạn sinh hoạt hằng ngày. |
-| GAD7 | MILD | Trong 2 tuần qua, dấu hiệu lo âu có thể xuất hiện vào vài ngày, như lo lắng hoặc khó thư giãn. Việc học, làm việc và nghỉ ngơi thường vẫn duy trì được dù đôi lúc thấy căng thẳng. |
-| GAD7 | MODERATE | Trong 2 tuần qua, dấu hiệu lo âu thường xuất hiện nhiều ngày hơn, như khó dừng lo lắng hoặc khó thư giãn. Những cảm giác này có thể khiến việc tập trung, học, làm việc hay nghỉ ngơi khó hơn. |
-| GAD7 | SEVERE | Trong 2 tuần qua, nhiều dấu hiệu lo âu thường xuất hiện rất thường xuyên, có thể gần như mỗi ngày. Lo lắng, bồn chồn hoặc căng thẳng có thể làm gián đoạn rõ rệt việc học, làm việc và nghỉ ngơi. |
+| PHQ9 | MINIMAL | Trong 2 tuần qua, kết quả ghi nhận ít dấu hiệu liên quan đến trầm cảm. Một số thay đổi về tâm trạng, giấc ngủ hoặc năng lượng vẫn có thể xuất hiện, nhưng tổng mức độ triệu chứng ở mức thấp. |
+| PHQ9 | MILD | Bạn có thể trải qua những thay đổi như buồn chán, giảm hứng thú, mệt mỏi hoặc khó ngủ. Các dấu hiệu này có thể xuất hiện rải rác hoặc lặp lại thường xuyên ở một vài khía cạnh, khiến sinh hoạt đôi lúc cần nhiều nỗ lực hơn. |
+| PHQ9 | MODERATE | Kết quả cho thấy mức độ triệu chứng đáng kể hơn, với một số dấu hiệu có thể lặp lại nhiều ngày hoặc nhiều dấu hiệu cùng xuất hiện. Những thay đổi về tâm trạng, động lực, giấc ngủ và khả năng tập trung có thể khiến học tập, công việc hoặc sinh hoạt trở nên khó khăn hơn. |
+| PHQ9 | MODERATELY_SEVERE | Kết quả phản ánh nhiều dấu hiệu trầm cảm và tần suất triệu chứng tương đối cao. Những khó khăn về năng lượng, hứng thú hoặc tâm trạng có thể ảnh hưởng rõ rệt đến việc bắt đầu và duy trì các hoạt động thường ngày. |
+| PHQ9 | SEVERE | Kết quả ghi nhận nhiều dấu hiệu trầm cảm, trong đó có những biểu hiện xuất hiện rất thường xuyên. Việc duy trì sinh hoạt, học tập, làm việc, chăm sóc bản thân hoặc các mối quan hệ có thể trở nên đặc biệt khó khăn. |
+| GAD7 | MINIMAL | Trong 2 tuần qua, kết quả ghi nhận ít dấu hiệu lo âu. Cảm giác lo lắng, căng thẳng hoặc bất an vẫn có thể xuất hiện, nhưng tổng mức độ triệu chứng ở mức thấp. |
+| GAD7 | MILD | Bạn có thể trải qua những lúc lo lắng, căng thẳng, khó thư giãn hoặc bồn chồn. Những cảm giác này có thể xuất hiện rải rác hoặc lặp lại ở một vài khía cạnh của cuộc sống. |
+| GAD7 | MODERATE | Kết quả phản ánh mức độ lo âu đáng kể hơn, có thể liên quan đến việc khó kiểm soát suy nghĩ lo lắng, khó thư giãn hoặc thường xuyên căng thẳng. Những cảm giác này có thể ảnh hưởng đến khả năng tập trung, nghỉ ngơi và thực hiện các công việc thường ngày. |
+| GAD7 | SEVERE | Kết quả ghi nhận nhiều dấu hiệu lo âu với tần suất cao. Những cảm giác như lo lắng khó kiểm soát, bất an hoặc bồn chồn có thể khiến việc học tập, làm việc, nghỉ ngơi và tham gia các hoạt động thường ngày trở nên khó khăn hơn đáng kể. |
 
 | Instrument | Item | Draft label |
 | --- | --- | --- |
