@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Care API
-  version: 1.15.0
+  version: 1.16.0
   description: |
     V1 contracts for the Care-owned profile, platform consent, and PHQ-9 foundation.
     Profile, consent, questionnaire, and assessment paths are implemented. Assessment
@@ -6001,7 +6001,8 @@ components:
           description: Care-owned draft Vietnamese explanation for this instrument and saved level over the last two weeks. Web displays it verbatim without diagnosis, advice or a combined severity. Optional for historical payload compatibility.
         bandExplanationContentVersion:
           type: string
-          const: mb-screening-band-explanation-vi-vn-v1-draft.1
+          pattern: "^mb-screening-band-explanation-vi-vn-v1-draft\\.[0-9]+$"
+          description: Version of the Care-owned explanation catalogue; each copy change gets a new draft number.
         answerHighlights:
           $ref: '#/components/schemas/ScreeningAnswerHighlights'
     ScreeningAnswerHighlights:

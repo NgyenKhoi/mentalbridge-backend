@@ -473,7 +473,7 @@ class CareOpenApiContractTests {
 	void symptomChecklistContractKeepsInputOptionalClosedAndSemanticallyVersioned() throws Exception {
 		var contract = checklistContract();
 		var schemas = contract.path("components").path("schemas");
-		assertThat(contract.path("info").path("version").asText()).isEqualTo("1.15.0");
+		assertThat(contract.path("info").path("version").asText()).isEqualTo("1.16.0");
 		var checklist = schemas.path("ReassessmentSymptomChecklist");
 		assertThat(checklist.path("additionalProperties").asBoolean()).isFalse();
 		assertThat(checklist.path("required")).isEqualTo(io.swagger.v3.core.util.Json.mapper()
