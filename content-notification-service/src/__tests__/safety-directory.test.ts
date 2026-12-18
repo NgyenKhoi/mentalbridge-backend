@@ -43,7 +43,7 @@ function serviceWithLookup(lookup: SafetyDirectoryRepository['lookup']) {
 }
 
 describe('SafetyDirectoryService', () => {
-  it('returns near wording and distance without exposing either location', async () => {
+  it('returns near wording, distance and the facility point, never the user point', async () => {
     const service = serviceWithLookup(
       vi.fn(async () => ({
         area: null,
@@ -58,9 +58,9 @@ describe('SafetyDirectoryService', () => {
       wording: 'Cơ sở gần vị trí bạn chia sẻ',
       resolvedProvinceCode: null,
       resolvedDistrictCode: null,
-      entries: [{ distanceKm: 1.2 }],
+      entries: [{ distanceKm: 1.2, location: { latitude: 10.78, longitude: 106.69 } }],
     });
-    expect(JSON.stringify(result)).not.toMatch(/latitude|longitude|10.7777|106.6666/);
+    expect(JSON.stringify(result)).not.toMatch(/10\.7777|106\.6666|106\.67\b/);
   });
 
   it('returns EMPTY rather than INVALID_AREA for a near lookup with no eligible entries', async () => {

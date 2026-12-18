@@ -153,8 +153,8 @@ never uses this wording.
 
 The web keeps 112/115 available immediately. Denied, unsupported, failed or
 eight-second timed-out geolocation falls back to the existing area selector,
-without calling the location endpoint. Background tracking, IP location,
-reverse geocoding and maps are outside scope. Coordinate seed enrichment
+without calling the location endpoint. Background tracking, IP location and
+reverse geocoding are outside scope; maps follow the amendment below. Coordinate seed enrichment
 skips LOW-confidence rows, never grants review or activation, never overwrites
 an existing coordinate pair, and invalidates review when it changes content.
 
@@ -163,6 +163,18 @@ do not persist user coordinates. Raw manual-location text is not written to
 assessment records, events, analytics, or logs; only an accepted canonical area
 code may be used for the immediate lookup and privacy-reviewed aggregate
 operational metrics.
+
+### Map display amendment (2026-12-18, ADR 0056)
+
+Lookup entries may carry the reviewed facility `location` (null for hotlines and
+unreviewed points). The web may show those facilities and the user's rounded pair
+on a Goong map only after the user taps "Xem trên bản đồ"; the list remains the
+complete result and 112/115 never wait for it. One line beside the control says
+the map is loaded from Goong, which then sees the displayed area and the site
+origin, never the page path or the coordinates through an API. The tile key is
+runtime configuration restricted to MentalBridge origins. No user input is
+geocoded. Staff may check facility coordinates against Goong Places; a changed
+pair clears review.
 
 ## Safety triggers and fallback
 
@@ -192,7 +204,8 @@ requires its existing domain, legal, privacy, content, and operational gates.
 ## Prohibited behavior
 
 The feature never automatically calls, opens a call without a deliberate user
-action, shares location with third parties, sends a safety email, notifies a third party, starts
+action, shares location with third parties (the user-started map in ADR 0056
+shares only the displayed map area), sends a safety email, notifies a third party, starts
 background geolocation, diagnoses, stratifies suicide risk, promises 24/7 human
 monitoring, or guarantees that a listed service will respond. AI, Kafka, Redis,
 WebSocket, email, and notification delivery are not dependencies of the safety

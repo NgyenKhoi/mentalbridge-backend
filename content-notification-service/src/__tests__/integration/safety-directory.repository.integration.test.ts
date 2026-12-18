@@ -281,6 +281,19 @@ describe('safety directory PostgreSQL proximity', () => {
     });
   });
 
+  it('fills HCM cơ sở 4 once and asks for a new review', async () => {
+    await pool!.query(migration('review1/12_seed_safety_directory_reviewed_inventory.sql'));
+    await pool!.query(migration('review1/14_seed_safety_directory_coordinates.sql'));
+    const site4 = (await repository.listAdmin()).find((row) => row.id.endsWith('71a'))!;
+    await repository.review(site4.id, site4.record_version, context);
+    const seed = migration('review1/15_seed_safety_directory_site4_coordinates.sql');
+    await pool!.query(seed);
+    const filled = (await repository.listAdmin()).find((row) => row.id === site4.id);
+    expect(filled).toMatchObject({ latitude: 11.06286, longitude: 106.70773, active: false });
+    await pool!.query(seed);
+    expect((await repository.listAdmin()).find((row) => row.id === site4.id)).toEqual(filled);
+  });
+
   it('does not overwrite coordinates supplied by an administrator before seeding', async () => {
     await pool!.query(migration('review1/12_seed_safety_directory_reviewed_inventory.sql'));
     const id = '00000000-0000-4000-8000-000000000712';

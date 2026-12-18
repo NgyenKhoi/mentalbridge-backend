@@ -20,7 +20,7 @@ public final class SafetyDirectoryContract {
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	public record Entry(String directoryEntryId, String name, String type, String phone, String address,
 			List<Object> coverage, String sourceName, String sourceReference, String reviewedAt, String verifiedAt,
-			Double distanceKm) {}
+			Double distanceKm, Location location) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	public record ProviderResponse(String state, String wording, List<Entry> entries) {}
 	public record LookupResponse(Trigger trigger, State state, String areaWording, String safetyGuidance,

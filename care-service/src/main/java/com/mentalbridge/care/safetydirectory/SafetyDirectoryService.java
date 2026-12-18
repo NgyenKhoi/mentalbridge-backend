@@ -76,6 +76,10 @@ public class SafetyDirectoryService {
 		if (entry.distanceKm() != null && (!Double.isFinite(entry.distanceKm()) || entry.distanceKm() < 0)) {
 			return false;
 		}
+		if (entry.location() != null && (!coordinate(entry.location().latitude(), 90)
+				|| !coordinate(entry.location().longitude(), 180))) {
+			return false;
+		}
 		try {
 			var reviewedAt = Instant.parse(entry.reviewedAt());
 			var verifiedAt = Instant.parse(entry.verifiedAt());
