@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { exportSPKI, generateKeyPair } from 'jose';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
@@ -197,7 +197,7 @@ describe('achievement and moderation notices on owned PostgreSQL', () => {
                 actionTargetId: randomUUID(),
               }),
         },
-        kind.padEnd(64, 'a').slice(0, 64),
+        createHash('sha256').update(kind).digest('hex'),
       );
     const report = await materialize('COMMUNITY_REPORT');
     const invitation = await materialize('COMMUNITY_INVITATION');

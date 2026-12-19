@@ -41,6 +41,7 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 
 	@BeforeEach
 	void cleanBusinessData() {
+		jdbc.sql("delete from community_interaction_outbox").update();
 		jdbc.sql("delete from community_access_restriction").update();
 		jdbc.sql("delete from community_moderation_action").update();
 		jdbc.sql("delete from community_report").update();
