@@ -29,7 +29,9 @@ class CommunityInteractionEventContractTests {
 		assertThat(schema.path("required")).hasSize(8);
 		assertThat(schema.path("else").path("required")).extracting(node -> node.asText())
 				.containsExactly("actorCommunityProfileId");
-		assertThat(schema.path("if").path("properties").path("interactionKind").path("const").asText())
+		assertThat(schema.path("if").path("properties").path("interactionKind").path("enum")).extracting(node -> node.asText())
+				.containsExactly("POST_REMOVED", "REPORT_RECEIVED", "REPORT_ACTIONED", "REPORT_DISMISSED");
+		assertThat(schema.path("then").path("if").path("properties").path("interactionKind").path("const").asText())
 				.isEqualTo("POST_REMOVED");
 		assertThat(properties.propertyStream().map(java.util.Map.Entry::getKey).toList()).containsExactlyInAnyOrder(
 				"eventId", "schemaVersion", "actorCommunityProfileId", "targetOwnerRoutingReference",
@@ -39,7 +41,7 @@ class CommunityInteractionEventContractTests {
 				.containsExactlyInAnyOrder("POST", "COMMENT");
 		assertThat(properties.path("interactionKind").path("enum")).extracting(node -> node.asText())
 				.containsExactlyInAnyOrder("COMMENT", "REPLY", "SUPPORT", "RELATE", "THANK_YOU", "LIKE", "EMPATHY", "CHEER", "GROWTH",
-						"POST_REMOVED");
+						"POST_REMOVED", "REPORT_RECEIVED", "REPORT_ACTIONED", "REPORT_DISMISSED");
 		assertThat(properties.path("deepLink").path("additionalProperties").asBoolean()).isFalse();
 		assertThat(properties.path("deepLink").path("properties").propertyStream()
 				.map(java.util.Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()))
@@ -81,5 +83,20 @@ class CommunityInteractionEventContractTests {
 		assertThat(payload.path("interactionKind").asText()).isEqualTo("POST_REMOVED");
 		assertThat(payload.path("targetType").asText()).isEqualTo("POST");
 		assertThat(payload.path("targetId").asText()).isEqualTo(postId.toString());
+	}
+
+	@Test
+	void reportNoticeAddressesTheReporterWithoutActorAndDeepLinksTheCommentPost() {
+		var reporter = UUID.fromString("00000000-0000-0000-0000-000000000104");
+		var commentId = UUID.fromString("00000000-0000-0000-0000-000000000105");
+		var postId = UUID.fromString("00000000-0000-0000-0000-000000000103");
+		var payload = objectMapper.valueToTree(CommunityInteractionFact.reportNotice(reporter, TargetType.COMMENT,
+				commentId, InteractionKind.REPORT_RECEIVED, postId, Instant.parse("2026-12-20T10:15:30Z")));
+
+		assertThat(payload.has("actorCommunityProfileId")).isFalse();
+		assertThat(payload.path("targetOwnerRoutingReference").asText()).isEqualTo(reporter.toString());
+		assertThat(payload.path("targetType").asText()).isEqualTo("COMMENT");
+		assertThat(payload.path("targetId").asText()).isEqualTo(commentId.toString());
+		assertThat(payload.path("deepLink").path("postId").asText()).isEqualTo(postId.toString());
 	}
 }

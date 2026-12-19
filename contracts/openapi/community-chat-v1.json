@@ -2077,6 +2077,23 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80
+              },
+              "avatarPreset": {
+                "type": "string",
+                "description": "Community-owned avatar preset; omitted when the member has none.",
+                "enum": ["LEAF", "SUNRISE", "WAVE", "LOTUS", "CLOUD", "SPROUT"]
+              },
+              "avatarImage": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Current Community-only avatar image, same shape as the Community feed author avatarImage; omitted when absent or unavailable.",
+                "required": ["mediaId", "url", "width", "height"],
+                "properties": {
+                  "mediaId": { "type": "string", "format": "uuid" },
+                  "url": { "type": "string", "format": "uri", "maxLength": 2048 },
+                  "width": { "type": "integer", "minimum": 1 },
+                  "height": { "type": "integer", "minimum": 1 }
+                }
               }
             }
           },
@@ -2889,7 +2906,8 @@
             "enum": [
               "MESSAGE_RECEIVED",
               "DIRECT_REQUESTED",
-              "GROUP_INVITED"
+              "GROUP_INVITED",
+              "GROUP_INVITATION_ACCEPTED"
             ]
           },
           "targetId": {
@@ -3321,7 +3339,8 @@
             "enum": [
               "MESSAGE_RECEIVED",
               "DIRECT_REQUESTED",
-              "GROUP_INVITED"
+              "GROUP_INVITED",
+              "GROUP_INVITATION_ACCEPTED"
             ]
           },
           "targetId": {

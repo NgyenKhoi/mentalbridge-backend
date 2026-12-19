@@ -439,6 +439,17 @@ USER inbox kinds, both delivered live through the existing
 - `COMMUNITY_POST_REMOVED` from the Community `POST_REMOVED` interaction fact
   (fixed copy, no reason, reporter or moderator identity, targetless
   `OPEN_COMMUNITY_GUIDELINES` → `/terms`). Gated by the community-interaction group.
+- `COMMUNITY_REPORT` (migration 37) from the Community `REPORT_RECEIVED`,
+  `REPORT_ACTIONED` and `REPORT_DISMISSED` interaction facts, addressed to the
+  reporter: fixed copy per kind, no reason text, author or moderator identity,
+  targetless `OPEN_COMMUNITY_GUIDELINES`.
+- Every other delivered USER Community notice (`COMMUNITY_COMMENT`, `_REPLY`,
+  `_REACTION`, `_REQUEST`, `_INVITATION`) also enqueues a pointer, gated by the
+  community-interaction group. `COMMUNITY_MESSAGE` does not: the chat workspace
+  is already live, and a toast per message would be noise.
+- `GROUP_INVITATION_ACCEPTED` chat facts become a `COMMUNITY_INVITATION` notice
+  for the inviter (fixed copy without names, `OPEN_COMMUNITY_CONVERSATION` → the
+  group), authorized by Community like the other chat notices.
 
 The controlled Review 1 seed, MB-337 eligibility matrix, and visibly synthetic non-dialable safety-directory fixture are owner-module migrations with a separate ledger (`pgmigrations_review1`), so running normal schema migrations cannot accidentally mark controlled data as applied. The seeds reject drift from their reviewed decisions. Machine-readable resource inventory, reviewer rationale, explicit ineligible decisions, and Care requests are kept in `../contracts/fixtures/content/resource-eligibility-v1-controlled-demo.json`. No real safety contact is published by the controlled fixture. For the shared dev/staging database only, run:
 

@@ -168,6 +168,8 @@ class CommunityEndToEndJourneyIntegrationTests extends CommunityTestProperties {
 				.query(String.class).list().stream().map(this::readTree).toList();
 		var interactionPayloads = eventPayloads.stream()
 				.filter(event -> event.hasNonNull("interactionKind"))
+				// Reporter notices (REPORT_*) are covered by CommunityModerationIntegrationTests.
+				.filter(event -> !event.path("interactionKind").asText().startsWith("REPORT_"))
 				.toList();
 		var auditPayloads = eventPayloads.stream()
 				.filter(event -> "COMMUNITY_MODERATION".equals(event.path("domain").asText())

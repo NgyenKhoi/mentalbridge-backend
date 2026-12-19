@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.mentalbridge.community.feed.AvatarPreset;
+import com.mentalbridge.community.feed.CommunityChatProfiles;
+import com.mentalbridge.community.feed.CommunityResponses;
 
 final class ChatModels {
     private ChatModels() {}
@@ -31,7 +34,14 @@ final class ChatModels {
         static DirectResult pending(UUID id) { return new DirectResult("PENDING", null, id); }
     }
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Peer(String state, UUID communityProfileId, String displayName) { @Override public String toString() { return "ChatPeer[REDACTED]"; } }
+    record Peer(String state, UUID communityProfileId, String displayName, AvatarPreset avatarPreset,
+            CommunityResponses.AvatarImage avatarImage) {
+        static Peer available(CommunityChatProfiles.Profile profile) {
+            return new Peer("AVAILABLE", profile.id(), profile.displayName(), profile.avatarPreset(), profile.avatarImage());
+        }
+        static Peer unavailable() { return new Peer("UNAVAILABLE", null, null, null, null); }
+        @Override public String toString() { return "ChatPeer[REDACTED]"; }
+    }
     record Request(UUID requestId, Peer requester, String state, Instant createdAt, Instant expiresAt, String version) {
         @Override public String toString() { return "ChatRequest[REDACTED]"; }
     }

@@ -1,5 +1,15 @@
 export const LIVE_NOTIFICATION_TOPIC = 'mentalbridge.content.notification-created.v1';
 
+export const LIVE_COMMUNITY_KINDS: readonly string[] = [
+  'COMMUNITY_COMMENT',
+  'COMMUNITY_REPLY',
+  'COMMUNITY_REACTION',
+  'COMMUNITY_REQUEST',
+  'COMMUNITY_INVITATION',
+  'COMMUNITY_POST_REMOVED',
+  'COMMUNITY_REPORT',
+];
+
 export interface SpecialistNotificationLiveClaim {
   readonly id: string;
   readonly notification_id: string;

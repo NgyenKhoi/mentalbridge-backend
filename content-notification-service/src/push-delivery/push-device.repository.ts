@@ -183,7 +183,7 @@ export class PushDeviceRepository {
                   WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
                   WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
                   WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-                  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION') THEN p.group_community_interaction_enabled
+                  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
                   WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
                   ELSE true
                 END) THEN 'SUPPRESSED'
@@ -199,7 +199,7 @@ export class PushDeviceRepository {
                   WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
                   WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
                   WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-                  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION') THEN p.group_community_interaction_enabled
+                  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
                   WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
                   ELSE true
                 END) THEN 'CONTENT_GROUP_DISABLED'
@@ -258,7 +258,7 @@ export class PushDeviceRepository {
                 WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
                 WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
                 WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-                WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION') THEN p.group_community_interaction_enabled
+                WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
                 WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
                 ELSE true
               END))`,
@@ -312,7 +312,7 @@ export class PushDeviceRepository {
                WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
                WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
                WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-               WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION') THEN p.group_community_interaction_enabled
+               WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
                WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
                ELSE true
              END)
@@ -401,7 +401,7 @@ export class PushDeviceRepository {
            WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
            WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
            WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-           WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION') THEN p.group_community_interaction_enabled
+           WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
            WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
            ELSE true
          END)`,

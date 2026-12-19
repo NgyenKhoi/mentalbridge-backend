@@ -10,6 +10,16 @@ const peer = z.discriminatedUnion('state', [
         .string()
         .min(1)
         .refine((value) => Array.from(value).length <= 80),
+      avatarPreset: z.enum(['LEAF', 'SUNRISE', 'WAVE', 'LOTUS', 'CLOUD', 'SPROUT']).optional(),
+      avatarImage: z
+        .object({
+          mediaId: uuid,
+          url: z.url().max(2048),
+          width: z.number().int().positive(),
+          height: z.number().int().positive(),
+        })
+        .strict()
+        .optional(),
     })
     .strict(),
   z.object({ state: z.literal('UNAVAILABLE') }).strict(),
@@ -152,7 +162,12 @@ export const factSchema = z
         ...header,
         payload: z
           .object({
-            kind: z.enum(['MESSAGE_RECEIVED', 'DIRECT_REQUESTED', 'GROUP_INVITED']),
+            kind: z.enum([
+              'MESSAGE_RECEIVED',
+              'DIRECT_REQUESTED',
+              'GROUP_INVITED',
+              'GROUP_INVITATION_ACCEPTED',
+            ]),
             conversationId: uuid,
             targetId: uuid,
             actorCommunityProfileId: uuid,
