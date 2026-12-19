@@ -74,8 +74,8 @@ class ChatConversationListing {
                 var state = visibility.state(id, actor.id());
                 var recent = messages.directActivity(id, state.clearedThroughSequence, clock.instant());
                 if (state.clearedAt != null && recent.isEmpty()) continue;
-                view = new ChatModels.Conversation(id, "DIRECT", "ACTIVE", List.of(new ChatModels.Peer("AVAILABLE", actor.id(), actor.displayName()),
-                        new ChatModels.Peer("AVAILABLE", peer.id(), peer.displayName())), unread.count(id, actor.id()), Long.toString(conversation.managementVersion));
+                view = new ChatModels.Conversation(id, "DIRECT", "ACTIVE", List.of(ChatModels.Peer.available(actor),
+                        ChatModels.Peer.available(peer)), unread.count(id, actor.id()), Long.toString(conversation.managementVersion));
                 activity = recent.orElse(conversation.activatedAt);
             }
             if (activity.isBefore(before.time()) || (activity.equals(before.time()) && id.toString().compareTo(before.id().toString()) < 0)) selected.add(new Row(id, activity, view));

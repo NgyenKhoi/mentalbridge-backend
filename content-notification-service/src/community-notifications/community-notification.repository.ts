@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE_SERVICE_TOKEN } from '../application.tokens.js';
 import type { DatabaseService } from '../database/database.service.js';
 import { isQuietHour } from '../reminders/reminder-materialization.service.js';
+import { LIVE_COMMUNITY_KINDS } from '../specialist-notifications/specialist-notification-live.types.js';
 import type { CommunityNoticeJob } from './community-notification.jobs.js';
 import type {
   CommunityNotificationMaterialization,
@@ -166,7 +167,7 @@ export class CommunityNotificationRepository {
         ],
       );
       if (inserted.rows[0]) {
-        if (delivered && projection.kind === 'COMMUNITY_POST_REMOVED')
+        if (delivered && LIVE_COMMUNITY_KINDS.includes(projection.kind))
           await client.query(
             `INSERT INTO specialist_notification_live_outbox (
                notification_id,recipient_account_id,recipient_role,aggregate_version,

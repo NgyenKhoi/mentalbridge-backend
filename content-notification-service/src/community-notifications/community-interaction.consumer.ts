@@ -21,6 +21,8 @@ import {
   COMMUNITY_INTERACTION_DEAD_LETTER_TOPIC,
   COMMUNITY_INTERACTION_TOPIC,
   CommunityInteractionEventSchema,
+  REPORT_NOTICE_KINDS,
+  isReportNotice,
   type CommunityInteractionDeadLetter,
   type CommunityInteractionDeadLetterPublisher,
   type CommunityInteractionEvent,
@@ -29,8 +31,28 @@ import {
 
 const COMMUNITY_INTERACTION_GROUP = 'content-notification-community-interactions-v1';
 const MAX_PROJECTION_ATTEMPTS = 3;
+const REPORT_NOTICE_COPY: Record<
+  (typeof REPORT_NOTICE_KINDS)[number],
+  Readonly<{ title: string; body: string }>
+> = {
+  REPORT_RECEIVED: {
+    title: 'Đã nhận báo cáo của bạn',
+    body: 'Cảm ơn bạn đã báo cáo. Đội ngũ kiểm duyệt sẽ xem xét nội dung này theo Quy tắc cộng đồng.',
+  },
+  REPORT_ACTIONED: {
+    title: 'Báo cáo của bạn đã được xử lý',
+    body: 'Nội dung bạn báo cáo đã được gỡ hoặc hạn chế vì chưa phù hợp với Quy tắc cộng đồng.',
+  },
+  REPORT_DISMISSED: {
+    title: 'Báo cáo của bạn đã được xem xét',
+    body: 'Đội ngũ kiểm duyệt chưa thấy nội dung này vi phạm Quy tắc cộng đồng nên vẫn giữ lại.',
+  },
+};
 const POST_REACTION_COPY: Record<
-  Exclude<CommunityInteractionEvent['interactionKind'], 'COMMENT' | 'REPLY' | 'POST_REMOVED'>,
+  Exclude<
+    CommunityInteractionEvent['interactionKind'],
+    'COMMENT' | 'REPLY' | 'POST_REMOVED' | (typeof REPORT_NOTICE_KINDS)[number]
+  >,
   string
 > = {
   SUPPORT: 'Một thành viên đã gửi sự ủng hộ tới chia sẻ của bạn.',
@@ -65,6 +87,16 @@ function eventFingerprint(event: CommunityInteractionEvent): string {
 }
 
 function projection(event: CommunityInteractionEvent): CommunityNotificationProjection {
+  if (isReportNotice(event.interactionKind)) {
+    return {
+      eventId: event.eventId,
+      ownerId: event.targetOwnerRoutingReference,
+      kind: 'COMMUNITY_REPORT',
+      ...REPORT_NOTICE_COPY[event.interactionKind],
+      occurredAt: event.occurredAt,
+      actionType: 'OPEN_COMMUNITY_GUIDELINES',
+    };
+  }
   if (event.interactionKind === 'POST_REMOVED') {
     return {
       eventId: event.eventId,

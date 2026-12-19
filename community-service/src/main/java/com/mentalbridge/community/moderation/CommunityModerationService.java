@@ -34,6 +34,7 @@ import com.mentalbridge.community.moderation.CommunityModerationModels.ReportRea
 import com.mentalbridge.community.moderation.CommunityModerationModels.TargetType;
 import com.mentalbridge.community.notification.CommunityInteractionEventPublisher;
 import com.mentalbridge.community.notification.CommunityInteractionFact;
+import com.mentalbridge.community.notification.CommunityInteractionFact.InteractionKind;
 import com.mentalbridge.community.shared.CommunityApiException;
 
 @Service
@@ -87,13 +88,14 @@ class CommunityModerationService {
 				""").param("type", request.targetType().name()).param("target", request.targetId())
 				.query(UUID.class).optional().orElseGet(() -> createCase(request, snapshot, now));
 		final int inserted;
+		var reportId = UUID.randomUUID();
 		try {
 			inserted = jdbc.sql("""
 					insert into community_report
 					(id, reporter_profile_id, target_type, target_id, reason, details, idempotency_key, request_fingerprint, created_at)
 					values (:id, :reporter, :type, :target, :reason, :details, :key, :fingerprint, :now)
 					on conflict (reporter_profile_id, target_type, target_id) do nothing
-					""").param("id", UUID.randomUUID()).param("reporter", reporterId)
+					""").param("id", reportId).param("reporter", reporterId)
 					.param("type", request.targetType().name()).param("target", request.targetId())
 					.param("reason", request.reason().name()).param("details", details)
 					.param("key", idempotencyKey).param("fingerprint", fingerprint).param("now", timestamp(now)).update();
@@ -110,6 +112,9 @@ class CommunityModerationService {
 						where id = :id and priority <> 'HIGH'
 						""").param("now", timestamp(now)).param("id", caseId).update();
 			}
+			interactionEvents.publish("REPORT_RECEIVED:" + reportId, CommunityInteractionFact.reportNotice(subject,
+					factTarget(request.targetType()), request.targetId(), InteractionKind.REPORT_RECEIVED,
+					postIdOf(request.targetType(), request.targetId()), now));
 		}
 	}
 
@@ -233,6 +238,7 @@ class CommunityModerationService {
 				.param("key", idempotencyKey).param("fingerprint", fingerprint).param("now", timestamp(now)).update();
 		jdbc.sql("update community_moderation_case set state = 'RESOLVED', updated_at = :now, version = version + 1 where id = :id")
 				.param("now", timestamp(now)).param("id", caseId).update();
+		notifyReporters(target, request.action(), now);
 		if (request.action() == Action.REMOVE && target.type() == TargetType.POST
 				&& List.of("ACTIVE", "MODERATION_HIDDEN").contains(outcome.priorState())) {
 			authorAccountSubject(target).ifPresent(author -> interactionEvents.publish(
@@ -302,6 +308,36 @@ class CommunityModerationService {
 			}
 		}
 		return get(caseId);
+	}
+
+	private void notifyReporters(Target target, Action action, Instant now) {
+		var kind = switch (action) {
+			case NO_ACTION -> InteractionKind.REPORT_DISMISSED;
+			case HIDE, REMOVE, RESTRICT_COMMUNITY_ACCESS, APPLY_SENSITIVE_WARNING -> InteractionKind.REPORT_ACTIONED;
+			default -> null;
+		};
+		if (kind == null) return;
+		var postId = postIdOf(target.type(), target.id());
+		jdbc.sql("""
+				select report.id, profile.account_subject from community_report report
+				join community_profile profile on profile.id = report.reporter_profile_id
+				where report.target_type = :type and report.target_id = :target and profile.status = 'ACTIVE'
+				order by report.created_at, report.id
+				""").param("type", target.type().name()).param("target", target.id())
+				.query((rs, rowNum) -> new Reporter(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class))).list()
+				.forEach(reporter -> interactionEvents.publish("REPORT_OUTCOME:" + reporter.reportId(),
+						CommunityInteractionFact.reportNotice(reporter.subject(), factTarget(target.type()), target.id(),
+								kind, postId, now)));
+	}
+
+	private UUID postIdOf(TargetType type, UUID targetId) {
+		if (type == TargetType.POST) return targetId;
+		return jdbc.sql("select post_id from community_comment where id = :id").param("id", targetId)
+				.query(UUID.class).single();
+	}
+
+	private static CommunityInteractionFact.TargetType factTarget(TargetType type) {
+		return CommunityInteractionFact.TargetType.valueOf(type.name());
 	}
 
 	private java.util.Optional<UUID> authorAccountSubject(Target target) {
@@ -520,6 +556,9 @@ class CommunityModerationService {
 	}
 
 	record Target(TargetType type, UUID id, UUID authorId) {
+	}
+
+	record Reporter(UUID reportId, UUID subject) {
 	}
 
 	record Replay(String fingerprint, UUID caseId) {

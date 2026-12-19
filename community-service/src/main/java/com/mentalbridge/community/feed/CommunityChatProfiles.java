@@ -48,11 +48,13 @@ public class CommunityChatProfiles {
     }
 
     private Profile view(CommunityProfileEntity profile) {
-        return new Profile(profile.id(), profile.accountSubject(), profile.displayName(),
-                profile.status() == CommunityProfileEntity.Status.ACTIVE);
+        var active = profile.status() == CommunityProfileEntity.Status.ACTIVE;
+        return new Profile(profile.id(), profile.accountSubject(), profile.displayName(), active,
+                active ? profile.avatarPreset() : null, profile.avatarImage());
     }
 
-    public record Profile(UUID id, UUID subject, String displayName, boolean active) {
+    public record Profile(UUID id, UUID subject, String displayName, boolean active,
+            AvatarPreset avatarPreset, CommunityResponses.AvatarImage avatarImage) {
         @Override public String toString() { return "CommunityChatProfile[REDACTED]"; }
     }
 }

@@ -20,10 +20,19 @@ class CommunityChatContractTests {
         assertThat(parsed.getMessages()).isEmpty();
         var source = mapper.readTree(Files.readString(baseline));
         var delivered = mapper.readTree(Files.readString(active));
+        var additive = Set.of("Message", "Peer", "NotificationAuthorization");
         source.path("components").fields().forEachRemaining(section -> section.getValue().fields().forEachRemaining(component -> {
-            if (!section.getKey().equals("schemas") || !component.getKey().equals("Message"))
+            if (!section.getKey().equals("schemas") || !additive.contains(component.getKey()))
                 assertThat(delivered.path("components").path(section.getKey()).path(component.getKey())).isEqualTo(component.getValue());
         }));
+        var basePeer = source.at("/components/schemas/Peer/oneOf/0/properties");
+        var peer = delivered.at("/components/schemas/Peer/oneOf/0/properties");
+        basePeer.fieldNames().forEachRemaining(name -> assertThat(peer.path(name)).isEqualTo(basePeer.path(name)));
+        assertThat(peer.has("avatarPreset") && peer.has("avatarImage")).isTrue();
+        assertThat(delivered.at("/components/schemas/Peer/oneOf/0/required"))
+                .isEqualTo(source.at("/components/schemas/Peer/oneOf/0/required"));
+        assertThat(delivered.at("/components/schemas/NotificationAuthorization/properties/kind/enum").toString())
+                .isEqualTo("[\"MESSAGE_RECEIVED\",\"DIRECT_REQUESTED\",\"GROUP_INVITED\",\"GROUP_INVITATION_ACCEPTED\"]");
         assertThat(parsed.getOpenAPI().getPaths().keySet()).containsExactlyInAnyOrder(
                 "/internal/v1/community/chat/session-authorizations", "/internal/v1/community/chat/realtime-authorizations",
                 "/internal/v1/community/chat/message-projections", "/internal/v1/community/chat/replay-projections",
@@ -80,11 +89,11 @@ class CommunityChatContractTests {
     void promotedFactsPreserveTheAcceptedClosedContract() throws Exception {
         var baseline = mapper.readTree(Files.readString(Path.of("..", "contracts", "proposals", "community-chat-fact-v1.schema.json")));
         var active = mapper.readTree(Files.readString(Path.of("..", "contracts", "events", "community", "community-chat-fact-v1.schema.json")));
-        assertThat(active.path("oneOf").size()).isEqualTo(baseline.path("oneOf").size() + 3);
+        assertThat(active.path("oneOf").size()).isEqualTo(baseline.path("oneOf").size() + 4);
         for (var variant : baseline.path("oneOf"))
             assertThat(java.util.stream.StreamSupport.stream(active.path("oneOf").spliterator(), false)
                     .anyMatch(variant::equals)).isTrue();
-        assertThat(active.path("oneOf").findValuesAsText("const")).contains("MESSAGE_RETRACTED", "CONVERSATION_CLEARED");
+        assertThat(active.path("oneOf").findValuesAsText("const")).contains("MESSAGE_RETRACTED", "CONVERSATION_CLEARED", "GROUP_INVITATION_ACCEPTED");
         var examples = mapper.readTree(Files.readString(Path.of("..", "contracts", "proposals", "community-chat-v1.examples.json")));
         for (var fact : examples.path("facts")) {
             assertThat(ChatWireContracts.validFact(fact.toString())).isTrue();

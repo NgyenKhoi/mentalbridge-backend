@@ -306,3 +306,18 @@ archival. Deployment requires additive owner migration 0025 and the existing
 Community chat encryption key ring plus friendship/chat feature flags; no new
 provider credentials. Pages are bounded to 10 results. Web consumer:
 frontend/mentalbridge/ features/community, `/community/groups`.
+
+## Community notify fixes (chat avatars, invite accepted, report notices)
+
+Chat peers (`community-chat-v1.json` `Peer`, websocket `peer`) now carry the
+optional `avatarPreset` and `avatarImage` the feed author already exposes.
+Accepting a group invitation publishes a recipient-specific
+`GROUP_INVITATION_ACCEPTED` chat fact to the inviter (target = invitation,
+actor = the member who accepted); the notification-authorization endpoint
+checks the invitation is `ACCEPTED`, its membership is current and the actor is
+still visible to the inviter. Declines publish nothing. A new report writes a
+`REPORT_RECEIVED` interaction fact for the reporter; the first moderation action
+on the target writes one `REPORT_ACTIONED` (hide, remove, restrict, sensitive
+warning) or `REPORT_DISMISSED` (no action) fact per report. Report facts carry no
+reason, details, author or moderator identity. No migration; deploy
+realtime-service and content-notification-service before community-service.
