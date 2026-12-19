@@ -3,7 +3,10 @@ package com.mentalbridge.community.notification;
 import java.time.Instant;
 import java.util.UUID;
 
-public record CommunityInteractionFact(UUID eventId, String schemaVersion, UUID actorCommunityProfileId,
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+public record CommunityInteractionFact(UUID eventId, String schemaVersion,
+		@JsonInclude(JsonInclude.Include.NON_NULL) UUID actorCommunityProfileId,
 		UUID targetOwnerRoutingReference, TargetType targetType, UUID targetId, InteractionKind interactionKind,
 		Instant occurredAt, DeepLink deepLink) {
 
@@ -14,9 +17,14 @@ public record CommunityInteractionFact(UUID eventId, String schemaVersion, UUID 
 				new DeepLink(DeepLinkKind.COMMUNITY_POST, postId));
 	}
 
+	public static CommunityInteractionFact postRemoved(UUID authorRoutingReference, UUID postId, Instant occurredAt) {
+		return create(null, authorRoutingReference, TargetType.POST, postId, InteractionKind.POST_REMOVED, postId,
+				occurredAt);
+	}
+
 	public enum TargetType { POST, COMMENT }
 
-	public enum InteractionKind { COMMENT, REPLY, SUPPORT, RELATE, THANK_YOU, LIKE, EMPATHY, CHEER, GROWTH }
+	public enum InteractionKind { COMMENT, REPLY, SUPPORT, RELATE, THANK_YOU, LIKE, EMPATHY, CHEER, GROWTH, POST_REMOVED }
 
 	public enum DeepLinkKind { COMMUNITY_POST }
 

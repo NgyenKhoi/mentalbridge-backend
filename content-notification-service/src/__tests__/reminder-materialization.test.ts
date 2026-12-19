@@ -86,6 +86,9 @@ function fixture(
   const created = new Map<string, NotificationCreate>();
   const attempts: NotificationCreate[] = [];
   let activityReads = 0;
+  const activityArgs: unknown[][] = [];
+  const achievementCalls: Array<{ ownerId: string; deliver: boolean }> = [];
+  let achievementResult = 0;
   let currentActivity = initialActivity;
   let now = NOW;
   const plan = {
@@ -95,8 +98,9 @@ function fixture(
   };
   const service = new ReminderMaterializationService(
     {
-      async get() {
+      async get(...args: unknown[]) {
         activityReads += 1;
+        activityArgs.push(args);
         if (failActivity) throw new Error('unavailable');
         return currentActivity;
       },
@@ -117,6 +121,12 @@ function fixture(
         return plan.outcome;
       },
     } as never,
+    {
+      async notifyEarned(ownerId: string, _facts: unknown, deliver: boolean) {
+        achievementCalls.push({ ownerId, deliver });
+        return achievementResult;
+      },
+    },
   );
   return {
     service,
@@ -125,6 +135,11 @@ function fixture(
     created,
     attempts,
     activityReads: () => activityReads,
+    activityArgs,
+    achievementCalls,
+    setAchievementResult: (value: number) => {
+      achievementResult = value;
+    },
     setActivity: (value: NotificationActivity) => {
       currentActivity = value;
     },
@@ -135,6 +150,19 @@ function fixture(
 }
 
 describe('ReminderMaterializationService', () => {
+  it('evaluates earned achievements from the same garden activity read and counts their notices', async () => {
+    const subject = fixture(
+      preferences({ contentGroups: { ...preferences().contentGroups, streakMilestone: false } }),
+    );
+    subject.setAchievementResult(2);
+
+    await expect(
+      subject.service.materialize(OWNER, subject.preferences, 'correlation'),
+    ).resolves.toBe(4);
+    expect(subject.activityArgs).toEqual([[OWNER, 'Asia/Ho_Chi_Minh', 'correlation', true, true]]);
+    expect(subject.achievementCalls).toEqual([{ ownerId: OWNER, deliver: false }]);
+  });
+
   it('creates independent daily reminders only for activity not completed today', async () => {
     const subject = fixture(
       preferences(),

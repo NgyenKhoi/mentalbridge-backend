@@ -34,20 +34,34 @@ export const CommunityInteractionEnvelopeSchema = z
   })
   .strict();
 
-export const CommunityInteractionEventSchema = CommunityInteractionEnvelopeSchema.superRefine(
-  (event, context) => {
-    const postTarget = event.targetType === 'POST' && event.targetId === event.deepLink.postId;
-    if (event.interactionKind === 'COMMENT' && !postTarget) {
-      context.addIssue({ code: 'custom', message: 'COMMENT must target its deep-linked post' });
-    }
-    if (event.interactionKind === 'REPLY' && event.targetType !== 'COMMENT') {
-      context.addIssue({ code: 'custom', message: 'REPLY must target a parent comment' });
-    }
-    if (event.interactionKind !== 'COMMENT' && event.interactionKind !== 'REPLY' && !postTarget) {
-      context.addIssue({ code: 'custom', message: 'Reaction must target its deep-linked post' });
-    }
-  },
-);
+export const CommunityInteractionEventSchema = CommunityInteractionEnvelopeSchema.extend({
+  actorCommunityProfileId: z.uuid().optional(),
+  interactionKind: z.enum([
+    ...CommunityInteractionEnvelopeSchema.shape.interactionKind.options,
+    'POST_REMOVED',
+  ]),
+}).superRefine((event, context) => {
+  const postTarget = event.targetType === 'POST' && event.targetId === event.deepLink.postId;
+  if (event.interactionKind === 'POST_REMOVED') {
+    if (!postTarget || event.actorCommunityProfileId !== undefined)
+      context.addIssue({
+        code: 'custom',
+        message: 'POST_REMOVED must target its post without a member actor',
+      });
+    return;
+  }
+  if (event.actorCommunityProfileId === undefined)
+    context.addIssue({ code: 'custom', message: 'Member interaction requires an actor' });
+  if (event.interactionKind === 'COMMENT' && !postTarget) {
+    context.addIssue({ code: 'custom', message: 'COMMENT must target its deep-linked post' });
+  }
+  if (event.interactionKind === 'REPLY' && event.targetType !== 'COMMENT') {
+    context.addIssue({ code: 'custom', message: 'REPLY must target a parent comment' });
+  }
+  if (event.interactionKind !== 'COMMENT' && event.interactionKind !== 'REPLY' && !postTarget) {
+    context.addIssue({ code: 'custom', message: 'Reaction must target its deep-linked post' });
+  }
+});
 
 export type CommunityInteractionEvent = z.infer<typeof CommunityInteractionEventSchema>;
 
@@ -58,6 +72,7 @@ export type CommunityNotificationProjection = Readonly<{
     | 'COMMUNITY_COMMENT'
     | 'COMMUNITY_REPLY'
     | 'COMMUNITY_REACTION'
+    | 'COMMUNITY_POST_REMOVED'
     | 'COMMUNITY_MESSAGE'
     | 'COMMUNITY_REQUEST'
     | 'COMMUNITY_INVITATION';

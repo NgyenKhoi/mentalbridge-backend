@@ -30,7 +30,7 @@ import {
 const COMMUNITY_INTERACTION_GROUP = 'content-notification-community-interactions-v1';
 const MAX_PROJECTION_ATTEMPTS = 3;
 const POST_REACTION_COPY: Record<
-  Exclude<CommunityInteractionEvent['interactionKind'], 'COMMENT' | 'REPLY'>,
+  Exclude<CommunityInteractionEvent['interactionKind'], 'COMMENT' | 'REPLY' | 'POST_REMOVED'>,
   string
 > = {
   SUPPORT: 'Một thành viên đã gửi sự ủng hộ tới chia sẻ của bạn.',
@@ -65,6 +65,17 @@ function eventFingerprint(event: CommunityInteractionEvent): string {
 }
 
 function projection(event: CommunityInteractionEvent): CommunityNotificationProjection {
+  if (event.interactionKind === 'POST_REMOVED') {
+    return {
+      eventId: event.eventId,
+      ownerId: event.targetOwnerRoutingReference,
+      kind: 'COMMUNITY_POST_REMOVED',
+      title: 'Bài viết của bạn đã bị gỡ',
+      body: 'Bài viết của bạn đã được gỡ khỏi Cộng đồng sau khi xem xét báo cáo vì chưa phù hợp với Quy tắc cộng đồng.',
+      occurredAt: event.occurredAt,
+      actionType: 'OPEN_COMMUNITY_GUIDELINES',
+    };
+  }
   if (event.interactionKind === 'COMMENT') {
     return {
       eventId: event.eventId,
