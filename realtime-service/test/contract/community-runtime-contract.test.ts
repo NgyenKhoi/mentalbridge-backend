@@ -6,7 +6,7 @@ import Ajv2020Import from 'ajv/dist/2020.js';
 import addFormatsImport from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { factSchema } from '../../src/community/community-schema.js';
+import { factSchema, messageSchema } from '../../src/community/community-schema.js';
 import { communityConversation, communityBob } from '../fixtures/community-owner.js';
 
 const Ajv2020 = Ajv2020Import.default;
@@ -180,5 +180,61 @@ describe('Community MB-689 runtime contracts', () => {
       expect(fact(forged)).toBe(false);
       expect(factSchema.safeParse(forged).success).toBe(false);
     }
+  });
+  it('accepts the inviter-routed invitation-accepted fact in contract and runtime', async () => {
+    const fact = await compile('events/community/community-chat-fact-v1.schema.json');
+    const value = {
+      messageId: randomUUID(),
+      messageType: 'community.chat.fact',
+      schemaVersion: '1.0',
+      producer: 'community-service',
+      occurredAt: new Date().toISOString(),
+      correlationId: randomUUID(),
+      aggregateId: communityConversation,
+      aggregateVersion: '3',
+      payload: {
+        kind: 'GROUP_INVITATION_ACCEPTED',
+        conversationId: communityConversation,
+        targetId: randomUUID(),
+        actorCommunityProfileId: randomUUID(),
+        recipientRoutingReference: communityBob,
+      },
+    };
+    expect(fact(value)).toBe(true);
+    expect(factSchema.safeParse(value).success).toBe(true);
+  });
+  it('accepts the optional Community avatar on message senders at runtime', () => {
+    const sender = {
+      state: 'AVAILABLE',
+      communityProfileId: randomUUID(),
+      displayName: 'Lá',
+      avatarPreset: 'LEAF',
+      avatarImage: {
+        mediaId: randomUUID(),
+        url: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+        width: 256,
+        height: 256,
+      },
+    };
+    const message = {
+      messageId: randomUUID(),
+      conversationId: communityConversation,
+      clientMessageId: randomUUID(),
+      sender,
+      createdAt: new Date().toISOString(),
+      state: 'ACTIVE',
+      content: 'Xin chào',
+    };
+    expect(messageSchema.safeParse(message).success).toBe(true);
+    expect(
+      messageSchema.safeParse({ ...message, sender: { ...sender, avatarPreset: 'UNKNOWN' } })
+        .success,
+    ).toBe(false);
+    expect(
+      messageSchema.safeParse({
+        ...message,
+        sender: { ...sender, avatarImage: { ...sender.avatarImage, extra: true } },
+      }).success,
+    ).toBe(false);
   });
 });

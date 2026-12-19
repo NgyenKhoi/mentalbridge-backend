@@ -38,5 +38,5 @@ class ChatAccess {
         return locked;
     }
     ChatPrivacyEntity privacy(UUID profile) { return privacy.findById(profile).orElseGet(() -> new ChatPrivacyEntity(profile)); }
-    ChatModels.Peer peer(Profile profile) { return new ChatModels.Peer("AVAILABLE", profile.id(), profile.displayName()); }
+    ChatModels.Peer peer(Profile profile) { return ChatModels.Peer.available(profile); }
 }

@@ -63,6 +63,9 @@ describe('Community interaction notification consumer', () => {
       'CHEER',
       'GROWTH',
       'POST_REMOVED',
+      'REPORT_RECEIVED',
+      'REPORT_ACTIONED',
+      'REPORT_DISMISSED',
     ]);
     expect(CommunityInteractionEventSchema.parse(event)).toEqual(event);
     expect(() =>
@@ -159,6 +162,51 @@ describe('Community interaction notification consumer', () => {
         .success,
     ).toBe(false);
   });
+
+  it.each([
+    ['REPORT_RECEIVED', 'Đã nhận báo cáo của bạn'],
+    ['REPORT_ACTIONED', 'Báo cáo của bạn đã được xử lý'],
+    ['REPORT_DISMISSED', 'Báo cáo của bạn đã được xem xét'],
+  ] as const)(
+    'projects %s to the reporter without actor, post link or reason',
+    async (interactionKind, title) => {
+      const { actorCommunityProfileId: _actor, ...notice } = {
+        ...event,
+        targetType: 'COMMENT' as const,
+        targetId: '10000000-0000-4000-8000-000000000005',
+        interactionKind,
+      };
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+      const projector = new CommunityInteractionProjector({
+        enqueue,
+      } as unknown as CommunityNotificationJobs);
+
+      await projector.project(CommunityInteractionEventSchema.parse(notice));
+
+      const projected = enqueue.mock.calls[0]?.[0] as CommunityNotificationProjection;
+      expect(projected).toMatchObject({
+        eventId: event.eventId,
+        ownerId: event.targetOwnerRoutingReference,
+        kind: 'COMMUNITY_REPORT',
+        title,
+        actionType: 'OPEN_COMMUNITY_GUIDELINES',
+      });
+      expect(projected.postId).toBeUndefined();
+      expect(projected.actionTargetId).toBeUndefined();
+      expect(
+        CommunityInteractionEventSchema.safeParse({
+          ...notice,
+          actorCommunityProfileId: event.actorCommunityProfileId,
+        }).success,
+      ).toBe(false);
+      expect(
+        CommunityInteractionEventSchema.safeParse({
+          ...notice,
+          targetType: 'POST',
+        }).success,
+      ).toBe(false);
+    },
+  );
 
   it('parks malformed and incompatible messages without copying raw payloads', async () => {
     const parked: CommunityInteractionDeadLetter[] = [];

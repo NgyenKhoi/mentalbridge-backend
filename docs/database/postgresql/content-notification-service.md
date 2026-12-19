@@ -18,6 +18,9 @@ new eligible USER appointment rows without changing historical specialist rows.
 Migration `36_add_achievement_and_moderation_notifications.sql` (no ledger change)
 also enqueues new delivered USER `COMMUNITY_POST_REMOVED` and `ACHIEVEMENT_EARNED`
 rows; live eligibility then checks the community-interaction or milestone group.
+Migration `37_add_community_report_notification.sql` (no ledger change) adds the
+`COMMUNITY_REPORT` kind; new delivered USER `COMMUNITY_COMMENT`, `_REPLY`, `_REACTION`,
+`_REQUEST`, `_INVITATION` and `_REPORT` rows also enqueue a pointer (not `COMMUNITY_MESSAGE`).
 There is no history scan or legacy-recipient inference. The local notification
 foreign key cascades only upon deliberate owner hard deletion; ordinary inbox
 deletion remains soft. This ledger proves Kafka handoff, never browser receipt.
@@ -289,7 +292,7 @@ Durable in-app notification and safe delivery payload owned by Content/Notificat
 | --- | --- |
 | `id` | Immutable UUID used for REST history, Kafka delivery, and read idempotency. |
 | `recipient_id` | External Identity account UUID of the intended recipient. |
-| `category` | Stable kind used for preference, priority, and presentation rules. MB-564 adds separate Journal/emotion kinds; MB-617 adds Community kinds; MB-565 adds `ASSESSMENT_RESULT_AVAILABLE`, `SUPPORT_GUIDE_AVAILABLE`, and `ACCOUNT_STATUS` while retaining historical generic kinds. MB-855 adds `SUPPORT_PLAN_DAILY_REMINDER` (source `CARE_SUPPORT_PLAN`, identity `SUPPORT_PLAN_DAILY_REMINDER:YYYY-MM-DD` in the preference time zone, fixed generic copy). Migration 36 adds `COMMUNITY_POST_REMOVED` (source `COMMUNITY_INTERACTION_V1`, identity = Community `eventId`, targetless `OPEN_COMMUNITY_GUIDELINES` resolving to `/terms`) and `ACHIEVEMENT_EARNED` (source `ACHIEVEMENT_V1`, identity = achievement definition id, targetless `OPEN_ACHIEVEMENTS` resolving to `/achievements`). |
+| `category` | Stable kind used for preference, priority, and presentation rules. MB-564 adds separate Journal/emotion kinds; MB-617 adds Community kinds; MB-565 adds `ASSESSMENT_RESULT_AVAILABLE`, `SUPPORT_GUIDE_AVAILABLE`, and `ACCOUNT_STATUS` while retaining historical generic kinds. MB-855 adds `SUPPORT_PLAN_DAILY_REMINDER` (source `CARE_SUPPORT_PLAN`, identity `SUPPORT_PLAN_DAILY_REMINDER:YYYY-MM-DD` in the preference time zone, fixed generic copy). Migration 36 adds `COMMUNITY_POST_REMOVED` (source `COMMUNITY_INTERACTION_V1`, identity = Community `eventId`, targetless `OPEN_COMMUNITY_GUIDELINES` resolving to `/terms`) and `ACHIEVEMENT_EARNED` (source `ACHIEVEMENT_V1`, identity = achievement definition id, targetless `OPEN_ACHIEVEMENTS` resolving to `/achievements`). Migration 37 adds `COMMUNITY_REPORT` (source `COMMUNITY_INTERACTION_V1`, identity = Community `eventId`, reporter-addressed fixed copy, targetless `OPEN_COMMUNITY_GUIDELINES`). |
 | `title` | Reviewed/minimized user-visible title safe for the selected channel. |
 | `body` | Reviewed/minimized user-visible body that excludes raw sensitive source content. |
 | `action_type` | Optional approved internal action enum used to derive a relative client route; MB-565 adds `OPEN_SUPPORT_GUIDE` bound to its exact UUID target, while account status has no action. MB-855 adds targetless `OPEN_SUPPORT_PLAN`, which always resolves to `/support-plan`. `OPEN_SPECIALIST_APPOINTMENTS` resolves only to the specialist appointment workspace and arbitrary producer URLs are never stored. |

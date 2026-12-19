@@ -22,9 +22,15 @@ public record CommunityInteractionFact(UUID eventId, String schemaVersion,
 				occurredAt);
 	}
 
+	public static CommunityInteractionFact reportNotice(UUID reporterRoutingReference, TargetType targetType,
+			UUID targetId, InteractionKind kind, UUID postId, Instant occurredAt) {
+		return create(null, reporterRoutingReference, targetType, targetId, kind, postId, occurredAt);
+	}
+
 	public enum TargetType { POST, COMMENT }
 
-	public enum InteractionKind { COMMENT, REPLY, SUPPORT, RELATE, THANK_YOU, LIKE, EMPATHY, CHEER, GROWTH, POST_REMOVED }
+	public enum InteractionKind { COMMENT, REPLY, SUPPORT, RELATE, THANK_YOU, LIKE, EMPATHY, CHEER, GROWTH, POST_REMOVED,
+		REPORT_RECEIVED, REPORT_ACTIONED, REPORT_DISMISSED }
 
 	public enum DeepLinkKind { COMMUNITY_POST }
 

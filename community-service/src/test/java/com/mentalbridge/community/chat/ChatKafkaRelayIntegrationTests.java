@@ -67,8 +67,8 @@ class ChatKafkaRelayIntegrationTests extends ChatIntegrationSupport {
         var invite = groups.invite(a, group.conversationId(), bp, 1, UUID.randomUUID(), UUID.randomUUID());
         groups.decide(b, invite.body().invitationId(), "ACCEPT", 0, UUID.randomUUID());
         messages.send(a, group.conversationId(), UUID.randomUUID(), new ChatModels.SendMessage(UUID.randomUUID(), "Tin nhóm không vào Kafka"), UUID.randomUUID());
-        var ids = jdbc.sql("select id from community_chat_outbox where event_payload->'payload'->>'kind' in ('GROUP_INVITED','MESSAGE_RECEIVED')").query(UUID.class).list();
-        assertThat(ids).hasSize(2);
+        var ids = jdbc.sql("select id from community_chat_outbox where event_payload->'payload'->>'kind' in ('GROUP_INVITED','GROUP_INVITATION_ACCEPTED','MESSAGE_RECEIVED')").query(UUID.class).list();
+        assertThat(ids).hasSize(3);
         new ChatOutboxRelay(persistence, sink, new ChatRelayProperties(100, Duration.ofSeconds(5))).publishDue();
         for (var id : ids) {
             var records = received(id, 1); assertThat(records).hasSize(1);

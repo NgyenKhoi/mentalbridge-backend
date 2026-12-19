@@ -465,6 +465,21 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 80
+            },
+            "avatarPreset": {
+              "type": "string",
+              "enum": ["LEAF", "SUNRISE", "WAVE", "LOTUS", "CLOUD", "SPROUT"]
+            },
+            "avatarImage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mediaId", "url", "width", "height"],
+              "properties": {
+                "mediaId": { "type": "string", "format": "uuid" },
+                "url": { "type": "string", "format": "uri", "maxLength": 2048 },
+                "width": { "type": "integer", "minimum": 1 },
+                "height": { "type": "integer", "minimum": 1 }
+              }
             }
           }
         },

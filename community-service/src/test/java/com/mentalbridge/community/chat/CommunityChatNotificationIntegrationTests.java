@@ -58,6 +58,16 @@ class CommunityChatNotificationIntegrationTests extends ChatGroupIntegrationSupp
         decide(b, invitation, "ACCEPT", 0).andExpect(status().isOk());
         check(body).andExpect(status().isNotFound());
     }
+    @Test void acceptedInvitationNotifiesOnlyTheCurrentInviterWhileTheMemberStays() throws Exception {
+        var group = group(); var invitation = invite(a, group, bp);
+        var body = target(a, "GROUP_INVITATION_ACCEPTED", invitation, group, bp);
+        check(body).andExpect(status().isNotFound());
+        decide(b, invitation, "ACCEPT", 0).andExpect(status().isOk());
+        check(body).andExpect(status().isOk());
+        check(target(b, "GROUP_INVITATION_ACCEPTED", invitation, group, ap)).andExpect(status().isNotFound());
+        remove(a, group, bp).andExpect(status().isNoContent());
+        check(body).andExpect(status().isNotFound());
+    }
     @Test void groupMessageCannotSurviveRemovalOrBeReusedAfterRejoin() throws Exception {
         var group = group(); join(b, group, bp); var message = send(a, group);
         var body = target(b, "MESSAGE_RECEIVED", message, group, ap);

@@ -178,4 +178,39 @@ describe('achievement and moderation notices on owned PostgreSQL', () => {
     );
     await expect(live.eligible(result.notificationId ?? '', owner, 'USER')).resolves.toBeNull();
   });
+
+  it('pushes a live pointer for report and invitation notices but not for chat messages', async () => {
+    const owner = randomUUID();
+    const materialize = (kind: 'COMMUNITY_REPORT' | 'COMMUNITY_INVITATION' | 'COMMUNITY_MESSAGE') =>
+      community.materialize(
+        {
+          eventId: randomUUID(),
+          ownerId: owner,
+          kind,
+          title: 'Thông báo cộng đồng',
+          body: 'Nội dung cố định.',
+          occurredAt: new Date().toISOString(),
+          ...(kind === 'COMMUNITY_REPORT'
+            ? { actionType: 'OPEN_COMMUNITY_GUIDELINES' as const }
+            : {
+                actionType: 'OPEN_COMMUNITY_CONVERSATION' as const,
+                actionTargetId: randomUUID(),
+              }),
+        },
+        kind.padEnd(64, 'a').slice(0, 64),
+      );
+    const report = await materialize('COMMUNITY_REPORT');
+    const invitation = await materialize('COMMUNITY_INVITATION');
+    const message = await materialize('COMMUNITY_MESSAGE');
+
+    for (const result of [report, invitation, message])
+      expect(result).toMatchObject({ delivered: true, replayed: false });
+    await expect(live.eligible(report.notificationId ?? '', owner, 'USER')).resolves.toBe(
+      report.notificationId,
+    );
+    await expect(live.eligible(invitation.notificationId ?? '', owner, 'USER')).resolves.toBe(
+      invitation.notificationId,
+    );
+    await expect(live.eligible(message.notificationId ?? '', owner, 'USER')).resolves.toBeNull();
+  });
 });

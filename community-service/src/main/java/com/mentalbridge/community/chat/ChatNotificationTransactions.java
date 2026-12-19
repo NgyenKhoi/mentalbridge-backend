@@ -59,6 +59,13 @@ class ChatNotificationTransactions {
                         || !invite.inviterProfileId.equals(target.actorCommunityProfileId()) || !invitations.valid(invite, context))
                     throw ChatException.target();
             }
+            case GROUP_INVITATION_ACCEPTED -> {
+                var invite = invites.findById(target.targetId()).orElseThrow(ChatException::target);
+                if (!invite.conversationId.equals(context.group().id) || !invite.inviterProfileId.equals(context.actor().id())
+                        || !invite.inviteeProfileId.equals(target.actorCommunityProfileId()) || !invite.state.equals("ACCEPTED")
+                        || context.members().stream().noneMatch(m -> m.id.equals(invite.acceptedMembershipId)))
+                    throw ChatException.target();
+            }
             default -> throw ChatException.target();
         }
     }

@@ -34,14 +34,31 @@ export const CommunityInteractionEnvelopeSchema = z
   })
   .strict();
 
+export const REPORT_NOTICE_KINDS = [
+  'REPORT_RECEIVED',
+  'REPORT_ACTIONED',
+  'REPORT_DISMISSED',
+] as const;
+export const isReportNotice = (kind: string): kind is (typeof REPORT_NOTICE_KINDS)[number] =>
+  (REPORT_NOTICE_KINDS as readonly string[]).includes(kind);
+
 export const CommunityInteractionEventSchema = CommunityInteractionEnvelopeSchema.extend({
   actorCommunityProfileId: z.uuid().optional(),
   interactionKind: z.enum([
     ...CommunityInteractionEnvelopeSchema.shape.interactionKind.options,
     'POST_REMOVED',
+    ...REPORT_NOTICE_KINDS,
   ]),
 }).superRefine((event, context) => {
   const postTarget = event.targetType === 'POST' && event.targetId === event.deepLink.postId;
+  if (isReportNotice(event.interactionKind)) {
+    if (event.actorCommunityProfileId !== undefined || (event.targetType === 'POST' && !postTarget))
+      context.addIssue({
+        code: 'custom',
+        message: 'Report notices target the reported content without a member actor',
+      });
+    return;
+  }
   if (event.interactionKind === 'POST_REMOVED') {
     if (!postTarget || event.actorCommunityProfileId !== undefined)
       context.addIssue({
@@ -73,6 +90,7 @@ export type CommunityNotificationProjection = Readonly<{
     | 'COMMUNITY_REPLY'
     | 'COMMUNITY_REACTION'
     | 'COMMUNITY_POST_REMOVED'
+    | 'COMMUNITY_REPORT'
     | 'COMMUNITY_MESSAGE'
     | 'COMMUNITY_REQUEST'
     | 'COMMUNITY_INVITATION';
@@ -87,7 +105,7 @@ export type CommunityNotificationProjection = Readonly<{
   actionTargetId?: string;
   authorization?: Readonly<{
     recipientRoutingReference: string;
-    kind: 'MESSAGE_RECEIVED' | 'DIRECT_REQUESTED' | 'GROUP_INVITED';
+    kind: 'MESSAGE_RECEIVED' | 'DIRECT_REQUESTED' | 'GROUP_INVITED' | 'GROUP_INVITATION_ACCEPTED';
     targetId: string;
     conversationId: string;
     actorCommunityProfileId: string;

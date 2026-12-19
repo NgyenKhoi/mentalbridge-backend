@@ -67,9 +67,8 @@ class ChatGroupAccess {
                         && m.profileId.equals(message.senderProfileId) && m.joinedAfterSequence < message.serverSequence).isPresent();
     }
     ChatModels.Peer peer(Context context, UUID profile) {
-        if (!visible(context, profile)) return new ChatModels.Peer("UNAVAILABLE", null, null);
-        var value = context.eligible().get(profile);
-        return new ChatModels.Peer("AVAILABLE", value.id(), value.displayName());
+        if (!visible(context, profile)) return ChatModels.Peer.unavailable();
+        return ChatModels.Peer.available(context.eligible().get(profile));
     }
     String name(ChatConversationEntity group) { return crypto.open("group-name:" + group.id, group.nameCiphertext); }
     ChatGroupModels.Group group(ChatConversationEntity group) {

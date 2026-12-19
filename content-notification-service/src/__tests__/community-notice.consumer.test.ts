@@ -99,6 +99,28 @@ describe('Community notice transport and privacy contract', () => {
       expect(enqueue.mock.calls[1]?.[1]).toBe(fingerprint);
     },
   );
+  it('tells the inviter that a friend joined, opening the group without names', async () => {
+    const { consumer, enqueue, parked } = fixture();
+    const event = chatFact('GROUP_INVITATION_ACCEPTED');
+    await consumer.handle(
+      COMMUNITY_CHAT_TOPIC,
+      0,
+      '1',
+      Buffer.from(JSON.stringify(event)),
+      Buffer.from(event.aggregateId),
+    );
+    const [projection] = enqueue.mock.calls[0] as [CommunityNotificationProjection, string];
+    expect(parked).toHaveLength(0);
+    expect(projection).toMatchObject({
+      ownerId: event.payload.recipientRoutingReference,
+      kind: 'COMMUNITY_INVITATION',
+      title: 'Nhóm của bạn có thành viên mới',
+      actionType: 'OPEN_COMMUNITY_CONVERSATION',
+      actionTargetId: event.payload.conversationId,
+      sourceIdentity: 'GROUP_INVITATION_ACCEPTED:' + event.payload.targetId,
+      authorization: event.payload,
+    });
+  });
   it('ignores valid transport-only facts without creating a notification', async () => {
     const { consumer, enqueue } = fixture();
     const value = chatFact();

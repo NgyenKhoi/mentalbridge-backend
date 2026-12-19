@@ -61,6 +61,7 @@ describe('notification inbox contract', () => {
       'COMMUNITY_REQUEST',
       'COMMUNITY_INVITATION',
       'COMMUNITY_POST_REMOVED',
+      'COMMUNITY_REPORT',
       'ACHIEVEMENT_EARNED',
       'ASSESSMENT_RESULT_AVAILABLE',
       'SUPPORT_GUIDE_AVAILABLE',
