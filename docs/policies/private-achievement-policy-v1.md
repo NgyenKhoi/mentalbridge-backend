@@ -87,3 +87,18 @@ Replay is presentation only and never awards an achievement. Consumers accept
 12–21 items during rollout; deploy the opt-in provider before the new caller.
 
 Public callers opt in with `GET /api/v1/achievements?garden=true`. Without that parameter the prior 11-definition catalog and its progress units are unchanged, so legacy/mobile consumers never receive DISTINCT_DAY without adopting the garden contract. Web forwards this explicit opt-in through its BFF.
+
+## Amendment 2026-12-19: one earned notice
+
+Owner-approved: the owner receives one in-app `ACHIEVEMENT_EARNED` notice the
+first time each definition is seen as `EARNED`. The reminder scheduler evaluates
+the garden catalog from the activity facts it already reads (about one minute
+after the activity). Migration 36 adds an exactly-once ledger
+(`achievement_notice`, one row per owner and definition) and
+`achievement_preference.notices_baselined_at`. The first evaluation records every
+already earned definition silently, so deployment never notifies past awards.
+There is no repeat after correction and re-earning, no streak-loss or progress
+reminder, and no push. A hidden gallery or a disabled milestone notification
+group records the definition silently and it is never sent later. Quiet hours or
+disabled in-app notifications only delay the evaluation. Status, unlock instants and the
+read model are unchanged; the ledger only prevents duplicate notices.

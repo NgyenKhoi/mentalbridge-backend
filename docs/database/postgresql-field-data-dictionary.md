@@ -569,6 +569,10 @@ The legacy headings below route directly to the corresponding owner sections. Re
 
 [Open field definitions](postgresql/content-notification-service.md#contentachievement_preference).
 
+### `content.achievement_notice`
+
+[Open field definitions](postgresql/content-notification-service.md#contentachievement_notice).
+
 ### `content.resource_bookmark`
 
 [Open field definitions](postgresql/content-notification-service.md#contentresource_bookmark).

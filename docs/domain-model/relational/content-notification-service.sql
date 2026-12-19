@@ -152,7 +152,16 @@ CREATE TABLE content.achievement_preference (
     owner_id uuid PRIMARY KEY, -- external -> identity.account.id
     visibility_state varchar(16) NOT NULL,
     version bigint NOT NULL,
-    updated_at timestamptz NOT NULL
+    updated_at timestamptz NOT NULL,
+    notices_baselined_at timestamptz
+);
+
+CREATE TABLE content.achievement_notice (
+    owner_id uuid NOT NULL, -- external -> identity.account.id
+    definition_id varchar(64) NOT NULL,
+    notification_id uuid REFERENCES content.notification(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (owner_id, definition_id)
 );
 
 CREATE TABLE content.resource_bookmark (
@@ -278,7 +287,8 @@ CREATE TABLE content.notification (
         'ASSESSMENT_REASSESSMENT', 'STREAK_MILESTONE', 'JOURNAL_REMINDER',
         'EMOTION_CHECKIN_REMINDER', 'JOURNAL_STREAK_MILESTONE',
         'EMOTION_STREAK_MILESTONE', 'COMMUNITY_COMMENT', 'COMMUNITY_REPLY',
-        'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'ASSESSMENT_RESULT_AVAILABLE',
+        'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION',
+        'COMMUNITY_POST_REMOVED', 'ACHIEVEMENT_EARNED', 'ASSESSMENT_RESULT_AVAILABLE',
         'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SUPPORT_PLAN_DAILY_REMINDER',
         'ASSESSMENT', 'CHAT',
         'FOLLOW_UP', 'SAFETY', 'SYSTEM'
@@ -305,7 +315,7 @@ CREATE TABLE content.notification (
         OR (action_type IN (
             'OPEN_JOURNAL', 'OPEN_MESSAGES', 'OPEN_APPOINTMENTS',
             'OPEN_RESOURCES', 'OPEN_ASSESSMENTS', 'OPEN_SPECIALIST_APPOINTMENTS',
-            'OPEN_SUPPORT_PLAN'
+            'OPEN_SUPPORT_PLAN', 'OPEN_ACHIEVEMENTS', 'OPEN_COMMUNITY_GUIDELINES'
         ) AND action_target_id IS NULL)
         OR (action_type IN (
             'OPEN_RESOURCE', 'OPEN_COMMUNITY_POST', 'OPEN_SUPPORT_GUIDE',

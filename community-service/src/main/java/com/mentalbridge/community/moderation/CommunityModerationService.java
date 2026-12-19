@@ -32,6 +32,8 @@ import com.mentalbridge.community.moderation.CommunityModerationModels.Moderatio
 import com.mentalbridge.community.moderation.CommunityModerationModels.Priority;
 import com.mentalbridge.community.moderation.CommunityModerationModels.ReportReason;
 import com.mentalbridge.community.moderation.CommunityModerationModels.TargetType;
+import com.mentalbridge.community.notification.CommunityInteractionEventPublisher;
+import com.mentalbridge.community.notification.CommunityInteractionFact;
 import com.mentalbridge.community.shared.CommunityApiException;
 
 @Service
@@ -47,14 +49,17 @@ class CommunityModerationService {
 	private final Clock clock;
 	private final ObjectMapper objectMapper;
 	private final com.mentalbridge.community.chat.CommunityChatVisibility chatVisibility;
+	private final CommunityInteractionEventPublisher interactionEvents;
 
 	@Autowired
 	public CommunityModerationService(JdbcClient jdbc, Clock clock, ObjectMapper objectMapper,
-			com.mentalbridge.community.chat.CommunityChatVisibility chatVisibility) {
+			com.mentalbridge.community.chat.CommunityChatVisibility chatVisibility,
+			CommunityInteractionEventPublisher interactionEvents) {
 		this.jdbc = jdbc;
 		this.clock = clock;
 		this.objectMapper = objectMapper;
 		this.chatVisibility = chatVisibility;
+		this.interactionEvents = interactionEvents;
 	}
 
 	@Transactional
@@ -228,6 +233,12 @@ class CommunityModerationService {
 				.param("key", idempotencyKey).param("fingerprint", fingerprint).param("now", timestamp(now)).update();
 		jdbc.sql("update community_moderation_case set state = 'RESOLVED', updated_at = :now, version = version + 1 where id = :id")
 				.param("now", timestamp(now)).param("id", caseId).update();
+		if (request.action() == Action.REMOVE && target.type() == TargetType.POST
+				&& List.of("ACTIVE", "MODERATION_HIDDEN").contains(outcome.priorState())) {
+			authorAccountSubject(target).ifPresent(author -> interactionEvents.publish(
+					"MODERATION_REMOVED:" + target.id() + ":" + outcome.target().version(),
+					CommunityInteractionFact.postRemoved(author, target.id(), now)));
+		}
 
 		if (correlationId != null) {
 			String eventType;
@@ -247,11 +258,7 @@ class CommunityModerationService {
 				actionName = "MODERATION_ACTION_APPLIED";
 			}
 
-			UUID authorAccountSubject = null;
-			if (target.authorId() != null) {
-				authorAccountSubject = jdbc.sql("select account_subject from community_profile where id = :profileId")
-						.param("profileId", target.authorId()).query(UUID.class).optional().orElse(null);
-			}
+			UUID authorAccountSubject = authorAccountSubject(target).orElse(null);
 
 			UUID targetAccountId = authorAccountSubject;
 			String targetIdentifier = authorAccountSubject != null ? ("account:" + authorAccountSubject) : null;
@@ -295,6 +302,12 @@ class CommunityModerationService {
 			}
 		}
 		return get(caseId);
+	}
+
+	private java.util.Optional<UUID> authorAccountSubject(Target target) {
+		if (target.authorId() == null) return java.util.Optional.empty();
+		return jdbc.sql("select account_subject from community_profile where id = :profileId")
+				.param("profileId", target.authorId()).query(UUID.class).optional();
 	}
 
 	@Transactional(readOnly = true)

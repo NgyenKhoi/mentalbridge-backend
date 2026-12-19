@@ -53,6 +53,8 @@ export function notificationAction(
     OPEN_ASSESSMENTS: '/assessments',
     OPEN_SPECIALIST_APPOINTMENTS: '/specialist/appointments',
     OPEN_SUPPORT_PLAN: '/support-plan',
+    OPEN_ACHIEVEMENTS: '/achievements',
+    OPEN_COMMUNITY_GUIDELINES: '/terms',
   };
   return {
     type,

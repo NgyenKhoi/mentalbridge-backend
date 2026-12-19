@@ -60,13 +60,19 @@ describe('notification inbox contract', () => {
       'COMMUNITY_MESSAGE',
       'COMMUNITY_REQUEST',
       'COMMUNITY_INVITATION',
+      'COMMUNITY_POST_REMOVED',
+      'ACHIEVEMENT_EARNED',
       'ASSESSMENT_RESULT_AVAILABLE',
       'SUPPORT_GUIDE_AVAILABLE',
       'ACCOUNT_STATUS',
       'SUPPORT_PLAN_DAILY_REMINDER',
     ]);
-    expect((schemas['NotificationActionType'] as { enum: string[] }).enum).toContain(
-      'OPEN_SUPPORT_PLAN',
+    expect((schemas['NotificationActionType'] as { enum: string[] }).enum).toEqual(
+      expect.arrayContaining([
+        'OPEN_SUPPORT_PLAN',
+        'OPEN_ACHIEVEMENTS',
+        'OPEN_COMMUNITY_GUIDELINES',
+      ]),
     );
     expect(notification.required).toEqual(
       expect.arrayContaining(['occurredAt', 'readAt', 'action', 'lifecycleState', 'expiresAt']),

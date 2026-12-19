@@ -5,7 +5,10 @@ import {
   ACHIEVEMENT_REPOSITORY_TOKEN,
   REMINDER_ACTIVITY_CLIENT_TOKEN,
 } from '../application.tokens.js';
-import type { ReminderActivityClient } from '../reminders/reminder-activity.client.js';
+import type {
+  NotificationActivity,
+  ReminderActivityClient,
+} from '../reminders/reminder-activity.client.js';
 import { calculateAchievements, ACHIEVEMENT_POLICY_VERSION } from './achievement.policy.js';
 import {
   AchievementPreferenceVersionMismatchError,
@@ -80,6 +83,21 @@ export class AchievementService {
         includeGarden: garden,
       }),
     };
+  }
+
+  async notifyEarned(
+    ownerId: string,
+    activity: NotificationActivity['achievementFacts'],
+    deliver: boolean,
+    correlationId: string,
+  ): Promise<number> {
+    const source = await this.repository.read(ownerId);
+    const earned = calculateAchievements({
+      activity,
+      resourceFacts: source.facts,
+      includeGarden: true,
+    }).filter((item) => item.status === 'EARNED');
+    return this.repository.recordEarned(ownerId, earned, deliver, correlationId);
   }
 
   async setVisibility(
