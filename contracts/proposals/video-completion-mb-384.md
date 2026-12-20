@@ -64,7 +64,8 @@ Approved transitions:
 2. Scheduled end -> `SESSION_ENDED/PENDING_VERIFICATION` even without intent;
    never auto-confirm or auto-complete.
 3. Explicit intent + verified provider closure + complete trusted evidence +
-   at least 60 seconds of **common** valid-window attendance + no provider
+   positive **common** valid-window attendance (owner amendment 2026-12-21;
+   formerly at least 60 seconds) + no provider
    uncertainty/open dispute -> `COMPLETED/VERIFIED` in one local transaction.
 4. Otherwise stay `SESSION_ENDED/PENDING_VERIFICATION` with credit HELD while
    awaiting reconciliation. Missing events never prove no-show.
