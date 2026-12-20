@@ -10,14 +10,14 @@ final class SupportGuideResourceMap {
 	static final String VERSION = "mb-support-guide-resource-map-v1";
 	static final int MAX_RESOURCES = 2;
 
-	private static final String DEPRESSION = "DEPRESSIVE_SYMPTOMS";
-	private static final String ANXIETY = "ANXIETY_SYMPTOMS";
-	private static final Candidate SLOW_BREATHING = new Candidate("00000000-0000-4000-8000-000000000201", "1", ANXIETY);
-	private static final Candidate GROUNDING = new Candidate("00000000-0000-4000-8000-000000000202", "0", ANXIETY);
-	private static final Candidate DEPRESSION_SIGNS = new Candidate("00000000-0000-4000-8000-000000000205", "0", DEPRESSION);
-	private static final Candidate ANXIETY_SIGNS = new Candidate("00000000-0000-4000-8000-000000000206", "0", ANXIETY);
-	private static final Candidate SMALL_ACTIVITY = new Candidate("00000000-0000-4000-8000-000000000208", "0", DEPRESSION);
-	private static final Candidate WORRY_TIME = new Candidate("00000000-0000-4000-8000-000000000211", "0", ANXIETY);
+	static final String DEPRESSION = "DEPRESSIVE_SYMPTOMS";
+	static final String ANXIETY = "ANXIETY_SYMPTOMS";
+	static final Candidate SLOW_BREATHING = new Candidate("00000000-0000-4000-8000-000000000201", "1", ANXIETY);
+	static final Candidate GROUNDING = new Candidate("00000000-0000-4000-8000-000000000202", "0", ANXIETY);
+	static final Candidate DEPRESSION_SIGNS = new Candidate("00000000-0000-4000-8000-000000000205", "0", DEPRESSION);
+	static final Candidate ANXIETY_SIGNS = new Candidate("00000000-0000-4000-8000-000000000206", "0", ANXIETY);
+	static final Candidate SMALL_ACTIVITY = new Candidate("00000000-0000-4000-8000-000000000208", "0", DEPRESSION);
+	static final Candidate WORRY_TIME = new Candidate("00000000-0000-4000-8000-000000000211", "0", ANXIETY);
 
 	private static final List<Candidate> MAINTENANCE = List.of(SMALL_ACTIVITY, SLOW_BREATHING, GROUNDING);
 	private static final List<Candidate> MILD_ANXIETY = List.of(SLOW_BREATHING, WORRY_TIME, GROUNDING);
