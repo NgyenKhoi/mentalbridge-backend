@@ -22,6 +22,7 @@ const expectedImplemented = new Set([
   'GET /api/v1/resource-rewards',
   'PUT /api/v1/resource-rewards',
   'GET /api/v1/achievements',
+  'POST /api/v1/achievements/evaluations',
   'PUT /api/v1/achievements/preference',
   'PUT /api/v1/resource-journeys/{localDate}',
   'GET /api/v1/resource-bookmarks',
@@ -77,6 +78,7 @@ const implementedResponses = new Map([
   ['GET /api/v1/resource-rewards', new Set(['200', '401', '503'])],
   ['PUT /api/v1/resource-rewards', new Set(['200', '401', '422', '503'])],
   ['GET /api/v1/achievements', new Set(['200', '401', '422', '503'])],
+  ['POST /api/v1/achievements/evaluations', new Set(['200', '401', '403', '503'])],
   [
     'PUT /api/v1/achievements/preference',
     new Set(['200', '400', '401', '412', '422', '428', '503']),
