@@ -8,6 +8,8 @@ import { AchievementRepository } from '../../achievements/achievement.repository
 import { CommunityNotificationRepository } from '../../community-notifications/community-notification.repository.js';
 import { loadConfiguration } from '../../configuration/configuration.js';
 import { DatabaseService } from '../../database/database.service.js';
+import { toNotificationItem } from '../../notifications/notification.repository.js';
+import type { NotificationRow } from '../../notifications/notification.types.js';
 import { SpecialistNotificationLiveRepository } from '../../specialist-notifications/specialist-notification-live.repository.js';
 
 describe('achievement and moderation notices on owned PostgreSQL', () => {
@@ -108,6 +110,14 @@ describe('achievement and moderation notices on owned PostgreSQL', () => {
       )
     ).rows[0]?.notification_id;
     await expect(live.eligible(notificationId ?? '', owner, 'USER')).resolves.toBe(notificationId);
+    const row = (
+      await db.query<NotificationRow>('SELECT * FROM notification WHERE id = $1', [notificationId])
+    ).rows[0];
+    expect(row && toNotificationItem(row).action).toEqual({
+      type: 'OPEN_ACHIEVEMENTS',
+      targetId: null,
+      href: '/achievements?highlight=journal.streak-3-days',
+    });
     expect(
       (await achievements.read(owner)).preference,
       'baselining must not change the visibility version',

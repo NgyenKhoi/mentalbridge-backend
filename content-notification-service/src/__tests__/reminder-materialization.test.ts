@@ -344,6 +344,55 @@ describe('ReminderMaterializationService', () => {
   });
 });
 
+describe('ReminderMaterializationService.materializeAchievements', () => {
+  it('evaluates only achievements, before the reminder time, delivering per streakMilestone', async () => {
+    const subject = fixture(
+      preferences({
+        contentGroups: {
+          ...preferences().contentGroups,
+          journalReminder: false,
+          emotionCheckIn: false,
+          streakMilestone: false,
+        },
+      }),
+    );
+    subject.setNow(new Date('2026-09-24T02:00:00.000Z'));
+    subject.setAchievementResult(1);
+
+    await expect(
+      subject.service.materializeAchievements(OWNER, subject.preferences, 'correlation'),
+    ).resolves.toBe(1);
+    expect(subject.activityArgs).toEqual([[OWNER, 'Asia/Ho_Chi_Minh', 'correlation', true, true]]);
+    expect(subject.achievementCalls).toEqual([{ ownerId: OWNER, deliver: false }]);
+    expect(subject.attempts).toHaveLength(0);
+  });
+
+  it('applies the notification, in-app and quiet-hour gates before reading activity', async () => {
+    for (const blocked of [
+      preferences({ notificationsEnabled: false }),
+      preferences({ channels: { inApp: false, email: false, push: false } }),
+      preferences({
+        quietHours: { enabled: true, start: '19:00', end: '07:00', timeZone: 'Asia/Ho_Chi_Minh' },
+      }),
+    ]) {
+      const subject = fixture(blocked);
+      await expect(
+        subject.service.materializeAchievements(OWNER, subject.preferences, 'correlation'),
+      ).resolves.toBe(0);
+      expect(subject.activityReads()).toBe(0);
+      expect(subject.achievementCalls).toHaveLength(0);
+    }
+  });
+
+  it('fails closed when activity attribution does not match the local day', async () => {
+    const subject = fixture(preferences(), activity({ asOfLocalDate: '2026-09-23' }));
+    await expect(
+      subject.service.materializeAchievements(OWNER, subject.preferences, 'correlation'),
+    ).resolves.toBe(0);
+    expect(subject.achievementCalls).toHaveLength(0);
+  });
+});
+
 describe('ReminderMaterializationService.materializeSupportPlan', () => {
   const BEFORE_DUE = new Date('2026-09-24T12:59:00.000Z');
 

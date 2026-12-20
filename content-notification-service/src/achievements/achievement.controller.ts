@@ -3,21 +3,33 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   HttpException,
   HttpStatus,
   Inject,
+  Post,
   Put,
   Query,
   Res,
+  ServiceUnavailableException,
   UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 
-import { ACHIEVEMENT_SERVICE_TOKEN } from '../application.tokens.js';
+import {
+  ACHIEVEMENT_SERVICE_TOKEN,
+  NOTIFICATION_PREFERENCE_SERVICE_TOKEN,
+  REMINDER_MATERIALIZATION_SERVICE_TOKEN,
+} from '../application.tokens.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { RolesGuard } from '../auth/roles.guard.js';
+import type { NotificationPreferenceService } from '../notification-preferences/notification-preference.service.js';
+import type { ReminderMaterializationService } from '../reminders/reminder-materialization.service.js';
 import { AchievementPreferenceUpdateSchema, AchievementTimezoneSchema } from './achievement.dto.js';
 import { AchievementPreferenceVersionMismatchError } from './achievement.repository.js';
 import type { AchievementService } from './achievement.service.js';
@@ -37,10 +49,45 @@ function noStore(response: Response, version: string): void {
 @Controller('api/v1/achievements')
 @UseGuards(JwtAuthGuard)
 export class AchievementController {
+  // shortcut: per-process guard, a second instance may evaluate the same owner concurrently (recordEarned locks the owner row, so no duplicate notice)
+  private readonly evaluating = new Set<string>();
+
   constructor(
     @Inject(ACHIEVEMENT_SERVICE_TOKEN)
     private readonly service: AchievementService,
+    @Inject(NOTIFICATION_PREFERENCE_SERVICE_TOKEN)
+    private readonly preferences: NotificationPreferenceService,
+    @Inject(REMINDER_MATERIALIZATION_SERVICE_TOKEN)
+    private readonly materialization: ReminderMaterializationService,
   ) {}
+
+  @Post('evaluations')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RolesGuard)
+  @Roles('USER')
+  async evaluate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-correlation-id') correlationId: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ notified: number }> {
+    response.setHeader('Cache-Control', 'private, no-store');
+    if (this.evaluating.has(user.accountId)) return { notified: 0 };
+    this.evaluating.add(user.accountId);
+    try {
+      const preferences = await this.preferences.get(user.accountId, 'USER');
+      const notified = await this.materialization.materializeAchievements(
+        user.accountId,
+        preferences,
+        correlationId ?? randomUUID(),
+      );
+      return { notified };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException();
+    } finally {
+      this.evaluating.delete(user.accountId);
+    }
+  }
 
   @Get()
   async read(
