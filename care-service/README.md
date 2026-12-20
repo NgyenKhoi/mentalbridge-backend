@@ -605,7 +605,7 @@ Assessment answer text must never be copied into outbox payloads, logs, errors, 
 | `JOURNAL_AI_LONGITUDINAL_RETRY_WAIT` | No | Positive base delay for bounded transient retry with jitter | `PT0.1S` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_WINDOW_SIZE` | No | Reassessment projection breaker window | `10` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_MINIMUM_CALLS` | No | Calls required before the breaker may open | `5` |
-| `JOURNAL_AI_LONGITUDINAL_CIRCUIT_FAILURE_RATE` | No | Percentage of transport/malformed failures that opens the breaker | `50` |
+| `JOURNAL_AI_LONGITUDINAL_CIRCUIT_FAILURE_RATE` | No | Percentage of transient dependency failures (timeout, connect, 408, 5xx) that opens the breaker; invalid projections do not count | `50` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_OPEN_DURATION` | No | Bounded breaker-open interval | `PT10S` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_HALF_OPEN_CALLS` | No | Permitted half-open probes | `2` |
 | `JOURNAL_AI_EMOTION_EVIDENCE_BASE_URL` | Local/demo | Direct Journal/AI URL for minimized Emotion completion evidence; the Node owner is not registered in Eureka | `http://localhost:3000` |

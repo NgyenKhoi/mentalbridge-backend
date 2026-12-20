@@ -8,6 +8,8 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.mentalbridge.care.configuration.JournalLongitudinalClientProperties;
@@ -26,6 +28,7 @@ import io.github.resilience4j.retry.RetryConfig;
 @Component
 public class JournalLongitudinalClient {
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(JournalLongitudinalClient.class);
 	private static final Set<String> PROVIDERS = Set.of("DETERMINISTIC_FAKE", "GEMINI", "OPENAI", "BEDROCK");
 	private static final Set<String> PROMPT_VERSIONS = Set.of("longitudinal-v1", "longitudinal-v2");
 	private static final Set<String> DIRECTIONS = Set.of("MORE_FREQUENT", "LESS_FREQUENT", "SIMILAR",
@@ -56,7 +59,8 @@ public class JournalLongitudinalClient {
 				.failureRateThreshold(properties.circuitFailureRate())
 				.waitDurationInOpenState(properties.circuitOpenDuration())
 				.permittedNumberOfCallsInHalfOpenState(properties.circuitHalfOpenCalls())
-				.recordException(error -> error instanceof InvalidProjectionException || isTransientFailure(error))
+				// Only journal-ai outages count; an invalid projection is one caller's data problem.
+				.recordException(transientFailure)
 				.build());
 	}
 
@@ -79,12 +83,14 @@ public class JournalLongitudinalClient {
 			if (exception.status() == 401 || exception.status() == 403) {
 				return new Projection("UNAVAILABLE", "CONSENT_UNAVAILABLE", null);
 			}
+			logDependencyUnavailable("read", exception, correlationId);
 			return new Projection("UNAVAILABLE", "DEPENDENCY_UNAVAILABLE", null);
 		}
 		catch (InvalidProjectionException exception) {
 			return new Projection("UNAVAILABLE", "INVALID_PROJECTION", null);
 		}
 		catch (RuntimeException exception) {
+			logDependencyUnavailable("read", exception, correlationId);
 			return new Projection("UNAVAILABLE", "DEPENDENCY_UNAVAILABLE", null);
 		}
 	}
@@ -119,14 +125,21 @@ public class JournalLongitudinalClient {
 			if (exception.status() == 401 || exception.status() == 403) {
 				return new Projection(jobId, null, "UNAVAILABLE", "CONSENT_UNAVAILABLE", null);
 			}
+			logDependencyUnavailable("resolveJob", exception, correlationId);
 			return new Projection(jobId, null, "UNAVAILABLE", "DEPENDENCY_UNAVAILABLE", null);
 		}
 		catch (InvalidProjectionException exception) {
 			return new Projection(jobId, null, "UNAVAILABLE", "INVALID_PROJECTION", null);
 		}
 		catch (RuntimeException exception) {
+			logDependencyUnavailable("resolveJob", exception, correlationId);
 			return new Projection(jobId, null, "UNAVAILABLE", "DEPENDENCY_UNAVAILABLE", null);
 		}
+	}
+
+	private static void logDependencyUnavailable(String operation, RuntimeException exception, UUID correlationId) {
+		LOGGER.warn("journal_longitudinal_dependency_unavailable operation={} correlationId={} exception={}",
+				operation, correlationId, exception.getClass().getName());
 	}
 
 	CircuitBreaker.State circuitState() {
