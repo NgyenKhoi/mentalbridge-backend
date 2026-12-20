@@ -66,7 +66,8 @@ Idempotent replay returns before any Content call, and stored drafts, activation
 and choice changes keep revalidating their saved exact versions.
 
 Support Guide keeps its reviewed exact resource map
-(`docs/policies/support-guide-resource-map-v1.md`); it is not version-discovered.
+(`docs/policies/support-guide-resource-map-v1.md`, and
+`support-guide-resource-map-v2.md` for Minimal/Mild pairs); it is not version-discovered.
 
 MB-779 rechecks authenticated JWT subjects against Identity before protected
 requests. Configure `IDENTITY_SERVICE_BASE_URL` and the dedicated

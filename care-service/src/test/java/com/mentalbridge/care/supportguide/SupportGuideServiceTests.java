@@ -14,6 +14,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -151,7 +154,11 @@ class SupportGuideServiceTests {
 	void requestsTheMappedRowInOrderAndKeepsTheFirstTwoEligibleExactResources(ScreeningLevel phq9,
 			ScreeningLevel gad7) {
 		var run = materialize(phq9, gad7, false, resourceId -> ResourceEligibilityOutcome.ELIGIBLE);
-		var row = SupportGuideResourceMap.candidates(phq9, gad7);
+		// No stored answers in this fixture: self-guided pairs use the v2 all-zero fallback, others the v1 row.
+		var row = SupportGuideFeatureSelector.applies(phq9, gad7)
+				? SupportGuideFeatureSelector.candidates(new SupportGuideFeatureSelector.Inputs(Map.of(), Map.of(),
+						Map.of(), Map.of(), Set.of(), null))
+				: SupportGuideResourceMap.candidates(phq9, gad7);
 
 		assertThat(run.request().requests()).extracting(query -> query.resourceId() + "@" + query.contentVersion()
 				+ "/" + query.targetDomain().name())
@@ -175,8 +182,87 @@ class SupportGuideServiceTests {
 						: ResourceEligibilityOutcome.ELIGIBLE);
 
 		assertThat(run.view().resources()).extracting(resource -> resource.resourceId().toString())
-				.containsExactly("00000000-0000-4000-8000-000000000211", "00000000-0000-4000-8000-000000000202");
+				.containsExactly("00000000-0000-4000-8000-000000000208", "00000000-0000-4000-8000-000000000205");
 		assertThat(run.view().resourceResolution().status()).isEqualTo("AVAILABLE");
+	}
+
+	@Test
+	void reassessmentGuideUsesItemFeaturesPreviousGuideAndLatestSelfReport() {
+		var previousEvaluationId = UUID.fromString("40000000-0000-4000-8000-000000000999");
+		var previousPhq9 = UUID.fromString("20000000-0000-4000-8000-000000000999");
+		var previousGad7 = UUID.fromString("30000000-0000-4000-8000-000000000999");
+		var previousCompletedAt = NOW.minusSeconds(14 * 86_400);
+		var evaluations = mock(SupportEvaluationV2Service.class);
+		var eligibility = mock(ResourceEligibilityClient.class);
+		var phrasing = mock(SupportGuidePhrasingClient.class);
+		var writer = mock(SupportGuideWriter.class);
+		when(evaluations.get(USER_ID, EVALUATION_ID)).thenReturn(evaluation(ScreeningLevel.MILD, ScreeningLevel.MILD, false));
+		stubCollaborators(eligibility, phrasing, writer, resourceId -> ResourceEligibilityOutcome.ELIGIBLE, false);
+		when(writer.answers(USER_ID, PHQ9_ID)).thenReturn(answers(1, 1, 1, 1, 0, 1, 1, 0, 0));
+		when(writer.answers(USER_ID, GAD7_ID)).thenReturn(answers(2, 2, 1, 1, 0, 1, 0));
+		when(writer.answers(USER_ID, previousPhq9)).thenReturn(answers(1, 1, 1, 1, 1, 2, 1, 0, 0));
+		when(writer.answers(USER_ID, previousGad7)).thenReturn(answers(2, 2, 1, 1, 0, 1, 0));
+		var previous = mock(SupportGuideRepository.PreviousEpisodeRow.class);
+		when(previous.getSupportEvaluationId()).thenReturn(previousEvaluationId);
+		when(previous.getCompletedAt()).thenReturn(previousCompletedAt);
+		when(previous.getPhq9AssessmentId()).thenReturn(previousPhq9);
+		when(previous.getGad7AssessmentId()).thenReturn(previousGad7);
+		when(writer.previousEpisode(USER_ID, EVALUATION_ID, NOW)).thenReturn(Optional.of(previous));
+		var previousGuide = new SupportGuideEntity(UUID.randomUUID(), USER_ID, previousEvaluationId,
+				SupportGuideService.GUIDE_POLICY_VERSION, previousCompletedAt, "STANDARD_POST_SCREENING_GUIDANCE",
+				"Approved copy.", "NEGATIVE_SAFETY_SCREEN", "PHQ9_ITEM9_NEGATIVE", "MB-SAFETY-PHQ9-001-v1",
+				"STANDARD_SAFETY_REMINDER", "Standard safety.", "AVAILABLE", "content-eligibility-v1",
+				previousCompletedAt, "AI_UNAVAILABLE_FALLBACK");
+		when(writer.forEvaluation(USER_ID, previousEvaluationId)).thenReturn(new StoredGuide(previousGuide, List.of(
+				storedResource(previousGuide.id(), 1, "00000000-0000-4000-8000-000000000210"),
+				storedResource(previousGuide.id(), 2, "00000000-0000-4000-8000-000000000211"))));
+		when(writer.latestExperience(USER_ID, previousCompletedAt)).thenReturn(Optional.of("ABOUT_THE_SAME"));
+		var service = new SupportGuideService(evaluations, eligibility, phrasing, writer,
+				Clock.fixed(NOW, ZoneOffset.UTC));
+
+		var view = service.ensureForEpisode(USER_ID, "user-token", UUID.randomUUID(), UUID.randomUUID(), EVALUATION_ID);
+
+		assertThat(view.resources()).extracting(resource -> resource.resourceId().toString())
+				.containsExactly("00000000-0000-4000-8000-000000000209", "00000000-0000-4000-8000-000000000208");
+	}
+
+	@Test
+	void professionalPairsKeepTheV1RowWithoutReadingAnswersOrHistory() {
+		var evaluations = mock(SupportEvaluationV2Service.class);
+		var eligibility = mock(ResourceEligibilityClient.class);
+		var phrasing = mock(SupportGuidePhrasingClient.class);
+		var writer = mock(SupportGuideWriter.class);
+		when(evaluations.get(USER_ID, EVALUATION_ID))
+				.thenReturn(evaluation(ScreeningLevel.MODERATE, ScreeningLevel.MILD, false));
+		stubCollaborators(eligibility, phrasing, writer, resourceId -> ResourceEligibilityOutcome.ELIGIBLE, false);
+		var service = new SupportGuideService(evaluations, eligibility, phrasing, writer,
+				Clock.fixed(NOW, ZoneOffset.UTC));
+
+		var view = service.ensureForEpisode(USER_ID, "user-token", UUID.randomUUID(), UUID.randomUUID(), EVALUATION_ID);
+
+		assertThat(view.resources()).extracting(resource -> resource.resourceId().toString())
+				.containsExactly("00000000-0000-4000-8000-000000000205", "00000000-0000-4000-8000-000000000208");
+		verify(writer, never()).answers(any(), any());
+		verify(writer, never()).previousEpisode(any(), any(), any());
+	}
+
+	private static List<SupportGuideRepository.AnswerRow> answers(int... values) {
+		var rows = new java.util.ArrayList<SupportGuideRepository.AnswerRow>();
+		for (int index = 0; index < values.length; index++) {
+			int item = index + 1;
+			int value = values[index];
+			rows.add(new SupportGuideRepository.AnswerRow() {
+				public int getItemNumber() { return item; }
+				public int getAnswerValue() { return value; }
+			});
+		}
+		return rows;
+	}
+
+	private static SupportGuideResourceEntity storedResource(UUID guideId, int ordinal, String resourceId) {
+		return new SupportGuideResourceEntity(UUID.randomUUID(), guideId, (short) ordinal, UUID.fromString(resourceId),
+				0L, UUID.randomUUID(), "DEPRESSIVE_SYMPTOMS", "PRIMARY", "ARTICLE", "Reviewed resource",
+				"Approved immutable summary.", null);
 	}
 
 	@Test

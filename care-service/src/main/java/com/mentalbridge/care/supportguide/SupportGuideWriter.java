@@ -2,6 +2,7 @@ package com.mentalbridge.care.supportguide;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -66,6 +67,21 @@ class SupportGuideWriter {
 		userNotifications.append(userId, FactType.SUPPORT_GUIDE_AVAILABLE, guide.id(), 1,
 				draft.correlationId(), draft.generatedAt());
 		return stored(guide);
+	}
+
+	@Transactional(readOnly = true)
+	List<SupportGuideRepository.AnswerRow> answers(UUID userId, UUID assessmentId) {
+		return guides.findAnswers(userId, assessmentId);
+	}
+
+	@Transactional(readOnly = true)
+	Optional<SupportGuideRepository.PreviousEpisodeRow> previousEpisode(UUID userId, UUID evaluationId, Instant now) {
+		return guides.findPreviousEpisode(userId, evaluationId, now);
+	}
+
+	@Transactional(readOnly = true)
+	Optional<String> latestExperience(UUID userId, Instant after) {
+		return guides.findLatestExperience(userId, after);
 	}
 
 	@Transactional(readOnly = true)
