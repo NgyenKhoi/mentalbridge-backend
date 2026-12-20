@@ -431,9 +431,14 @@ USER inbox kinds, both delivered live through the existing
 → realtime `notification.created` pointer:
 
 - `ACHIEVEMENT_EARNED` (source `ACHIEVEMENT_V1`, identity = definition id,
-  body = achievement title, targetless `OPEN_ACHIEVEMENTS` → `/achievements`).
-  The reminder scheduler evaluates the garden catalog after its activity read and
-  the `achievement_notice` ledger sends each definition once. The first
+  body = achievement title, targetless `OPEN_ACHIEVEMENTS` →
+  `/achievements?highlight=<definitionId>`; the id rides only in the href because
+  `action_target_id` is a UUID column).
+  The reminder scheduler evaluates the garden catalog after its activity read, and
+  `POST /api/v1/achievements/evaluations` runs the same evaluation on demand for the
+  calling USER (same notification/in-app/quiet-hour gates; a call while one for the
+  same owner is running returns `{ "notified": 0 }`). The
+  `achievement_notice` ledger sends each definition once. The first
   evaluation per owner baselines already earned definitions without notifying.
   Gated by the milestone group and a `VISIBLE` gallery.
 - `COMMUNITY_POST_REMOVED` from the Community `POST_REMOVED` interaction fact

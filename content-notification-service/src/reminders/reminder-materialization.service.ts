@@ -214,20 +214,8 @@ export class ReminderMaterializationService {
       return 0;
     }
 
-    const activity = await this.activityClient.get(
-      ownerId,
-      preferences.quietHours.timeZone,
-      correlationId,
-      true,
-      true,
-    );
-    const local = localParts(now, preferences.quietHours.timeZone);
-    if (
-      activity.timezone !== preferences.quietHours.timeZone ||
-      activity.asOfLocalDate !== local.date
-    ) {
-      return 0;
-    }
+    const activity = await this.currentActivity(ownerId, preferences, now, correlationId);
+    if (!activity) return 0;
 
     const occurredAt = localDayStart(activity.asOfLocalDate, activity.timezone);
     // Journal and emotion reminders wait for the owner's reminder time, like the support-plan one.
@@ -241,13 +229,66 @@ export class ReminderMaterializationService {
     for (const notification of commands) {
       await this.notifications.create(notification);
     }
-    const achievements = await this.achievements.notifyEarned(
+    const achievements = await this.notifyAchievements(
+      ownerId,
+      activity,
+      preferences,
+      correlationId,
+    );
+    return commands.length + achievements;
+  }
+
+  /** On-demand evaluation for POST /api/v1/achievements/evaluations, with materialize's gates. */
+  async materializeAchievements(
+    ownerId: string,
+    preferences: NotificationPreferences,
+    correlationId: string,
+  ): Promise<number> {
+    const now = this.clock.now();
+    if (
+      !preferences.notificationsEnabled ||
+      !preferences.channels.inApp ||
+      isQuietHour(preferences, now)
+    ) {
+      return 0;
+    }
+    const activity = await this.currentActivity(ownerId, preferences, now, correlationId);
+    if (!activity) return 0;
+    return this.notifyAchievements(ownerId, activity, preferences, correlationId);
+  }
+
+  private async currentActivity(
+    ownerId: string,
+    preferences: NotificationPreferences,
+    now: Date,
+    correlationId: string,
+  ): Promise<NotificationActivity | null> {
+    const activity = await this.activityClient.get(
+      ownerId,
+      preferences.quietHours.timeZone,
+      correlationId,
+      true,
+      true,
+    );
+    const local = localParts(now, preferences.quietHours.timeZone);
+    return activity.timezone === preferences.quietHours.timeZone &&
+      activity.asOfLocalDate === local.date
+      ? activity
+      : null;
+  }
+
+  private notifyAchievements(
+    ownerId: string,
+    activity: NotificationActivity,
+    preferences: NotificationPreferences,
+    correlationId: string,
+  ): Promise<number> {
+    return this.achievements.notifyEarned(
       ownerId,
       activity.achievementFacts,
       preferences.contentGroups.streakMilestone,
       correlationId,
     );
-    return commands.length + achievements;
   }
 
   private commands(

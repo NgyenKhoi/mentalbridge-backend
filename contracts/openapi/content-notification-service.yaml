@@ -855,6 +855,38 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /api/v1/achievements/evaluations:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Resource progress]
+      summary: Evaluate the caller's achievements now and record new ACHIEVEMENT_EARNED notices
+      description: >-
+        Runs the same evaluation as the reminder scheduler for the authenticated USER only, so a
+        newly earned achievement reaches the inbox and the live notification channel without
+        waiting for the next scheduler tick. No request body. The owner's notification gates apply:
+        notifications disabled, in-app channel off, or quiet hours evaluate nothing and return 0.
+        The first evaluation of an owner baselines already-earned achievements silently. A call
+        made while another evaluation for the same owner is running returns 0 without evaluating.
+      operationId: evaluateAchievements
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Number of new achievement notifications delivered by this evaluation
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notified]
+                properties:
+                  notified: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /api/v1/achievements/preference:
     x-mentalbridge-status: implemented
     put:
@@ -1883,7 +1915,12 @@ components:
         targetId: { type: [string, "null"], format: uuid }
         href:
           type: string
-          description: Server-derived relative route from the approved action type; never a producer URL.
+          description: >-
+            Server-derived relative route from the approved action type; never a producer URL.
+            An ACHIEVEMENT_EARNED notice keeps targetId null (definition ids are not UUIDs) and
+            carries its achievement definition id only here, as
+            `/achievements?highlight=<definitionId>` (for example
+            `/achievements?highlight=journal.streak-3-days`).
           pattern: "^/"
           maxLength: 256
     Notification:

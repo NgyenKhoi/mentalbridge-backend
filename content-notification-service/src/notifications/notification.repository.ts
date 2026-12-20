@@ -43,6 +43,8 @@ function iso(value: Date | string): string {
 export function notificationAction(
   type: NotificationActionType | null,
   targetId: string | null,
+  // Achievement definition ids are not UUIDs, so they ride only in the href, never in targetId.
+  achievementId: string | null = null,
 ): NotificationItem['action'] {
   if (!type) return null;
   const href: Readonly<Record<string, string>> = {
@@ -74,7 +76,9 @@ export function notificationAction(
                   ? `/community/chat/requests/${encodeURIComponent(targetId)}`
                   : type === 'OPEN_COMMUNITY_INVITATION' && targetId
                     ? `/community/chat/invitations/${encodeURIComponent(targetId)}`
-                    : href[type],
+                    : type === 'OPEN_ACHIEVEMENTS' && achievementId
+                      ? `/achievements?highlight=${encodeURIComponent(achievementId)}`
+                      : href[type],
   };
 }
 
@@ -89,7 +93,11 @@ export function toNotificationItem(row: NotificationRow): NotificationItem {
     createdAt: iso(row.created_at),
     read: row.read_at !== null,
     readAt: row.read_at === null ? null : iso(row.read_at),
-    action: notificationAction(row.action_type, row.action_target_id),
+    action: notificationAction(
+      row.action_type,
+      row.action_target_id,
+      row.source === 'ACHIEVEMENT_V1' ? row.source_identity : null,
+    ),
     lifecycleState: 'ACTIVE',
     expiresAt: iso(row.expires_at),
   };
