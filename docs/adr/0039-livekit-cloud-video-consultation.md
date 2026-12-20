@@ -99,6 +99,12 @@ webhooks, both participants joining, elapsed time nor disconnect completes an
 appointment. Missing evidence/provider failure keeps `SESSION_ENDED` pending
 verification, without automatic no-show, credit consumption or earning.
 
+Owner amendment 2026-12-21: the one-minute minimum is removed. Any positive
+common attendance now suffices as supporting evidence, so a Specialist may end
+a started call at any time; the confirmed, otherwise-verified appointment then
+completes on reconciliation and creates its earning. Every other completion
+gate above still applies.
+
 Before MB-384, dev had only evidence-backed chat settlement and its immutable
 `completion_fact_id`, without a Specialist video confirmation endpoint.
 The owner approved the additive video-confirmation command on 2026-10-12:
