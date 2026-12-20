@@ -289,8 +289,10 @@ version to the authenticated owner or assigned specialist. Care owns the editabl
 draft, immutable approved snapshot, appointment-purpose grant, immediate
 revocation, content-clearing deletion, and content-free audit. Specialist reads
 serialize with revocation and are allowed only for the assigned `CONFIRMED` or
-`IN_PROGRESS` appointment from 24 hours before through 24 hours after its
-snapshotted start. Assignment or schedule changes invalidate the approved grant
+`IN_PROGRESS` appointment from the moment the user approves the snapshot
+through 24 hours after its snapshotted start. The user may prepare and approve
+the brief while the appointment is `CONFIRMED` or `IN_PROGRESS`, also after its
+start time (owner decision, 2026-12-20). Assignment or schedule changes invalidate the approved grant
 until the user reviews and approves a new exact snapshot. Early, expired,
 revoked, deleted, wrong-actor, wrong-appointment, changed-appointment, or
 dependency-unavailable reads fail closed.
