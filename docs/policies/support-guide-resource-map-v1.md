@@ -4,6 +4,10 @@ Status: implemented for MB-646 controlled development/demo use. Product Owner
 delegated construction of this mapping on 2026-10-16. This is product and
 implementation authority only; it is not clinical review or production approval.
 
+Superseded for new Guides whose two domains are both Minimal or Mild by
+[resource map v2](support-guide-resource-map-v2.md) (owner, 2026-12-20). Rows
+for pairs with a Moderate or higher domain still apply unchanged.
+
 - Version: `mb-support-guide-resource-map-v1` (`SupportGuideResourceMap`).
 - Owner: Care. Applies only when a NEW Support Guide is materialized. Saved
   Guides, including earlier three- or four-resource snapshots, are never
