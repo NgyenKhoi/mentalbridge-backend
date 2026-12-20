@@ -122,20 +122,35 @@ class JournalLongitudinalClientTests {
 	}
 
 	@Test
-	void rejectsMismatchedOrInternallyInconsistentProjectionAndOpensCircuit() {
+	void rejectsInconsistentProjectionEveryTimeWithoutOpeningTheSharedCircuit() {
 		var calls = new AtomicInteger();
 		var client = client((auth, correlation, userId, analysisId, purpose) -> {
 			calls.incrementAndGet();
 			return evidence(true, 2, 2);
 		}, 1, 2);
 
+		for (int attempt = 0; attempt < 3; attempt++) {
+			assertThat(client.read(USER_ID, ANALYSIS_ID, PREVIOUS, CURRENT, "user-token", CORRELATION_ID)
+					.unavailableReason()).isEqualTo("INVALID_PROJECTION");
+		}
+		assertThat(calls).hasValue(3);
+		assertThat(client.circuitState()).isEqualTo(CircuitBreaker.State.CLOSED);
+	}
+
+	@Test
+	void opensCircuitOnRepeatedDependencyOutage() {
+		var calls = new AtomicInteger();
+		var client = client((auth, correlation, userId, analysisId, purpose) -> {
+			calls.incrementAndGet();
+			throw httpFailure(503);
+		}, 1, 2);
+
 		var first = client.read(USER_ID, ANALYSIS_ID, PREVIOUS, CURRENT, "user-token", CORRELATION_ID);
 		var second = client.read(USER_ID, ANALYSIS_ID, PREVIOUS, CURRENT, "user-token", CORRELATION_ID);
 		var third = client.read(USER_ID, ANALYSIS_ID, PREVIOUS, CURRENT, "user-token", CORRELATION_ID);
 
-		assertThat(first.unavailableReason()).isEqualTo("INVALID_PROJECTION");
-		assertThat(second.unavailableReason()).isEqualTo("INVALID_PROJECTION");
-		assertThat(third.unavailableReason()).isEqualTo("DEPENDENCY_UNAVAILABLE");
+		assertThat(List.of(first, second, third)).extracting(JournalLongitudinalClient.Projection::unavailableReason)
+				.containsOnly("DEPENDENCY_UNAVAILABLE");
 		assertThat(calls).hasValue(2);
 		assertThat(client.circuitState()).isEqualTo(CircuitBreaker.State.OPEN);
 	}
