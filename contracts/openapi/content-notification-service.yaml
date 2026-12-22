@@ -1075,6 +1075,7 @@ paths:
             type: integer
             minimum: 0
       responses:
+        # 200, not 201: archiving changes an existing resource (MB-1543).
         "200":
           description: Resource archived
           content:
