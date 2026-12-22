@@ -558,6 +558,7 @@ export class ResourceController {
   }
 
   @Post(':id/archive')
+  @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   async archiveResource(
