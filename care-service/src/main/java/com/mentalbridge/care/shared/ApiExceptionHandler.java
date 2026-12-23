@@ -15,6 +15,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -42,7 +43,7 @@ public class ApiExceptionHandler {
 	}
 
 	@ExceptionHandler({ HandlerMethodValidationException.class, HttpMessageNotReadableException.class,
-			MethodArgumentTypeMismatchException.class })
+			MethodArgumentTypeMismatchException.class, ConstraintViolationException.class })
 	ProblemDetail requestValidation(Exception exception, HttpServletRequest request) {
 		return problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed", List.of(), request);
 	}
