@@ -105,7 +105,7 @@ class IdentityOpenApiContractTests {
 			Map.entry("GET /internal/v1/accounts/{accountId}/verified-email", Set.of("200", "401", "404")),
 			Map.entry("GET /api/v1/admin/accounts", Set.of("200", "400", "401", "403")),
 			Map.entry("GET /api/v1/admin/accounts/summary", Set.of("200", "401", "403")),
-			Map.entry("GET /api/v1/admin/accounts/{accountId}", Set.of("200", "401", "403", "404")),
+			Map.entry("GET /api/v1/admin/accounts/{accountId}", Set.of("200", "400", "401", "403", "404")),
 			Map.entry("PUT /api/v1/admin/accounts/{accountId}/state", Set.of("200", "400", "401", "403", "404", "409", "412")),
 			Map.entry("GET /api/v1/admin/audit-events", Set.of("200", "400", "401", "403")),
 			Map.entry("GET /api/v1/admin/audit-events/export", Set.of("200", "400", "401", "403")),

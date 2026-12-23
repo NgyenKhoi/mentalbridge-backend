@@ -740,6 +740,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AccountDetail'
+        '400': { $ref: '#/components/responses/ValidationProblem' }
         '401': { $ref: '#/components/responses/UnauthorizedProblem' }
         '403': { $ref: '#/components/responses/ForbiddenProblem' }
         '404': { $ref: '#/components/responses/NotFoundProblem' }
