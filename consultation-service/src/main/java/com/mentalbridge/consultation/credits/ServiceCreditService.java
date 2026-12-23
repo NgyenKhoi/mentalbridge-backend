@@ -85,7 +85,9 @@ public class ServiceCreditService {
 			throw conflict("SERVICE_CREDIT_PERIOD_EXPIRED", "Service credit period has ended");
 		}
 		var nextState = nextState(credit, appointmentId, eventType);
-		var nextAppointment = nextState.equals("AVAILABLE") ? null : appointmentId;
+		// ADR 0005: available credits expire at their source period end, so a late release cannot revive one.
+		if (nextState.equals("AVAILABLE") && !credit.periodEnd().isAfter(commandTime)) nextState = "EXPIRED";
+		var nextAppointment = eventType == CreditEventType.RELEASED ? null : appointmentId;
 		jdbc.sql("""
 				update service_credit set state=:state, appointment_id=:appointmentId,
 				updated_at=:now, version=version+1 where id=:creditId
