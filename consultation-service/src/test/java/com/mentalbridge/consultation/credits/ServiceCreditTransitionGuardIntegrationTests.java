@@ -93,7 +93,7 @@ class ServiceCreditTransitionGuardIntegrationTests extends ConsultationTestPrope
 	}
 
 	@Test
-	void mb066Utcid05HeldCreditFromEndedPeriodIsReleasedOnceButCannotBeHeldAgain() {
+	void mb066Utcid05HeldCreditFromEndedPeriodIsReleasedOnceAsExpired() {
 		var userId = plusUser();
 		var credit = creditIds(userId).getFirst();
 		var appointment = UUID.randomUUID();
@@ -103,7 +103,7 @@ class ServiceCreditTransitionGuardIntegrationTests extends ConsultationTestPrope
 
 		credits.transition(userId, credit, appointment, CreditEventType.RELEASED, "mb066-release-ended-01");
 		credits.transition(userId, credit, appointment, CreditEventType.RELEASED, "mb066-release-ended-01");
-		assertThat(state(credit)).isEqualTo("AVAILABLE");
+		assertThat(state(credit)).isEqualTo("EXPIRED");
 		assertThat(jdbc.sql("""
 				select count(*) from service_credit_ledger where credit_id=:id and event_type='RELEASED'
 				""").param("id", credit).query(Long.class).single()).isEqualTo(1L);

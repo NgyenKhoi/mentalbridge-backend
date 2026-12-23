@@ -331,7 +331,8 @@ class AppointmentDecisionIntegrationTests extends ConsultationTestProperties {
 		assertThat(decisions.expire(fixture.appointmentId())).isFalse();
 
 		assertThat(appointmentStatus(fixture.appointmentId())).isEqualTo("EXPIRED");
-		assertThat(creditState(fixture.creditId())).isEqualTo("AVAILABLE");
+		// ADR 0005: a credit released after its period ended expires instead of becoming bookable again.
+		assertThat(creditState(fixture.creditId())).isEqualTo("EXPIRED");
 		assertThat(decisionHistoryCount(fixture.appointmentId())).isOne();
 		assertThat(releaseCount(fixture.appointmentId())).isOne();
 	}
