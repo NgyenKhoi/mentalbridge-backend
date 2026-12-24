@@ -249,6 +249,8 @@ class SupportPlanEntity {
 		this.updatedAt = changedAt;
 	}
 
+	void refreshActionCount(int count) { this.actionCount = (short) count; }
+
 	void actionChanged(Instant changedAt) {
 		this.updatedAt = changedAt.isAfter(this.updatedAt) ? changedAt : this.updatedAt.plusNanos(1_000);
 	}

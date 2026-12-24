@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { DATABASE_SERVICE_TOKEN } from '../application.tokens.js';
@@ -98,6 +99,98 @@ export class AchievementRepository {
           }
         : { visibilityState: 'VISIBLE', version: '0' },
     };
+  }
+
+  async recordEarned(
+    ownerId: string,
+    earned: readonly Readonly<{ definitionId: string; title: string }>[],
+    deliver: boolean,
+    correlationId: string,
+  ): Promise<number> {
+    const definitionIds = earned.map(({ definitionId }) => definitionId);
+    const known = await this.db.query<{ known: boolean }>(
+      `SELECT p.notices_baselined_at IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM unnest($2::text[]) AS earned(definition_id)
+         WHERE NOT EXISTS (SELECT 1 FROM achievement_notice n
+           WHERE n.owner_id = p.owner_id AND n.definition_id = earned.definition_id)
+       ) AS known
+       FROM achievement_preference p WHERE p.owner_id = $1`,
+      [ownerId, definitionIds],
+    );
+    if (known.rows[0]?.known) return 0;
+    return this.db.withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO achievement_preference (owner_id) VALUES ($1) ON CONFLICT (owner_id) DO NOTHING`,
+        [ownerId],
+      );
+      const owner = await client.query<{
+        visibility_state: AchievementVisibility;
+        baselined: boolean;
+      }>(
+        `SELECT visibility_state, notices_baselined_at IS NOT NULL AS baselined
+         FROM achievement_preference WHERE owner_id = $1 FOR UPDATE`,
+        [ownerId],
+      );
+      const inserted = await client.query<{ definition_id: string }>(
+        `INSERT INTO achievement_notice (owner_id, definition_id)
+         SELECT $1, unnest($2::text[])
+         ON CONFLICT (owner_id, definition_id) DO NOTHING
+         RETURNING definition_id`,
+        [ownerId, definitionIds],
+      );
+      if (!owner.rows[0]?.baselined) {
+        await client.query(
+          `UPDATE achievement_preference SET notices_baselined_at = now() WHERE owner_id = $1`,
+          [ownerId],
+        );
+        return 0;
+      }
+      if (!deliver || owner.rows[0].visibility_state !== 'VISIBLE') return 0;
+      let notified = 0;
+      for (const { definition_id: definitionId } of inserted.rows) {
+        const title = earned.find((item) => item.definitionId === definitionId)?.title;
+        if (!title) continue;
+        const notification = await client.query<{
+          id: string;
+          version: string;
+          created_at: Date;
+          expires_at: Date;
+        }>(
+          `INSERT INTO notification (
+             recipient_id, category, title, body, action_type, priority,
+             expires_at, occurred_at, source, source_identity, request_fingerprint
+           ) VALUES ($1,'ACHIEVEMENT_EARNED','Bạn vừa đạt một thành tựu mới',$2,
+             'OPEN_ACHIEVEMENTS','NORMAL',now() + interval '90 days',now(),
+             'ACHIEVEMENT_V1',$3,$4)
+           ON CONFLICT (recipient_id, source, source_identity) DO NOTHING
+           RETURNING id, version, created_at, expires_at`,
+          [
+            ownerId,
+            title,
+            definitionId,
+            createHash('sha256')
+              .update(JSON.stringify([ownerId, definitionId]))
+              .digest('hex'),
+          ],
+        );
+        const row = notification.rows.at(0);
+        if (!row) continue;
+        await client.query(
+          `INSERT INTO specialist_notification_live_outbox (
+             notification_id,recipient_account_id,recipient_role,aggregate_version,
+             correlation_id,causation_id,occurred_at,expires_at
+           ) VALUES ($1,$2,'USER',$3,$4,$4,$5,$6)`,
+          [row.id, ownerId, row.version, correlationId, row.created_at, row.expires_at],
+        );
+        await client.query(
+          `UPDATE achievement_notice SET notification_id = $3
+           WHERE owner_id = $1 AND definition_id = $2`,
+          [ownerId, definitionId, row.id],
+        );
+        notified += 1;
+      }
+      return notified;
+    });
   }
 
   async setVisibility(

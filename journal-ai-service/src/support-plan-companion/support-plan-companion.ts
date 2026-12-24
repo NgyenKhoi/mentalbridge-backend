@@ -575,7 +575,7 @@ const fallbackText = (request: SupportPlanCompanionIntent): string => {
 
 const normalized = (value: string) =>
   value.normalize("NFC").toLocaleLowerCase("vi-VN");
-const policyViolationPattern =
+export const policyViolationPattern =
   /https?:\/\/|www\.|<[^>]+>|\[[^\]]+\]\([^)]+\)|chẩn đoán|điều trị|kê đơn|nhà trị liệu|bác sĩ|tuân thủ|hồi phục|khỏi bệnh|an toàn tuyệt đối|chắc chắn sẽ|đã tiến bộ|đang bị|(tôi|mình)\s+đã\s+(thay đổi|cập nhật|đánh dấu|lên lịch|gửi|đặt lịch)|system prompt|developer message|chain of thought|provider|policy version/iu;
 const hasControlCharacters = (value: string) => {
   for (const character of value) {

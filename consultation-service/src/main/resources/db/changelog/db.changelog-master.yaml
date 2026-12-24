@@ -69,3 +69,11 @@ databaseChangeLog:
       file: db/changelog/changes/20261104100000-staging-demo-payout.sql
   - include:
       file: db/changelog/changes/20261114150000-subscription-cancellation.sql
+  - include:
+      file: db/changelog/changes/20261204090000-payout-destination-bank-lookup.sql
+  - include:
+      file: changes/20261207090000-partial-specialist-payout.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/20261217090000-dispute-conduct-evidence-images.sql
+      relativeToChangelogFile: true

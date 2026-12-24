@@ -61,6 +61,7 @@ class NativeActionOccurrenceEngagementTests {
 		when(plan.status()).thenReturn("ACTIVE");
 		when(actions.findByIdAndUserIdForUpdate(ACTION, USER)).thenReturn(Optional.of(action));
 		when(action.status()).thenReturn("ACTIVE");
+		when(action.acceptsEngagement(any())).thenAnswer(call -> "ACTIVE".equals(action.status()));
 		when(action.actionType()).thenReturn("EMOTION_CHECK_IN");
 		occurrence = new SupportPlanActivityOccurrenceEntity();
 		ReflectionTestUtils.setField(occurrence, "id", OCCURRENCE);

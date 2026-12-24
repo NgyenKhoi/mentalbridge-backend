@@ -111,7 +111,7 @@ public class EmotionCheckInReconciliationWriter {
 			throw conflict("OCCURRENCE_NOT_OPEN", "This occurrence does not accept emotion reconciliation");
 		}
 		if ("SCHEDULED".equals(occurrence.state()) && (!"ACTIVE".equals(plan.status())
-				|| !"ACTIVE".equals(action.status()))) {
+				|| !action.acceptsEngagement(clock.instant()))) {
 			throw conflict("SUPPORT_PLAN_NOT_ACTIVE", "Only an active plan action accepts new completion");
 		}
 		if (occurrence.localDate().isAfter(clock.instant().atZone(ZoneId.of(occurrence.timezone())).toLocalDate())) {

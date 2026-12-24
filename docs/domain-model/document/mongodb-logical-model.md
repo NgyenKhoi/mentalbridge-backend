@@ -106,6 +106,20 @@ Key fields: owner/local date/timezone, optimistic revision, encrypted bounded
 revisions containing required emotion/intensity plus optional factor codes and
 private note, idempotent command records, deletion tombstone, and purge time.
 
+### Mầm Companion State — ACTIVE
+
+Collection: `companion_states` (ADR 0053, migration 026)
+
+Key fields: one document per owner (unique owner ID, external Identity
+reference), optimistic revision, update time, and one AES-256-GCM payload
+holding the 14-day focus, up to 12 chặng records keyed by local start date,
+up to 30 commitments (at most three OPEN; OPEN resolves once), up to 60
+stress-relief sessions (levels before/after 0-10, factor and tool enums) and the
+client guide string plus seen-moment keys. A chặng is keyed by kind (PLAN or
+STRESS) plus start date and may carry WHO-5 answers at start and end and up to
+two self-reported change codes (2026-12-10). Payload values are enums, dates and UI
+keys only; no journal or chat text and no AI processing.
+
 ### Benchmark Dataset — ACTIVE
 
 Collection: `benchmark_datasets`
@@ -162,6 +176,11 @@ enforcing the strict validator. Migration `017_companion_message_suggestion.cjs`
 adds an optional encrypted `suggestion` on assistant messages (destination,
 Resource ID and title; ADR 0049). Migration `023_companion_memory_note.cjs` adds an optional encrypted
 `memoryNote` with its summarised-update time and version (MB-846c, L2 only).
+Migration `024_companion_voice_message_channel.cjs` adds optional message
+`channel` (`VOICE`) and `voiceSessionId` for Voice pairs written back once to
+the Text conversation a handed-off Voice session came from.
+Migration `027_companion_message_safety_reply.cjs` adds optional message
+`safetyReply` (`true`) on an assistant reply to a SAFETY TEXT turn.
 Under [ADR 0050](../../adr/0050-two-level-ai-consent.md),
 MB-806 changes no persisted shape or validator and needs no Mongo migration. New
 conversations select no sources; stored selections remain preferences and require
@@ -244,7 +263,9 @@ Authority renewal uses current owner decisions without rewriting admission
 provenance. The first trusted connected-owner publication consumes one session;
 settlement rounds summed ACTIVE time once and refunds unused reservations. An
 undelivered session consumes no quota. Midnight or upgrade never extends a live
-session.
+session. Migration 025 (2026-11-27, minutes are the budget) raises the stored
+`admittedSeconds`/`chargedSeconds` ceiling to 1,800 so one call may use a whole
+PREMIUM day.
 
 Relationships:
 
@@ -276,7 +297,9 @@ the matching expiry fence, so stale work cannot reserve or release a replacement
 claim. Failed cleanup releases the identity without refunding the attempt count,
 so later denied-key retries are counted again. Package upgrades raise ceilings
 without resetting use. This ledger is independent of text Companion quotas. Its
-TTL removes metadata only and never releases capacity.
+TTL removes metadata only and never releases capacity. Since migration 025 the
+stored ceilings are 10 used sessions (the fair-use start cap) and 1,800 reserved
+seconds: a day allows short calls without forfeiting the remaining minutes.
 
 ### AI Companion Voice Capacity — ACTIVE
 

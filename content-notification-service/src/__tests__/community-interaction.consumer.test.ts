@@ -48,7 +48,9 @@ describe('Community interaction notification consumer', () => {
       properties: Record<string, { enum?: string[]; const?: string }>;
     };
 
-    expect(contract.required).toEqual(Object.keys(event));
+    expect(contract.required).toEqual(
+      Object.keys(event).filter((key) => key !== 'actorCommunityProfileId'),
+    );
     expect(contract.properties.schemaVersion.const).toBe('1.0');
     expect(contract.properties.interactionKind.enum).toEqual([
       'COMMENT',
@@ -60,6 +62,10 @@ describe('Community interaction notification consumer', () => {
       'EMPATHY',
       'CHEER',
       'GROWTH',
+      'POST_REMOVED',
+      'REPORT_RECEIVED',
+      'REPORT_ACTIONED',
+      'REPORT_DISMISSED',
     ]);
     expect(CommunityInteractionEventSchema.parse(event)).toEqual(event);
     expect(() =>
@@ -120,6 +126,87 @@ describe('Community interaction notification consumer', () => {
     );
     expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it('projects a moderation removal to its author without actor or post link', async () => {
+    const { actorCommunityProfileId: _actor, ...removal } = {
+      ...event,
+      interactionKind: 'POST_REMOVED' as const,
+    };
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    const projector = new CommunityInteractionProjector({
+      enqueue,
+    } as unknown as CommunityNotificationJobs);
+
+    await projector.project(CommunityInteractionEventSchema.parse(removal));
+
+    expect(enqueue.mock.calls[0]?.[0]).toEqual({
+      eventId: event.eventId,
+      ownerId: event.targetOwnerRoutingReference,
+      kind: 'COMMUNITY_POST_REMOVED',
+      title: 'Bài viết của bạn đã bị gỡ',
+      body: 'Bài viết của bạn đã được gỡ khỏi Cộng đồng sau khi xem xét báo cáo vì chưa phù hợp với Quy tắc cộng đồng.',
+      occurredAt: event.occurredAt,
+      actionType: 'OPEN_COMMUNITY_GUIDELINES',
+    });
+    expect(
+      CommunityInteractionEventSchema.safeParse({
+        ...removal,
+        actorCommunityProfileId: event.actorCommunityProfileId,
+      }).success,
+    ).toBe(false);
+    expect(
+      CommunityInteractionEventSchema.safeParse({ ...removal, targetType: 'COMMENT' }).success,
+    ).toBe(false);
+    expect(
+      CommunityInteractionEventSchema.safeParse({ ...event, actorCommunityProfileId: undefined })
+        .success,
+    ).toBe(false);
+  });
+
+  it.each([
+    ['REPORT_RECEIVED', 'Đã nhận báo cáo của bạn'],
+    ['REPORT_ACTIONED', 'Báo cáo của bạn đã được xử lý'],
+    ['REPORT_DISMISSED', 'Báo cáo của bạn đã được xem xét'],
+  ] as const)(
+    'projects %s to the reporter without actor, post link or reason',
+    async (interactionKind, title) => {
+      const { actorCommunityProfileId: _actor, ...notice } = {
+        ...event,
+        targetType: 'COMMENT' as const,
+        targetId: '10000000-0000-4000-8000-000000000005',
+        interactionKind,
+      };
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+      const projector = new CommunityInteractionProjector({
+        enqueue,
+      } as unknown as CommunityNotificationJobs);
+
+      await projector.project(CommunityInteractionEventSchema.parse(notice));
+
+      const projected = enqueue.mock.calls[0]?.[0] as CommunityNotificationProjection;
+      expect(projected).toMatchObject({
+        eventId: event.eventId,
+        ownerId: event.targetOwnerRoutingReference,
+        kind: 'COMMUNITY_REPORT',
+        title,
+        actionType: 'OPEN_COMMUNITY_GUIDELINES',
+      });
+      expect(projected.postId).toBeUndefined();
+      expect(projected.actionTargetId).toBeUndefined();
+      expect(
+        CommunityInteractionEventSchema.safeParse({
+          ...notice,
+          actorCommunityProfileId: event.actorCommunityProfileId,
+        }).success,
+      ).toBe(false);
+      expect(
+        CommunityInteractionEventSchema.safeParse({
+          ...notice,
+          targetType: 'POST',
+        }).success,
+      ).toBe(false);
+    },
+  );
 
   it('parks malformed and incompatible messages without copying raw payloads', async () => {
     const parked: CommunityInteractionDeadLetter[] = [];

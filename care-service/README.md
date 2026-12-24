@@ -32,7 +32,7 @@ Saved-brief AI enqueue requires effective L2 before loading personal draft sourc
 the async worker checks it before assembling and sending every attempt, including
 retry. Refusal leaves no suggestion and the existing deterministic brief stays
 available. Successful new suggestions cite the current L2 version. Voice remains
-L1 plus independent Voice v2 with no additional source access from L2.
+L1 plus independent Voice v3 (ADR 0048 fixui-1218 amendment) with no additional source access from L2.
 
 Migration `033-ai-consent-levels.sql` (`care-034-ai-consent-levels`) only expands
 the consent type constraint and preserves all rows/checksums, without backfill.
@@ -66,7 +66,8 @@ Idempotent replay returns before any Content call, and stored drafts, activation
 and choice changes keep revalidating their saved exact versions.
 
 Support Guide keeps its reviewed exact resource map
-(`docs/policies/support-guide-resource-map-v1.md`); it is not version-discovered.
+(`docs/policies/support-guide-resource-map-v1.md`, and
+`support-guide-resource-map-v2.md` for Minimal/Mild pairs); it is not version-discovered.
 
 MB-779 rechecks authenticated JWT subjects against Identity before protected
 requests. Configure `IDENTITY_SERVICE_BASE_URL` and the dedicated
@@ -84,14 +85,14 @@ is [care-service-v1.yaml](../contracts/openapi/care-service-v1.yaml). Journal
 voice admission, media, worker execution and actual voice enablement remain
 separate downstream work.
 
-MB-790 advances `AI_VOICE_PROCESSING` to the immutable Vietnamese
+Historically, MB-790 advanced `AI_VOICE_PROCESSING` to the immutable Vietnamese
 `ai-voice-processing-capstone-v2` notice, published 2026-11-02. Existing
-`AI_PROCESSING` v2 is unchanged. Every former Voice v1 user must accept Voice v2
+`AI_PROCESSING` v2 is unchanged. At that time, every former Voice v1 user had to accept Voice v2
 before a new call; the historical v1 resource/decisions are retained without
 backfill. The v2 notice permits optional, explicit continuation from one selected
 Text conversation, or a call with zero Text context. The selected snapshot is
-at most two eligible recent pairs; pairs that used personal source context are
-excluded. Journal enforces the combined current-call bound of four pairs/2,000
+now at most four eligible recent pairs under fixui-1218; pairs that used personal source context are
+excluded. Journal enforces the combined current-call bound of eight pairs/6,000
 UTF-8 bytes and the existing counted 1,900-input-token ceiling, then purges the
 RAM snapshot on end/withdrawal. Consent alone never attaches context, authorizes
 another conversation, starts media or expands access to Journal, assessments,
@@ -604,7 +605,7 @@ Assessment answer text must never be copied into outbox payloads, logs, errors, 
 | `JOURNAL_AI_LONGITUDINAL_RETRY_WAIT` | No | Positive base delay for bounded transient retry with jitter | `PT0.1S` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_WINDOW_SIZE` | No | Reassessment projection breaker window | `10` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_MINIMUM_CALLS` | No | Calls required before the breaker may open | `5` |
-| `JOURNAL_AI_LONGITUDINAL_CIRCUIT_FAILURE_RATE` | No | Percentage of transport/malformed failures that opens the breaker | `50` |
+| `JOURNAL_AI_LONGITUDINAL_CIRCUIT_FAILURE_RATE` | No | Percentage of transient dependency failures (timeout, connect, 408, 5xx) that opens the breaker; invalid projections do not count | `50` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_OPEN_DURATION` | No | Bounded breaker-open interval | `PT10S` |
 | `JOURNAL_AI_LONGITUDINAL_CIRCUIT_HALF_OPEN_CALLS` | No | Permitted half-open probes | `2` |
 | `JOURNAL_AI_EMOTION_EVIDENCE_BASE_URL` | Local/demo | Direct Journal/AI URL for minimized Emotion completion evidence; the Node owner is not registered in Eureka | `http://localhost:3000` |
@@ -815,3 +816,50 @@ timezone equals `asOf`'s local date, whose schedule is ACTIVE with
 `reminderEnabled`, and whose native action (v3) is ACTIVE. The read reuses the Today
 window, so it may idempotently generate occurrences like a Today read; it never
 changes occurrence state.
+
+
+## Mid-cycle preference refresh (2026-12-05)
+
+`POST /api/v2/support-plans/{supportPlanId}/preference-refresh-review` is a
+read-only action/rhythm diff for the current personalization revision.
+`POST .../preference-refresh` explicitly accepts it using `If-Match` and
+`Idempotency-Key`. ACTIVE native proposal plans only; REVIEW_DUE uses the
+reassessment/continuation flow. Admission reuses proposal composition and
+activation revalidation outside the mutation transaction. Changes start tomorrow
+in the plan timezone, preserving today's occurrences, original action admission
+provenance and the same cycle. The existing preference reference and schedule
+command ledger suffice, so no migration or shared database action is needed.
+
+The web consumer named in `.artifacts/dec05-midcycle-brief.md` must run
+`npm run contracts:sync` against this backend worktree before implementing the
+BFF/client operations. Mobile is outside this slice.
+
+## bugs-r1 resource journey cycle day (2026-12-07)
+
+GET /api/v2/support-plans/current/resource-actions adds optional currentDay from
+the authoritative support-plan-cycle-v1 view, excluding paused days and retaining
+day 14 during review. Legacy plans omit it. activatedAt retains its existing
+current-period meaning. Frontend regenerates care-service-v1.yaml and forwards
+currentDay to Content supportPlan.currentDay for the current resource journey.
+No persisted state, event or migration changes.
+
+## fixui-1218 screening detail and Voice consent v3
+
+Combined meaning evidence now includes optional `bandExplanation`,
+`bandExplanationContentVersion` and `answerHighlights` (frequent/fine lists).
+Care's draft catalogue and item labels are documented verbatim in
+`docs/policies/combined-screening-meaning-draft-v1.md`; owner copy review is pending.
+Reads use the original owned or session-authorized assessment answers, exclude
+PHQ-9 item 9 and keep existing independent safety behavior.
+
+Current Voice disclosure/authorization requires `ai-voice-processing-capstone-v3`,
+published 2026-12-18, for four selected Text pairs / 4,000 UTF-8 bytes. V1/v2
+notices and decisions are retained; fresh grants require v3, exact historical
+replays remain non-current and changed-version key reuse conflicts. No database
+shape change or migration is needed. `origin/dev` ended at file 038 / changeset
+care-039 when checked; no new changeset number is consumed.
+
+Web consumer: `D:/mb-fixui2/mentalbridge` must run `npm run contracts:sync` with
+`CARE_OPENAPI_SOURCE=D:/mb-fixui2-be/contracts/openapi/care-service-v1.yaml` and
+`JOURNAL_AI_OPENAPI_SOURCE=D:/mb-fixui2-be/contracts/openapi/journal-ai-service-v1.yaml`
+before adapting the result card and Voice v3 consent.

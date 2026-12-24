@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Realtime API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     REST recovery and operational contract for Realtime Service. Socket.IO
     messages use the versioned JSON Schemas under contracts/websocket/realtime
@@ -10,7 +10,8 @@ info:
     contract; Community eligibility and content remain authoritative in Community.
     Browser sockets use one-use credentials exchanged by
     an authenticated same-origin BFF; general Identity bearer tokens are never
-    exposed to browser JavaScript.
+    exposed to browser JavaScript. Native clients that already hold their own
+    Identity session exchange it at the public appointment credential route.
 servers:
   - url: /
 tags:
@@ -36,6 +37,31 @@ paths:
       responses:
         "201":
           description: One-use credential valid for at most thirty seconds
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SocketCredential" }
+        "401": { $ref: "#/components/responses/AuthenticationProblem" }
+        "403": { $ref: "#/components/responses/AccessProblem" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/socket-credentials:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Socket credentials]
+      operationId: issueNativeRealtimeSocketCredential
+      summary: Exchange a native client's end-user bearer for a one-use appointment socket credential
+      description: |
+        Public-edge twin of the internal exchange for native clients. Actor and
+        role come only from the verified Identity bearer; no request selector is
+        read. Consultation still authorizes every appointment subscribe, send
+        and history operation made with the credential.
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: One-use credential valid for at most thirty seconds
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SocketCredential" }
@@ -147,6 +173,9 @@ paths:
       tags: [Appointment message moderation]
       operationId: reportAppointmentMessage
       summary: Report an existing appointment message as an eligible participant
+      description: >-
+        A message its author already deleted stays reportable; the retained
+        encrypted body is held for the administrator detail read.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/ConversationId"

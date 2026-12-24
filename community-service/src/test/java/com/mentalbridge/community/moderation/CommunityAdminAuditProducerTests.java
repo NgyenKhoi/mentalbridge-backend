@@ -30,6 +30,9 @@ import com.mentalbridge.community.moderation.CommunityModerationModels.CaseState
 import com.mentalbridge.community.moderation.CommunityModerationModels.CreateModerationActionRequest;
 import com.mentalbridge.community.moderation.CommunityModerationModels.Priority;
 import com.mentalbridge.community.moderation.CommunityModerationModels.TargetType;
+import com.mentalbridge.community.notification.CommunityInteractionEventPublisher;
+import com.mentalbridge.community.notification.CommunityInteractionFact;
+import com.mentalbridge.community.notification.CommunityInteractionFact.InteractionKind;
 import com.mentalbridge.community.shared.CommunityApiException;
 
 class CommunityAdminAuditProducerTests {
@@ -39,13 +42,16 @@ class CommunityAdminAuditProducerTests {
 	private JdbcClient jdbc;
 	private CommunityModerationService service;
 	private ObjectMapper objectMapper;
+	private CommunityInteractionEventPublisher interactionEvents;
+	private List<CommunityModerationService.Reporter> reporters = List.of();
 
 	@BeforeEach
 	void setUp() {
 		jdbc = mock(JdbcClient.class);
 		objectMapper = new ObjectMapper().findAndRegisterModules();
+		interactionEvents = mock(CommunityInteractionEventPublisher.class);
 		service = new CommunityModerationService(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), objectMapper,
-				mock(com.mentalbridge.community.chat.CommunityChatVisibility.class));
+				mock(com.mentalbridge.community.chat.CommunityChatVisibility.class), interactionEvents);
 	}
 
 	@Test
@@ -94,6 +100,90 @@ class CommunityAdminAuditProducerTests {
 		assertThat(json.has("displayName")).isFalse();
 		assertThat(json.has("email")).isFalse();
 		assertThat(json.path("targetIdentifier").asText()).doesNotStartWith("post:");
+	}
+
+	@Test
+	void postRemovalNotifiesTheAuthorWithoutActorEvenWithoutCorrelation() {
+		var caseId = UUID.randomUUID();
+		var postId = UUID.randomUUID();
+		var authorAccountSubject = UUID.randomUUID();
+		var idempotencyKey = UUID.randomUUID().toString();
+		setupMocksForAction(UUID.randomUUID(), caseId, postId, UUID.randomUUID(), authorAccountSubject,
+				TargetType.POST, idempotencyKey, "ACTIVE");
+
+		service.act(UUID.randomUUID(), caseId, idempotencyKey, new CreateModerationActionRequest(Action.REMOVE, "HARASSMENT"));
+
+		var fact = ArgumentCaptor.forClass(CommunityInteractionFact.class);
+		verify(interactionEvents).publish(eq("MODERATION_REMOVED:" + postId + ":2"), fact.capture());
+		assertThat(fact.getValue().interactionKind()).isEqualTo(InteractionKind.POST_REMOVED);
+		assertThat(fact.getValue().actorCommunityProfileId()).isNull();
+		assertThat(fact.getValue().targetOwnerRoutingReference()).isEqualTo(authorAccountSubject);
+		assertThat(fact.getValue().targetId()).isEqualTo(postId);
+		assertThat(fact.getValue().deepLink().postId()).isEqualTo(postId);
+		assertThat(fact.getValue().occurredAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void hidingOrRemovingAnAlreadyRemovedPostDoesNotNotifyTheAuthor() {
+		var caseId = UUID.randomUUID();
+		var hideKey = UUID.randomUUID().toString();
+		setupMocksForAction(UUID.randomUUID(), caseId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+				TargetType.POST, hideKey, "ACTIVE");
+		service.act(UUID.randomUUID(), caseId, hideKey, new CreateModerationActionRequest(Action.HIDE, "SPAM"));
+
+		var removeKey = UUID.randomUUID().toString();
+		setupMocksForAction(UUID.randomUUID(), caseId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+				TargetType.POST, removeKey, "MODERATION_REMOVED");
+		service.act(UUID.randomUUID(), caseId, removeKey, new CreateModerationActionRequest(Action.REMOVE, "SPAM"));
+
+		verify(interactionEvents, never()).publish(any(), any());
+	}
+
+	@Test
+	void resolvingActionsNotifyEachReporterWithTheOutcomeOnly() {
+		var postId = UUID.randomUUID();
+		var first = new CommunityModerationService.Reporter(UUID.randomUUID(), UUID.randomUUID());
+		var second = new CommunityModerationService.Reporter(UUID.randomUUID(), UUID.randomUUID());
+		reporters = List.of(first, second);
+		var key = UUID.randomUUID().toString();
+		setupMocksForAction(UUID.randomUUID(), UUID.randomUUID(), postId, UUID.randomUUID(), UUID.randomUUID(),
+				TargetType.POST, key, "ACTIVE");
+
+		service.act(UUID.randomUUID(), UUID.randomUUID(), key, new CreateModerationActionRequest(Action.HIDE, "SPAM"));
+
+		var fact = ArgumentCaptor.forClass(CommunityInteractionFact.class);
+		verify(interactionEvents).publish(eq("REPORT_OUTCOME:" + first.reportId()), fact.capture());
+		verify(interactionEvents).publish(eq("REPORT_OUTCOME:" + second.reportId()), fact.capture());
+		assertThat(fact.getAllValues()).extracting(CommunityInteractionFact::targetOwnerRoutingReference)
+				.containsExactly(first.subject(), second.subject());
+		assertThat(fact.getAllValues()).allSatisfy(value -> {
+			assertThat(value.interactionKind()).isEqualTo(InteractionKind.REPORT_ACTIONED);
+			assertThat(value.actorCommunityProfileId()).isNull();
+			assertThat(value.targetId()).isEqualTo(postId);
+			assertThat(value.deepLink().postId()).isEqualTo(postId);
+		});
+	}
+
+	@Test
+	void noActionTellsReportersTheContentStaysAndRestoreTellsNobody() {
+		var reporter = new CommunityModerationService.Reporter(UUID.randomUUID(), UUID.randomUUID());
+		reporters = List.of(reporter);
+		var dismissKey = UUID.randomUUID().toString();
+		setupMocksForAction(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), TargetType.POST, dismissKey, "ACTIVE");
+		service.act(UUID.randomUUID(), UUID.randomUUID(), dismissKey,
+				new CreateModerationActionRequest(Action.NO_ACTION, "NO_VIOLATION"));
+
+		var fact = ArgumentCaptor.forClass(CommunityInteractionFact.class);
+		verify(interactionEvents).publish(eq("REPORT_OUTCOME:" + reporter.reportId()), fact.capture());
+		assertThat(fact.getValue().interactionKind()).isEqualTo(InteractionKind.REPORT_DISMISSED);
+
+		var restoreKey = UUID.randomUUID().toString();
+		setupMocksForAction(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), TargetType.POST, restoreKey, "MODERATION_HIDDEN");
+		service.act(UUID.randomUUID(), UUID.randomUUID(), restoreKey,
+				new CreateModerationActionRequest(Action.RESTORE, "CONTENT_APPEAL_ACCEPTED"));
+		verify(interactionEvents).publish(any(), any());
 	}
 
 	@Test
@@ -301,6 +391,13 @@ class CommunityAdminAuditProducerTests {
 		when(profileStmt.param(any(String.class), any())).thenReturn(profileStmt);
 		when(profileStmt.query(UUID.class)).thenReturn(profileQuery);
 		when(profileQuery.optional()).thenReturn(Optional.ofNullable(authorAccountSubject));
+
+		var reportersStmt = mock(JdbcClient.StatementSpec.class);
+		var reportersQuery = mock(JdbcClient.MappedQuerySpec.class);
+		when(jdbc.sql(contains("select report.id, profile.account_subject from community_report"))).thenReturn(reportersStmt);
+		when(reportersStmt.param(any(String.class), any())).thenReturn(reportersStmt);
+		when(reportersStmt.query(any(RowMapper.class))).thenReturn(reportersQuery);
+		when(reportersQuery.list()).thenReturn(reporters);
 
 		// 6. Outbox insert
 		var outboxStmt = mock(JdbcClient.StatementSpec.class);

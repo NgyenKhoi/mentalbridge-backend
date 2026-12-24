@@ -18,7 +18,7 @@ class ChatNotificationController {
         service.authorize(target, CommunityChatController.correlation(correlation));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Decision(true, "0"));
     }
-    enum Kind { MESSAGE_RECEIVED, DIRECT_REQUESTED, GROUP_INVITED }
+    enum Kind { MESSAGE_RECEIVED, DIRECT_REQUESTED, GROUP_INVITED, GROUP_INVITATION_ACCEPTED }
     record Target(UUID recipientRoutingReference, Kind kind, UUID targetId, UUID conversationId, UUID actorCommunityProfileId) {
         @JsonAnySetter public void unknown(String key, Object value) { throw ChatException.invalid(); }
         @Override public String toString() { return "NotificationTarget[REDACTED]"; }

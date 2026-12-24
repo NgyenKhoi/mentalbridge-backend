@@ -37,6 +37,34 @@ class CombinedScreeningMeaningIntegrationTests extends CareTestProperties {
 	@Autowired ObjectMapper mapper;
 	@Autowired SupportEvaluationService v1;
 	@Autowired SupportEvaluationV2Service v2;
+	@Autowired SupportEvaluationRepository evaluations;
+
+	@Test
+	void highlightsUseOnlyTheOwnedHistoricalAnswersInOrderAndNeverExposeItemNine() throws Exception {
+		var userId = profile();
+		var phqId = assessment(userId, PHQ9_DEFINITION, "MILD", true);
+		var gadId = assessment(userId, GAD7_DEFINITION, "MINIMAL", false);
+		answers(phqId, 2, 3, 1, 0, 0, 0, 0, 0, 3);
+		answers(gadId, 0, 0, 0, 0, 0, 0, 0);
+		var source = evaluate(userId, phqId, gadId);
+		var newer = assessment(userId, PHQ9_DEFINITION, "SEVERE", true);
+		answers(newer, 3, 3, 3, 3, 3, 3, 3, 3, 3);
+		mvc.perform(get(PATH, source.supportEvaluationId()).with(user(userId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.evidence[0].bandExplanationContentVersion").value(DraftScreeningBandExplanationCatalog.CONTENT_VERSION))
+				.andExpect(jsonPath("$.evidence[0].bandExplanation").value(new DraftScreeningBandExplanationCatalog().explanation("PHQ9", com.mentalbridge.care.assessment.ScreeningLevel.MILD)))
+				.andExpect(jsonPath("$.evidence[0].answerHighlights.frequent.length()").value(2))
+				.andExpect(jsonPath("$.evidence[0].answerHighlights.frequent[0]").value("ít hứng thú, ít niềm vui"))
+				.andExpect(jsonPath("$.evidence[0].answerHighlights.frequent[1]").value("buồn, chán nản, vô vọng"))
+				.andExpect(jsonPath("$.evidence[0].answerHighlights.fine.length()").value(4))
+				.andExpect(jsonPath("$.evidence[0].answerHighlights.fine[0]").value("mệt mỏi, thiếu năng lượng"))
+				.andExpect(jsonPath("$.evidence[0].answerHighlights.fine[3]").value("khó tập trung"))
+				.andExpect(jsonPath("$.evidence[1].answerHighlights.frequent").isEmpty())
+				.andExpect(jsonPath("$.evidence[1].answerHighlights.fine.length()").value(4))
+				.andExpect(jsonPath("$.presentationPriority").value("SAFETY"))
+				.andExpect(jsonPath("$.safetyGuidance").value(source.safetyGuidance()));
+		assertThat(evaluations.findAnswers(UUID.randomUUID(), phqId)).isEmpty();
+	}
 
 	@Test
 	void historyPagesByCompletionWithCrossedStartOrderTiesAndUnfinishedFallback() throws Exception {
@@ -201,6 +229,19 @@ class CombinedScreeningMeaningIntegrationTests extends CareTestProperties {
 		jdbc.sql("insert into user_profile (account_id,display_name) values (:id,'Combined meaning test')")
 				.param("id", userId).update();
 		return userId;
+	}
+
+	private void answers(UUID assessmentId, int... values) {
+		for (int i = 0; i < values.length; i++) {
+			jdbc.sql("""
+					insert into assessment_answer (submission_id,definition_id,question_id,answer_value)
+					select s.id,s.definition_id,q.id,:value from assessment_submission s
+					join questionnaire_question q on q.definition_id=s.definition_id and q.item_number=:item
+					where s.id=:id
+					""").param("id", assessmentId).param("item", i + 1).param("value", values[i]).update();
+		}
+		jdbc.sql("update assessment_result set total_score=:score where submission_id=:id")
+				.param("score", java.util.Arrays.stream(values).sum()).param("id", assessmentId).update();
 	}
 
 	private UUID assessment(UUID userId, UUID definition, String level, boolean positive) {

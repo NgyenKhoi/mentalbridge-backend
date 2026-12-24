@@ -54,7 +54,7 @@ class NativeSupportPlanReviewedCommandTests {
 	@BeforeEach
 	void setup() {
 		writer = new NativeSupportPlanWriter(plans, families, focuses, actions, profiles, activities,
-				scheduleCommands, mock(SupportPlanScheduleService.class), new ObjectMapper());
+				scheduleCommands, mock(SupportPlanScheduleService.class), new ObjectMapper(), mock(SupportPlanActivityScheduleRepository.class), mock(SupportPlanPersonalizationService.class));
 		when(profiles.findByIdForUpdate(userId)).thenReturn(Optional.of(mock(UserProfileEntity.class)));
 	}
 

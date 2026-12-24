@@ -8,6 +8,8 @@ import { AchievementPreferenceVersionMismatchError } from '../achievements/achie
 import type { AchievementRepository } from '../achievements/achievement.repository.js';
 import type { AchievementVisibility } from '../achievements/achievement.types.js';
 import type { ServiceConfiguration } from '../configuration/configuration.js';
+import type { NotificationPreferenceRepository } from '../notification-preferences/notification-preference.repository.js';
+import type { NotificationPreferences } from '../notification-preferences/notification-preference.types.js';
 import type { ReminderActivityClient } from '../reminders/reminder-activity.client.js';
 
 const ISSUER = 'https://identity.local.mentalbridge';
@@ -20,6 +22,36 @@ let app: INestApplication;
 let repository: AchievementRepository;
 let activityClient: ReminderActivityClient;
 let visibility: Map<string, { value: AchievementVisibility; version: number }>;
+let ownerPreferences: NotificationPreferences;
+
+function notificationPreferences(): NotificationPreferences {
+  return {
+    notificationsEnabled: true,
+    channels: { inApp: true, email: false, push: false },
+    contentGroups: {
+      journalReminder: true,
+      emotionCheckIn: true,
+      streakMilestone: true,
+      screeningReassessment: true,
+      appointmentMessage: true,
+      resourceSystem: true,
+      communityInteraction: true,
+      supportPlanReminder: true,
+    },
+    dailyReminderTime: '20:00',
+    quietHours: { enabled: false, start: '22:00', end: '07:00', timeZone: 'UTC' },
+    email: {
+      cadence: 'IMMEDIATE',
+      wellbeingDigestEnabled: false,
+      resourceRemindersEnabled: false,
+      dailyDigestTime: '19:00',
+      resourceReminderTime: '18:30',
+      appointmentRemindersEnabled: false,
+    },
+    version: 0,
+    updatedAt: '2026-10-13T00:00:00.000Z',
+  };
+}
 
 beforeAll(async () => {
   const keys = await generateKeyPair('RS256');
@@ -29,6 +61,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   visibility = new Map();
+  ownerPreferences = notificationPreferences();
   repository = {
     read: vi.fn(async (ownerId: string) => ({
       facts:
@@ -48,6 +81,7 @@ beforeEach(async () => {
         version: String(visibility.get(ownerId)?.version ?? 0),
       },
     })),
+    recordEarned: vi.fn(async () => 2),
     setVisibility: vi.fn(
       async (ownerId: string, value: AchievementVisibility, expectedVersion: string) => {
         const current = visibility.get(ownerId) ?? { value: 'VISIBLE' as const, version: 0 };
@@ -84,6 +118,7 @@ beforeEach(async () => {
             { days: 7, reachedAt: null },
           ],
         },
+        companion: { firstMessageAt: '2026-10-04T01:00:00.000Z' },
       },
       interpretation: 'FACTUAL_ACTIVITY_NOT_ADHERENCE_OR_RECOVERY' as const,
     })),
@@ -114,15 +149,19 @@ beforeEach(async () => {
     readinessProbe: { check: async () => undefined },
     achievementRepository: repository,
     reminderActivityClient: activityClient,
+    notificationPreferenceRepository: {
+      getOrCreate: vi.fn(async () => structuredClone(ownerPreferences)),
+    } as unknown as NotificationPreferenceRepository,
+    reminderClock: { now: () => new Date('2026-10-13T05:00:00.000Z') },
   });
   await app.init();
 });
 
 afterEach(async () => app.close());
 
-async function token(subject = OWNER_A): Promise<string> {
+async function token(subject = OWNER_A, roles = ['USER']): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ roles: ['USER'] })
+  return new SignJWT({ roles })
     .setProtectedHeader({ alg: 'RS256' })
     .setSubject(subject)
     .setIssuer(ISSUER)
@@ -133,9 +172,28 @@ async function token(subject = OWNER_A): Promise<string> {
 }
 
 describe('achievement HTTP boundary', () => {
+  it('keeps legacy catalogs compatible and exposes distinct-day milestones only by explicit opt-in', async () => {
+    const legacy = await request(app.getHttpServer())
+      .get('/api/v1/achievements?timezone=UTC')
+      .set('Authorization', `Bearer ${await token(OWNER_A)}`)
+      .expect(200);
+    expect(legacy.body.items).toHaveLength(11);
+    expect(legacy.body.sources).toHaveLength(4);
+    expect(legacy.body.items.some((item: { domain: string }) => item.domain === 'COMPANION')).toBe(
+      false,
+    );
+    expect(
+      legacy.body.sources.some((source: { domain: string }) => source.domain === 'COMPANION'),
+    ).toBe(false);
+    expect(
+      legacy.body.items.some(
+        (item: { progress: { unit: string } | null }) => item.progress?.unit === 'DISTINCT_DAY',
+      ),
+    ).toBe(false);
+  });
   it('serializes every item with exactly the public achievement contract fields', async () => {
     const response = await request(app.getHttpServer())
-      .get('/api/v1/achievements?timezone=UTC')
+      .get('/api/v1/achievements?garden=true&timezone=UTC')
       .set('Authorization', `Bearer ${await token()}`)
       .expect(200);
 
@@ -155,7 +213,7 @@ describe('achievement HTTP boundary', () => {
     ];
     const progressKeys = ['current', 'target', 'unit'];
 
-    expect(response.body.items).toHaveLength(11);
+    expect(response.body.items).toHaveLength(21);
     for (const item of response.body.items) {
       expect(Object.keys(item).sort()).toEqual(itemKeys);
       if (item.progress !== null) {
@@ -167,7 +225,7 @@ describe('achievement HTTP boundary', () => {
   it('requires authentication and keeps facts owner-bound', async () => {
     await request(app.getHttpServer()).get('/api/v1/achievements?timezone=UTC').expect(401);
     const owner = await request(app.getHttpServer())
-      .get('/api/v1/achievements?timezone=Asia%2FHo_Chi_Minh')
+      .get('/api/v1/achievements?garden=true&timezone=Asia%2FHo_Chi_Minh')
       .set('Authorization', `Bearer ${await token()}`)
       .expect(200)
       .expect('ETag', '"0"')
@@ -176,15 +234,31 @@ describe('achievement HTTP boundary', () => {
       expect.arrayContaining([
         expect.objectContaining({ definitionId: 'journal.first-entry', status: 'EARNED' }),
         expect.objectContaining({ definitionId: 'resource.first-completion', status: 'EARNED' }),
+        expect.objectContaining({
+          definitionId: 'companion.first-message',
+          status: 'EARNED',
+          unlockedAt: '2026-10-04T01:00:00.000Z',
+        }),
         expect.objectContaining({ definitionId: 'journey.new-chapter', status: 'DEFERRED' }),
       ]),
     );
+    expect(owner.body.sources).toContainEqual({
+      domain: 'COMPANION',
+      availability: 'AVAILABLE',
+      asOfLocalDate: null,
+    });
     await request(app.getHttpServer())
       .get('/api/v1/achievements?timezone=UTC')
       .set('Authorization', `Bearer ${await token(OWNER_B)}`)
       .expect(200);
     expect(repository.read).toHaveBeenCalledWith(OWNER_B);
-    expect(activityClient.get).toHaveBeenCalledWith(OWNER_B, 'UTC', expect.any(String));
+    expect(activityClient.get).toHaveBeenCalledWith(
+      OWNER_B,
+      'UTC',
+      expect.any(String),
+      false,
+      false,
+    );
   });
 
   it('fails a wrong-owner activity response closed without hiding resource truth', async () => {
@@ -207,6 +281,35 @@ describe('achievement HTTP boundary', () => {
           status: 'SOURCE_UNAVAILABLE',
         }),
         expect.objectContaining({ definitionId: 'resource.first-completion', status: 'EARNED' }),
+      ]),
+    );
+  });
+
+  it('reports the companion source unavailable when an older Journal/AI omits the fact', async () => {
+    const current = await activityClient.get(OWNER_A, 'UTC', 'fixture');
+    vi.mocked(activityClient.get).mockResolvedValueOnce({
+      ...current,
+      achievementFacts: { ...current.achievementFacts, companion: undefined },
+    });
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/achievements?garden=true&timezone=UTC')
+      .set('Authorization', `Bearer ${await token()}`)
+      .expect(200);
+    expect(response.body.sources).toEqual(
+      expect.arrayContaining([
+        { domain: 'COMPANION', availability: 'UNAVAILABLE', asOfLocalDate: null },
+        expect.objectContaining({ domain: 'JOURNAL', availability: 'AVAILABLE' }),
+      ]),
+    );
+    expect(response.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          definitionId: 'companion.first-message',
+          status: 'SOURCE_UNAVAILABLE',
+          unlockedAt: null,
+          progress: null,
+        }),
+        expect.objectContaining({ definitionId: 'journal.first-entry', status: 'EARNED' }),
       ]),
     );
   });
@@ -241,6 +344,8 @@ describe('achievement HTTP boundary', () => {
       .expect(200)
       .expect('ETag', '"1"');
     expect(changed.body).toMatchObject({ visibilityState: 'HIDDEN', preferenceVersion: '1' });
+    expect(changed.body.items).toHaveLength(11);
+    expect(changed.body.sources).toHaveLength(4);
     expect(changed.body.items).toEqual(
       expect.arrayContaining([expect.objectContaining({ status: 'EARNED' })]),
     );
@@ -269,5 +374,72 @@ describe('achievement HTTP boundary', () => {
       .set('If-Match', '"0"')
       .send({ visibilityState: 'HIDDEN', clinicalScore: 8 })
       .expect(422);
+  });
+
+  it('evaluates the caller now and returns the delivered notice count', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/achievements/evaluations')
+      .set('Authorization', `Bearer ${await token()}`)
+      .set('x-correlation-id', 'c13e4567-e89b-42d3-a456-426614174000')
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
+    expect(response.body).toEqual({ notified: 2 });
+    expect(activityClient.get).toHaveBeenCalledWith(
+      OWNER_A,
+      'UTC',
+      'c13e4567-e89b-42d3-a456-426614174000',
+      true,
+      true,
+    );
+    expect(repository.recordEarned).toHaveBeenCalledWith(
+      OWNER_A,
+      expect.arrayContaining([expect.objectContaining({ definitionId: 'journal.first-entry' })]),
+      true,
+      'c13e4567-e89b-42d3-a456-426614174000',
+    );
+  });
+
+  it('evaluates nothing while the owner blocks in-app notifications', async () => {
+    ownerPreferences = { ...notificationPreferences(), notificationsEnabled: false };
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/achievements/evaluations')
+      .set('Authorization', `Bearer ${await token()}`)
+      .expect(200);
+    expect(response.body).toEqual({ notified: 0 });
+    expect(activityClient.get).not.toHaveBeenCalled();
+    expect(repository.recordEarned).not.toHaveBeenCalled();
+  });
+
+  it('skips a second evaluation while one for the same owner is running', async () => {
+    let release: (value: number) => void = () => undefined;
+    vi.mocked(repository.recordEarned).mockImplementationOnce(
+      () => new Promise<number>((resolve) => (release = resolve)),
+    );
+    const authorization = `Bearer ${await token()}`;
+    const first = request(app.getHttpServer())
+      .post('/api/v1/achievements/evaluations')
+      .set('Authorization', authorization)
+      .then((response) => response);
+    await vi.waitFor(() => expect(repository.recordEarned).toHaveBeenCalledOnce());
+    const second = await request(app.getHttpServer())
+      .post('/api/v1/achievements/evaluations')
+      .set('Authorization', authorization)
+      .expect(200);
+    expect(second.body).toEqual({ notified: 0 });
+    release(1);
+    expect((await first).body).toEqual({ notified: 1 });
+  });
+
+  it('requires an authenticated USER and maps an activity outage to 503', async () => {
+    await request(app.getHttpServer()).post('/api/v1/achievements/evaluations').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/achievements/evaluations')
+      .set('Authorization', `Bearer ${await token(OWNER_A, ['SPECIALIST'])}`)
+      .expect(403);
+    vi.mocked(activityClient.get).mockRejectedValueOnce(new Error('down'));
+    await request(app.getHttpServer())
+      .post('/api/v1/achievements/evaluations')
+      .set('Authorization', `Bearer ${await token()}`)
+      .expect(503);
   });
 });

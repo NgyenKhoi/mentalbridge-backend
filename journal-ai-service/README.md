@@ -1,5 +1,12 @@
 # Journal and AI Service
 
+## Compose connection timeout
+
+The Compose API and worker receive `JOURNAL_AI_MONGODB_CONNECTION_TIMEOUT_MS`,
+defaulting to 15,000 milliseconds. This bounds MongoDB connection and server
+selection waits; it does not change stored data, provider deadlines or consent.
+Set the variable explicitly when the environment requires another supported bound.
+
 ## Demo fix 2026-11-20: journal analysis output bounds
 
 Exact-revision and longitudinal journal results now trim and bound optional
@@ -86,7 +93,7 @@ uncertainty refuses dispatch and releases the quota reservation. Clearing source
 selection needs no consent; selecting sources requires L2 and owner validation.
 All existing context kinds are personal; the public Resource catalogue is separate.
 
-Voice continues to require L1 plus Voice v2, current entitlement, quota and lease
+Voice continues to require L1 plus Voice v3 (fixui-1218 amendment), current entitlement, quota and lease
 authority. Its explicit bounded Text handoff still accepts only empty-kind pairs;
 L2 does not expand Voice sources. Existing encrypted shapes and validators are
 unchanged, so this story adds no Mongo migration or provider rollout.
@@ -194,9 +201,11 @@ generating a missing or stale note with one FREE/PLUS-route call charged to
 the daily token budget below the reply headroom; a SAFETY turn reads none;
 without L2 it purges them.
 
-Voice always speaks as Mầm (`companion-voice-friend-v2`, MB-846d; owner decision
-2026-11-23: enabled by default; rollback = revert): tớ/bạn, comfort first, then one
-or two concrete steps when the user needs help, no default follow-up question,
+Voice always speaks as Mầm (`companion-voice-friend-v3`, MB-846d; owner decision
+2026-11-23: enabled by default; rollback = revert; v3 2026-11-27 aligns it with Text
+v3): tớ with the user's mirrored address, clean Gen Z words, no stock lines such as
+bạn ơi, asks what happened on a vague opener, at most one question per reply,
+comfort first, then one or two concrete steps when the user needs help,
 humour scaled to distress and no claimed memory beyond the supplied turns. A spoken
 reply is at most 800 characters, enforced by the schema and the server validator
 (an over-length reply fails the turn; the Voice turn has no provider retry). Every
@@ -253,16 +262,18 @@ stdout logs with synthetic replies belong outside the repository.
 
 Selected Text handoff is always available since MB-846d (no flag). It does
 not enable Voice admission or providers. Every caller needs current independent
-Voice v2 consent plus unchanged AI_PROCESSING. See
+Voice v3 consent plus unchanged L1 AI_PROCESSING. See
 [the accepted context amendment](../docs/adr/0048-opt-in-text-voice-context.md)
 and [implementation/rollback](../docs/story-mb-790-text-voice-handoff.md).
 
 Preparation accepts only an owner conversation ID. The signed 120-second ticket
 contains no content; admission consumes its HMAC once, revalidates the snapshot
-and binds at most two eligible pairs/1,200 bytes in RAM. Current-call context and
-selected Text share the existing bounds. Keep process affinity for preparation,
+and binds at most four eligible pairs/4,000 UTF-8 bytes in RAM. Current-call context
+and selected Text share eight pairs/6,000 UTF-8 bytes (including framing, input
+and the existing 128-byte reserve), oldest selected Text trimmed first. Runtime
+input-token authorization remains independently authoritative. Keep process affinity for preparation,
 admission and turns: RAM loss fails closed, without historical content recovery.
-Old v1 consent/replays stay historical. Existing quota and provider caps remain.
+Old v1/v2 consents and exact replays stay historical; callers must accept v3. Existing quota and provider caps remain.
 
 ## MB-762 scoped Voice provider
 
@@ -485,8 +496,8 @@ slot occupied after identifying metadata is purged; no TTL or current ledger
 method makes that slot free.
 
 Voice usage is independent of text answers and Consultation credits. PLUS has
-two successful sessions/day, at most 300 seconds/session and 600 ACTIVE seconds/day;
-PREMIUM has three, at most 600 seconds/session and 1,800 ACTIVE seconds/day. The
+up to ten successful sessions/day (matching the start cap), at most 600 seconds/session and 600 ACTIVE seconds/day;
+PREMIUM has ten, at most 1,800 seconds/session and 1,800 ACTIVE seconds/day: minutes are the budget, so short calls keep the rest. The
 quota day is `Asia/Ho_Chi_Minh`, frozen at admission. The first trusted AI audio
 publication while the owner is connected consumes one session and starts ACTIVE
 accounting; summed eligible milliseconds are rounded up once on settlement.
@@ -582,7 +593,7 @@ Journal process or turn routing affinity to the original context process;
 replica failover/restart never restores dialogue. A fresh call needs a fresh
 authorized session, not an automatic generation retry.
 
-Recent context is at most four current-call pairs and a conservative 2,000-byte
+Recent context shares eight selected Text/current-call pairs and a 6,000-byte
 UTF-8 allowance, including the current recognized text and serialization margin.
 Older pairs are dropped first; speech that cannot fit returns 422 before a claim
 or provider call, even below the structural 2,000-character ceiling. This admits
@@ -821,6 +832,7 @@ encrypted demo data exists. Do not commit local `.env` files or secrets.
 | `GET`    | `/api/v1/ai-companion/conversations/{conversationId}`             | Resume one owned conversation                                                                                               |
 | `PUT`    | `/api/v1/ai-companion/conversations/{conversationId}/context`     | Replace the owned conversation's persisted context-source selection                                                         |
 | `POST`   | `/api/v1/ai-companion/conversations/{conversationId}/messages`    | Deliver one quota-governed normalized assistant response                                                                    |
+| `POST`   | `/api/v1/ai-companion/journal-replies`                            | Return an ephemeral, L2-gated Mầm reply or client-template reason for one owned LOW/VERY_LOW journal                        |
 | `POST`   | `/internal/v1/support-guide-phrasing`                             | Rephrase exact Care-approved guide copy after current AI consent                                                            |
 | `POST`   | `/internal/v1/support-plan-companion/messages`                    | Phrase one Care-authenticated policy-selected SupportPlan intent from exact minimized context, with deterministic fallback  |
 | `DELETE` | `/api/v1/ai-companion/conversations/{conversationId}`             | Hard-delete the conversation and replay snapshots                                                                           |
@@ -995,3 +1007,7 @@ and verified separately; it cannot grant live approval.
 ## Graceful shutdown
 
 The service stops accepting new connections after receiving `SIGINT` or `SIGTERM`. Existing connections have up to 10 seconds to close before they are terminated.
+
+## Achievement garden (2026-12-05)
+
+The private garden adds factual distinct-day milestones at 3/7/14 days and Resource variety 5/7 and practice 14-day definitions. Journal/AI provides minimal aggregate source instants only with internal `garden=true`; legacy callers retain their response shape. Content keeps old rules and fails only new rules closed when evidence is absent. The 21-item collection includes the still-deferred Journey. No migration or source-content transfer is required. See `docs/policies/private-achievement-policy-v1.md` for the approved amendment.

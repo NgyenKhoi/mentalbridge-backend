@@ -95,6 +95,35 @@ class ImmediateBookingIntegrationTests extends ConsultationTestProperties {
 				.param("id", UUID.fromString(appointmentId)).update()).isInstanceOf(DataIntegrityViolationException.class);
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"SESSION_ENDED", "COMPLETED"})
+	void earlySessionEndNeverReopensItsSlot(String state) throws Exception {
+		var specialist = specialist();
+		var firstUser = paidUser();
+		var secondUser = paidUser();
+		var slotId = publish(specialist, Instant.now().minusSeconds(60)).get("id").asText();
+		var appointment = request(firstUser, slotId);
+		var id = UUID.fromString(appointment.get("id").asText());
+		jdbc.sql("""
+				update appointment set status=:state,decided_at=now(),decision_reason='SPECIALIST_ACCEPTED',
+				 session_policy_version='chat-session-completion-v1',session_ended_at=now(),
+				 session_outcome=case when :state='COMPLETED' then 'COMPLETED' else null end,
+				 session_outcome_reason=case when :state='COMPLETED' then 'EVIDENCE_REQUIREMENTS_MET' else null end,
+				 session_settled_at=case when :state='COMPLETED' then now() else null end,
+				 completion_fact_id=case when :state='COMPLETED' then cast(:fact as uuid) else null end where id=:id
+				""").param("state",state).param("fact",UUID.randomUUID()).param("id",id).update();
+		assertThat(jdbc.sql("select scheduled_end_at>now() from appointment where id=:id")
+				.param("id",id).query(Boolean.class).single()).isTrue();
+		mvc.perform(get("/api/v1/bookable-slots").with(actor(secondUser,"USER")))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id == '%s')]".formatted(slotId)).isEmpty());
+		mvc.perform(get("/api/v1/specialists/{id}",specialist).with(actor(secondUser,"USER")))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.selectableSlots").isEmpty());
+		mvc.perform(post("/api/v1/appointments").with(actor(secondUser,"USER"))
+				.header("Idempotency-Key","second-booking-"+slotId).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"slotId\":\"%s\",\"modality\":\"IN_APP_VIDEO\"}".formatted(slotId)))
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("APPOINTMENT_SLOT_UNAVAILABLE"));
+	}
+
 	@Test
 	void oneMinuteAheadBookingHasAFutureDeadlineAndRetryDoesNotDuplicateItsHold() throws Exception {
 		var specialist = specialist();

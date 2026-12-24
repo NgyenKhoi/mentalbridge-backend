@@ -26,7 +26,7 @@ It does not own Identity credentials, Care profiles, screening, SupportPlan, Jou
 - `GET /api/v1/community/feed` returns only active posts in deterministic `(publishedAt, postId)` descending order, with an optional governed topic filter and opaque cursor.
 - `GET /api/v1/community/posts/{postId}` returns an active visible post or the same bounded not-found response for absent, hidden, removed, and blocked content.
 - `GET /api/v1/community/topics` returns the six non-diagnostic v1 topic definitions.
-- Public author data is limited to the chosen per-post projection: Community profile ID/display name/avatar for `PROFILE`, or a neutral unlinkable label for `ANONYMOUS`. Deleted authors receive a neutral tombstone label.
+- Public author data is limited to the chosen per-post projection: Community profile ID/display name/avatar for `PROFILE`, or an unlinkable per-post alias for `ANONYMOUS` (see "Anonymous alias"). Deleted authors receive a neutral tombstone label.
 - Only `READY` media delivery metadata is public. `PARTIAL` and `UNAVAILABLE` states remain explicit without leaking provider or moderation details.
 - Feed/detail visibility uses only Community-owned post, topic, media, profile, and block data. It never reads Care, Journal/AI, SupportPlan, assessment, emotion, package, diagnosis, or severity data.
 
@@ -36,7 +36,7 @@ MB-574 does not upload media, add comments/reactions/bookmarks, report, moderate
 
 ## MB-575 personal-story lifecycle
 
-- `POST /api/v1/community/posts` creates one active owner post with one to three governed topics and up to ten already-owned `READY` media IDs. `Idempotency-Key` is scoped by Community owner and conflicting reuse is rejected.
+- `POST /api/v1/community/posts` creates one active owner post with up to three governed topics (optional since contract 1.19) and up to ten already-owned `READY` media IDs. `Idempotency-Key` is scoped by Community owner and conflicting reuse is rejected.
 - A neutral Community-local display profile is provisioned on first publish when MB-581 profile setup has not run. No synchronous Identity, Care, Journal/AI, assessment, or SupportPlan business API is called.
 - Owner detail, create, and update expose the quoted post version as `ETag`; `PATCH` and `DELETE` require the same quoted version in `If-Match` and reject stale commands.
 - Cross-owner, absent, hidden, removed, and owner-deleted mutations share the bounded not-found contract and do not disclose ownership or moderation state.
@@ -58,6 +58,12 @@ MB-574 does not upload media, add comments/reactions/bookmarks, report, moderate
 - Each create or update may explicitly choose `PROFILE` or `ANONYMOUS`; omitted create values remain `PROFILE`, and omitted update values preserve the current mode for rolling-client compatibility.
 - Anonymous feed and detail responses return a neutral label with a null `communityProfileId` and no avatar preset, preventing public linkage to the author's other posts or Community display identity.
 - `author_profile_id` remains private and authoritative for owner authorization, moderation, abuse controls, and audit. Anonymous mode never removes ownership evidence or changes bilateral block enforcement.
+
+## Anonymous alias (owner decision 2026-12-08)
+
+- An anonymous post's public name is a generated Vietnamese alias plus a number (for example "Mây Xanh 27"), derived only from the post id (`CommunityAnonymousAlias`). It is stable within the post and unrelated across posts, so it reveals nothing about the member and cannot link their anonymous posts.
+- Comments follow the post: when the post's author comments on their own anonymous post, the comment author is projected as the same alias (state `ANONYMOUS`, null `communityProfileId`, no avatar). Every comment carries `postAuthor` so clients can mark the post author. Other commenters keep their `PROFILE` projection; there is no per-comment or profile-level anonymity.
+- Interaction notifications stay actor-neutral ("Một thành viên …"), so they never name an anonymous author.
 
 ## MB-577 comments and one-level replies
 
@@ -104,3 +110,9 @@ MB-574 does not upload media, add comments/reactions/bookmarks, report, moderate
 - Only active posts that remain visible under personal-hide and bilateral-block rules are returned. Owner-deleted, moderation-hidden, moderation-removed, personally hidden, and blocked posts fail closed without exposing their retained bookmark row.
 - The query reuses the normal Community post summary, current display identity, media availability, Resource reference, warning, counts, and authenticated viewer state. Successful unbookmark removes the row from the next authoritative query.
 - Saved membership remains private Community data and never becomes a recommendation, popularity, diagnosis, severity, Care, Journal/AI, screening, emotion, or SupportPlan signal.
+
+## Optional topics and Reels (owner decision 2026-12-16)
+
+- Every post has an immutable `kind`. `POST` (the default when a create request omits `kind`) accepts zero to three governed topics and needs non-blank text or at least one media item, so media-only posts are valid. `REEL` needs exactly one owned `READY` `VIDEO` media item, rejects any topic, and treats text as an optional caption. Violations return `COMMUNITY_POST_INVALID`; an update that names a different `kind` is rejected.
+- `GET /api/v1/community/feed` and member pages list only `POST` rows. `GET /api/v1/community/reels` lists only `REEL` rows with the same newest-first cursor, block, personal-hide, and moderation rules. Detail, comments, reactions, bookmarks, saved posts, and reports work for both kinds.
+- Liquibase `0027-community-post-kind` adds `community_post.kind` (default `POST`) and relaxes the stored text check so media-only rows keep an empty string. Existing posts, including earlier video posts, stay `POST`; there is no backfill.

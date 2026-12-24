@@ -14,6 +14,7 @@
 | Current amendment | [ADR 0022](../adr/0022-current-product-blueprint-amendments.md) |
 | Staging funded-demo amendment | [ADR 0032 MB-812](../adr/0032-payment-and-specialist-payout-baseline.md#mb-812-funded-staging-demo-amendment-2026-11-04), `MB-STAGING-DEMO-PAYOUT-001`, accepted 2026-11-04; production and historical earnings unchanged |
 | Discovery decision | [ADR 0027](../adr/0027-approved-online-specialist-discovery.md) (`MB-SPECIALIST-DISCOVERY-001`) |
+| Approved-profile browse amendment | [ADR 0027 owner amendment](../adr/0027-approved-online-specialist-discovery.md#owner-amendment-approved-profiles-remain-visible-2026-11-28), accepted 2026-11-28 |
 | Appointment email reminder decision | [ADR 0030](../adr/0030-one-appointment-email-reminder.md) (`MB-APPOINTMENT-EMAIL-REMINDER-001`) |
 | Historical credit implementation | [ADR 0020 consultation-credit v1](../adr/0020-service-plan-consultation-credits.md) |
 | Amends | [Consultation and specialist policy v1](consultation-specialist-policy-v1.md) |
@@ -36,11 +37,20 @@ credit policy.
 Discovery follows `MB-SPECIALIST-DISCOVERY-001`. It rechecks the current
 Consultation-owned profile and availability state on every request. Only
 `APPROVED` profiles may appear, and only active, unheld, future, exact
-60-minute `IN_APP_CHAT` or enabled `IN_APP_VIDEO` slots may be returned. An
-approved profile appears only while at least one such selectable slot remains.
-A suspension, withdrawal, started slot, active appointment hold, or disabled
-video capability must fail closed rather than be hidden behind stale cached
-eligibility.
+60-minute `IN_APP_CHAT` or enabled `IN_APP_VIDEO` slots may be returned. Under the
+2026-11-28 owner amendment, an approved profile and its detail remain visible
+when no matching selectable slot remains, with an empty `selectableSlots` array,
+`hasSelectableSlot=false` and `NO_SELECTABLE_SLOT`. Suspension hides the profile;
+withdrawal, expiry, an active appointment hold or disabled video removes the
+affected slot without hiding an otherwise approved profile. Booking still
+requires an eligible exact slot and never uses stale cached eligibility.
+
+Under ADR 0019's bugs-r2 amendment (2026-12-07), owner withdrawal of a future
+slot fails with `409 AVAILABILITY_SLOT_BOOKED` while an appointment is in
+`AppointmentService.SLOT_BLOCKING_STATUSES`. Cancel or reject the appointment
+through its lifecycle and credit settlement before withdrawing the slot.
+Started slots still fail with `AVAILABILITY_SLOT_STALE`. The owner slot view's
+optional `booked` fact uses the same blocking set and does not authorize withdrawal.
 
 When an exact owned SupportEvaluation is supplied, Consultation may use only
 Care's versioned domain, instrument-specific screening level, and domain-local
@@ -222,7 +232,9 @@ future explicit settlement decision amends that outcome.
 Under `MB-APPOINTMENT-DISPUTE-001`, either assigned participant may open the
 single appointment dispute during the 24 hours after an eligible settled
 outcome. The dispute carries only stable operational reason/provenance and
-optional bounded evidence type/time. While it is `OPEN`, specialist earning and
+optional bounded evidence type/time. Under the ADR 0031 amendment of
+2026-12-17 the user may also choose `SPECIALIST_CONDUCT` and attach up to three
+private evidence images visible only to that user and ADMIN. While it is `OPEN`, specialist earning and
 payout materialization fail closed. Admin resolution may uphold the recorded
 outcome or release user credit; a terminal credit correction appends an
 `ADJUSTED_RELEASED` ledger fact and leaves every prior appointment, outcome,
@@ -277,8 +289,10 @@ version to the authenticated owner or assigned specialist. Care owns the editabl
 draft, immutable approved snapshot, appointment-purpose grant, immediate
 revocation, content-clearing deletion, and content-free audit. Specialist reads
 serialize with revocation and are allowed only for the assigned `CONFIRMED` or
-`IN_PROGRESS` appointment from 24 hours before through 24 hours after its
-snapshotted start. Assignment or schedule changes invalidate the approved grant
+`IN_PROGRESS` appointment from the moment the user approves the snapshot
+through 24 hours after its snapshotted start. The user may prepare and approve
+the brief while the appointment is `CONFIRMED` or `IN_PROGRESS`, also after its
+start time (owner decision, 2026-12-20). Assignment or schedule changes invalidate the approved grant
 until the user reviews and approves a new exact snapshot. Early, expired,
 revoked, deleted, wrong-actor, wrong-appointment, changed-appointment, or
 dependency-unavailable reads fail closed.
@@ -381,8 +395,9 @@ configuration.
 
 After 24 hours unresolved funds stay reserved with UNKNOWN/NEEDS_REVIEW. Specialist
 replay only observes; an explicit provider-affine ADMIN retry requires definite
-FAILED and revalidated original eligibility. Linked failed-payout earnings are
-excluded from new withdrawals and shown separately as retryPendingVnd.
+FAILED and revalidated original eligibility. Failed-payout item amounts remain
+frozen for retry and are shown separately as retryPendingVnd; only those portions
+are excluded from new withdrawals. Free eligible remainders remain available.
 Audited ADMIN exact destination inspection is the only raw account/name
 projection; broad projections remain masked and sensitive data is never logged.
 
@@ -411,7 +426,7 @@ FAKE, fixture, unverified, mismatched and legacy synthetic sources stay blocked
 from real payout. The configured staging minimum is 2,000 VND and hold PT10M;
 outside the gate minimum/hold cannot fall below 100,000/P7D. Existing dispute
 checks remain in force. The positive database amount floor does not replace
-the service's configured minimum. MB-787's other rules, including daily cap,
+the service's configured minimum. MB-787's other rules, including the unfinished-payout gate (daily cap superseded by the 2026-12-07 ADR 0032 amendment),
 confirmation, idempotency, polling, reservation and close/retry, do not change.
 
 The offline pinned SDK does not confirm PayOS's minimum. MB-788 must confirm
@@ -428,10 +443,21 @@ FAILED/COMPLETE attempt and fixed DESTINATION_UNUSABLE reason, records
 `consultation.payout.closed` / `PAYOUT_CLOSED` atomically without a provider call.
 The payout remains FAILED and its original destination, provider, amount and
 item history stay immutable. `closedAt` is exposed on specialist/admin payout
-projections and forbids retry. Partial unique active earning ownership preserves
-one live allocation while retaining released historical links. The next
+projections and forbids retry. The 2026-12-07 amendment replaces partial unique earning ownership with
+exact item sums under owner locks, retaining all released historical links. The next
 withdrawal uses the current confirmed destination and all normal eligibility,
-minimum and daily-cap gates; closure never releases UNKNOWN/active/review money.
+minimum and unfinished-payout gates; closure never releases UNKNOWN/active/review money.
 Migration `20261104090000-close-failed-payout.sql` must precede new writers, and
 legacy writers must be drained before closure is enabled. Claude must sync the
 contract and add the admin action; MB-788 still owns live interoperability.
+
+### Owner bug round 1 payout amendment (2026-12-07)
+
+The accepted [ADR 0032 amendment](../adr/0032-payment-and-specialist-payout-baseline.md#bugs-r1-payout-amendment-2026-12-07)
+removes the daily cap and permits optional exact whole-VND partial withdrawal.
+PENDING, PROCESSING and UNKNOWN block a new request or retry under the specialist
+lock. Oldest eligible earning remainders are allocated first. Failed allocations
+retain only their exact item amounts for admin retry; closure releases only those
+amounts. All minimum, settlement, dispute, confirmation, idempotency, provider and
+funding gates remain. Historical financial facts and original earning amounts do
+not change; UNKNOWN never releases its reservation.

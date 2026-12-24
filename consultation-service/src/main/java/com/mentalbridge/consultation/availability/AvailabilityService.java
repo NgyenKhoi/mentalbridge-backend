@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mentalbridge.consultation.appointment.AppointmentService;
 import com.mentalbridge.consultation.shared.ApiException;
 import com.mentalbridge.consultation.specialist.SpecialistProfileService;
 
@@ -59,7 +61,7 @@ public class AvailabilityService {
 			var created = slots.saveAndFlush(new AvailabilitySlotEntity(UUID.randomUUID(), specialistAccountId,
 					normalized.startAt(), normalized.endAt(), normalized.timezone(), normalized.modality(),
 					idempotencyKey, now));
-			return view(created, now);
+			return view(created, now, false);
 		}
 		catch (DataIntegrityViolationException exception) {
 			throw conflict("AVAILABILITY_SLOT_OVERLAP", "Availability overlaps an active slot");
@@ -75,8 +77,12 @@ public class AvailabilityService {
 			throw validation("to", "INVALID_AVAILABILITY_RANGE",
 					"Availability range must be positive and no longer than 366 days");
 		}
-		var items = slots.listOwned(specialistAccountId, from, to, includeWithdrawn,
-				PageRequest.of(0, MAX_LIST_SIZE)).stream().map(slot -> view(slot, now)).toList();
+		var ownedSlots = slots.listOwned(specialistAccountId, from, to, includeWithdrawn,
+				PageRequest.of(0, MAX_LIST_SIZE));
+		Set<UUID> bookedSlotIds = ownedSlots.isEmpty() ? Set.of()
+				: Set.copyOf(slots.findBookedSlotIds(ownedSlots.stream().map(AvailabilitySlotEntity::id).toList(),
+						AppointmentService.SLOT_BLOCKING_STATUSES));
+		var items = ownedSlots.stream().map(slot -> view(slot, now, bookedSlotIds.contains(slot.id()))).toList();
 		return new SlotList(items, now, properties.videoEnabled());
 	}
 
@@ -96,8 +102,11 @@ public class AvailabilityService {
 		if (!slot.startAt().isAfter(now)) {
 			throw conflict("AVAILABILITY_SLOT_STALE", "Started availability cannot be withdrawn");
 		}
+		if (slots.existsBlockingAppointment(slotId, AppointmentService.SLOT_BLOCKING_STATUSES)) {
+			throw conflict("AVAILABILITY_SLOT_BOOKED", "Availability with a booked appointment cannot be withdrawn");
+		}
 		slot.withdraw(now);
-		return view(slots.saveAndFlush(slot), now);
+		return view(slots.saveAndFlush(slot), now, false);
 	}
 
 	private NormalizedCommand normalize(PublishCommand command) {
@@ -138,12 +147,16 @@ public class AvailabilityService {
 	}
 
 	private SlotView view(AvailabilitySlotEntity slot, Instant now) {
+		return view(slot, now, slots.existsBlockingAppointment(slot.id(), AppointmentService.SLOT_BLOCKING_STATUSES));
+	}
+
+	private SlotView view(AvailabilitySlotEntity slot, Instant now, boolean booked) {
 		var readiness = slot.status() == AvailabilitySlotStatus.WITHDRAWN ? AvailabilityReadiness.WITHDRAWN
 				: !slot.startAt().isAfter(now) ? AvailabilityReadiness.STARTED
 				: slot.modality() == AvailabilityModality.IN_APP_VIDEO && !properties.videoEnabled()
 						? AvailabilityReadiness.VIDEO_DISABLED : AvailabilityReadiness.AVAILABLE;
 		return new SlotView(slot.id(), slot.startAt(), slot.endAt(), slot.timezone(), slot.modality(),
-				slot.status().name(), readiness, slot.withdrawnAt(), slot.createdAt(), slot.updatedAt(), slot.version());
+				slot.status().name(), readiness, slot.withdrawnAt(), slot.createdAt(), slot.updatedAt(), slot.version(), booked);
 	}
 
 	private ApiException validation(String field, String code, String message) {
@@ -164,7 +177,7 @@ public class AvailabilityService {
 
 	public record SlotView(UUID id, Instant startAt, Instant endAt, String timezone,
 			AvailabilityModality modality, String status, AvailabilityReadiness readiness, Instant withdrawnAt,
-			Instant createdAt, Instant updatedAt, long version) {
+			Instant createdAt, Instant updatedAt, long version, boolean booked) {
 	}
 
 	public record SlotList(List<SlotView> items, Instant generatedAt, boolean videoPublishingEnabled) {

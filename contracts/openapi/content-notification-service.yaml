@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Content-Notification Service API
-  version: 1.12.0
+  version: 1.15.0
   description: >
     MentalBridge Content/Notification bounded context.
     Manages reviewed self-help resources, reviewed Vietnam safety-directory
@@ -832,6 +832,11 @@ paths:
       security:
         - BearerAuth: []
       parameters:
+        - in: query
+          name: garden
+          required: false
+          description: Opt in to the 21-definition garden catalog and DISTINCT_DAY progress. Omit for the unchanged 11-definition catalog and legacy progress units.
+          schema: { type: string, enum: ["true"] }
         - name: timezone
           in: query
           required: true
@@ -848,6 +853,38 @@ paths:
                 $ref: "#/components/schemas/AchievementCollection"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/v1/achievements/evaluations:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Resource progress]
+      summary: Evaluate the caller's achievements now and record new ACHIEVEMENT_EARNED notices
+      description: >-
+        Runs the same evaluation as the reminder scheduler for the authenticated USER only, so a
+        newly earned achievement reaches the inbox and the live notification channel without
+        waiting for the next scheduler tick. No request body. The owner's notification gates apply:
+        notifications disabled, in-app channel off, or quiet hours evaluate nothing and return 0.
+        The first evaluation of an owner baselines already-earned achievements silently. A call
+        made while another evaluation for the same owner is running returns 0 without evaluating.
+      operationId: evaluateAchievements
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Number of new achievement notifications delivered by this evaluation
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notified]
+                properties:
+                  notified: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   /api/v1/achievements/preference:
@@ -1038,6 +1075,7 @@ paths:
             type: integer
             minimum: 0
       responses:
+        # 200, not 201: archiving changes an existing resource (MB-1543).
         "200":
           description: Resource archived
           content:
@@ -1310,11 +1348,14 @@ paths:
     x-mentalbridge-status: implemented
     post:
       tags: [Safety directory]
-      summary: Resolve active reviewed current records for one deliberate coarse area
+      summary: Resolve CURRENT reviewed records for an area or opt-in location
       operationId: lookupSafetyDirectory
       description: >
         Public read-only owner lookup used by Care. Manual text is matched only
-        against reviewed area labels; no geocoding, proximity, or location sharing occurs.
+        against reviewed area labels. Alternatively nearLocation is rounded to two decimals
+        in memory for SQL haversine ordering; no user coordinates are logged, stored or
+        returned. At most 20 coordinate-bearing facilities precede CURRENT nationwide entries.
+        No geocoding or third-party location sharing occurs.
       requestBody:
         required: true
         content:
@@ -1834,6 +1875,9 @@ components:
           COMMUNITY_MESSAGE,
           COMMUNITY_REQUEST,
           COMMUNITY_INVITATION,
+          COMMUNITY_POST_REMOVED,
+          COMMUNITY_REPORT,
+          ACHIEVEMENT_EARNED,
           ASSESSMENT_RESULT_AVAILABLE,
           SUPPORT_GUIDE_AVAILABLE,
           ACCOUNT_STATUS,
@@ -1860,6 +1904,8 @@ components:
           OPEN_COMMUNITY_INVITATION,
           OPEN_SUPPORT_GUIDE,
           OPEN_SUPPORT_PLAN,
+          OPEN_ACHIEVEMENTS,
+          OPEN_COMMUNITY_GUIDELINES,
         ]
     NotificationAction:
       type: object
@@ -1870,7 +1916,12 @@ components:
         targetId: { type: [string, "null"], format: uuid }
         href:
           type: string
-          description: Server-derived relative route from the approved action type; never a producer URL.
+          description: >-
+            Server-derived relative route from the approved action type; never a producer URL.
+            An ACHIEVEMENT_EARNED notice keeps targetId null (definition ids are not UUIDs) and
+            carries its achievement definition id only here, as
+            `/achievements?highlight=<definitionId>` (for example
+            `/achievements?highlight=journal.streak-3-days`).
           pattern: "^/"
           maxLength: 256
     Notification:
@@ -2162,6 +2213,13 @@ components:
         provinceName: { type: [string, "null"], minLength: 1, maxLength: 120 }
         districtCode: { type: [string, "null"], minLength: 1, maxLength: 32 }
         districtName: { type: [string, "null"], minLength: 1, maxLength: 120 }
+    SafetyDirectoryLocation:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
     SafetyDirectoryEntryWrite:
       type: object
       additionalProperties: false
@@ -2190,6 +2248,11 @@ components:
         sourceReference: { type: string, minLength: 1, maxLength: 2000 }
         sourceRetrievedAt: { type: string, format: date-time }
         sourceChecksum: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        location:
+          description: Facility coordinates; null clears them. Omission preserves location on PATCH. Every PATCH invalidates review.
+          oneOf:
+            - $ref: "#/components/schemas/SafetyDirectoryLocation"
+            - type: "null"
     SafetyDirectoryReviewState:
       type: string
       enum: [UNREVIEWED, CURRENT, STALE, INACTIVE]
@@ -2222,47 +2285,84 @@ components:
         sourceReference: { type: string }
         reviewedAt: { type: string, format: date-time }
         verifiedAt: { type: string, format: date-time }
+        distanceKm:
+          type: [number, "null"]
+          minimum: 0
+          description: Approximate great-circle kilometres for nearLocation results; null for area and nationwide entries.
+        location:
+          description: Reviewed facility coordinates for showing the place on a map; null when the entry has none (hotlines, facilities without a reviewed point).
+          oneOf:
+            - $ref: "#/components/schemas/SafetyDirectoryLocation"
+            - type: "null"
     SafetyDirectoryAdminEntry:
-      allOf:
-        - $ref: "#/components/schemas/SafetyDirectoryPublicEntry"
-        - type: object
-          additionalProperties: true
-          required:
-            [
-              recordVersion,
-              active,
-              reviewState,
-              reviewedBy,
-              verifiedBy,
-              sourceRetrievedAt,
-              sourceChecksum,
-              seedKey,
-              createdAt,
-              updatedAt,
-            ]
-          properties:
-            recordVersion: { type: integer, format: int64, minimum: 0 }
-            active: { type: boolean }
-            reviewState:
-              { $ref: "#/components/schemas/SafetyDirectoryReviewState" }
-            reviewedBy: { type: [string, "null"], format: uuid }
-            verifiedBy: { type: [string, "null"], format: uuid }
-            sourceRetrievedAt: { type: string, format: date-time }
-            sourceChecksum:
-              { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
-            seedKey: { type: [string, "null"], maxLength: 128, readOnly: true }
-            createdAt: { type: string, format: date-time }
-            updatedAt: { type: string, format: date-time }
+      type: object
+      additionalProperties: false
+      required:
+        [
+          directoryEntryId,
+          recordVersion,
+          name,
+          type,
+          phone,
+          address,
+          location,
+          coverage,
+          active,
+          reviewState,
+          sourceName,
+          sourceReference,
+          sourceRetrievedAt,
+          sourceChecksum,
+          reviewedBy,
+          reviewedAt,
+          verifiedBy,
+          verifiedAt,
+          seedKey,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        directoryEntryId: { type: string, format: uuid }
+        recordVersion: { type: integer, format: int64, minimum: 0 }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/SafetyDirectoryEntryType" }
+        phone: { type: string }
+        address: { type: [string, "null"] }
+        location:
+          oneOf:
+            - $ref: "#/components/schemas/SafetyDirectoryLocation"
+            - type: "null"
+        coverage:
+          type: array
+          items: { $ref: "#/components/schemas/SafetyDirectoryCoverage" }
+        active: { type: boolean }
+        reviewState: { $ref: "#/components/schemas/SafetyDirectoryReviewState" }
+        sourceName: { type: string }
+        sourceReference: { type: string }
+        sourceRetrievedAt: { type: string, format: date-time }
+        sourceChecksum: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        reviewedBy: { type: [string, "null"], format: uuid }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        verifiedBy: { type: [string, "null"], format: uuid }
+        verifiedAt: { type: [string, "null"], format: date-time }
+        seedKey: { type: [string, "null"], maxLength: 128, readOnly: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     SafetyDirectoryLookupRequest:
       type: object
       additionalProperties: false
+      description: Exactly one location input. nearLocation is used once in memory, rounded to two decimals before querying, never logged, persisted or emitted in events.
       properties:
         provinceCode: { type: string, minLength: 1, maxLength: 32 }
         districtCode: { type: string, minLength: 1, maxLength: 32 }
         manualLocation: { type: string, minLength: 1, maxLength: 120 }
+        nearLocation: { $ref: "#/components/schemas/SafetyDirectoryLocation" }
       oneOf:
         - required: [provinceCode]
         - required: [manualLocation]
+        - required: [nearLocation]
+      dependentRequired:
+        districtCode: [provinceCode]
     SafetyDirectoryLookupState:
       type: string
       enum: [RESULTS, EMPTY, INVALID_AREA]
@@ -2273,12 +2373,15 @@ components:
         [state, wording, resolvedProvinceCode, resolvedDistrictCode, entries]
       properties:
         state: { $ref: "#/components/schemas/SafetyDirectoryLookupState" }
-        wording: { type: string, const: Cơ sở trong khu vực đã chọn }
+        wording:
+          type: string
+          enum: [Cơ sở trong khu vực đã chọn, Cơ sở gần vị trí bạn chia sẻ]
         resolvedProvinceCode: { type: [string, "null"] }
         resolvedDistrictCode: { type: [string, "null"] }
         entries:
           type: array
           maxItems: 100
+          description: Area results have at most 100 entries. nearLocation returns at most 20 coordinate-bearing facilities ordered by distance then UUID, followed by CURRENT nationwide entries with null distanceKm. With no eligible coordinate-bearing facilities, nearLocation returns EMPTY and no entries. Area codes are null for nearLocation.
           items: { $ref: "#/components/schemas/SafetyDirectoryPublicEntry" }
     LiveResponse:
       type: object
@@ -2727,7 +2830,7 @@ components:
         target: { type: integer, minimum: 1, maximum: 100 }
         unit:
           type: string
-          enum: [EVENT, CONSECUTIVE_DAY, DISTINCT_RESOURCE, PRACTICE_DAY]
+          enum: [EVENT, CONSECUTIVE_DAY, DISTINCT_DAY, DISTINCT_RESOURCE, PRACTICE_DAY]
 
     AchievementItem:
       type: object
@@ -2753,7 +2856,7 @@ components:
           pattern: "^[a-z]+[a-z0-9.-]{2,79}$"
         domain:
           type: string
-          enum: [JOURNAL, EMOTION_CHECK_IN, RESOURCE, JOURNEY]
+          enum: [JOURNAL, EMOTION_CHECK_IN, RESOURCE, COMPANION, JOURNEY]
         kind:
           type: string
           enum: [MILESTONE, CONSISTENCY, JOURNEY]
@@ -2796,7 +2899,7 @@ components:
       properties:
         domain:
           type: string
-          enum: [JOURNAL, EMOTION_CHECK_IN, RESOURCE, JOURNEY]
+          enum: [JOURNAL, EMOTION_CHECK_IN, RESOURCE, COMPANION, JOURNEY]
         availability:
           type: string
           enum: [AVAILABLE, UNAVAILABLE, DEFERRED]
@@ -2831,13 +2934,13 @@ components:
         sources:
           type: array
           minItems: 4
-          maxItems: 4
+          maxItems: 5
           items:
             $ref: "#/components/schemas/AchievementSource"
         items:
           type: array
           minItems: 11
-          maxItems: 11
+          maxItems: 21
           items:
             $ref: "#/components/schemas/AchievementItem"
 
@@ -2905,6 +3008,11 @@ components:
             activatedAt:
               type: string
               format: date-time
+            currentDay:
+              type: integer
+              minimum: 1
+              maximum: 14
+              description: Care-authoritative current cycle day from PlanResourceActionsV1. Used for the current journey, including paused-day adjustment and day-14 review. Omit for legacy plans to count from activatedAt.
             domains:
               type: array
               minItems: 1

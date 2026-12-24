@@ -1,5 +1,30 @@
 # Consultation Service
 
+## Earnings reads with an unavailable payout encryption key
+
+The specialist earnings ledger remains readable when the current destination
+cannot be decrypted. It returns only the persisted masked destination metadata,
+null bank details and `usableForPayout=false`; strict destination/admin reads
+continue to fail closed. Fresh payout admission and retries authenticate the
+destination ciphertext and key version before reserving funds. Existing payout
+idempotency replays remain observations without another provider submission.
+Re-entering the same destination replaces an unreadable revision instead of
+returning it as an unchanged update. PAYOS replacements still require confirmation.
+No key, destination or financial rows are repaired automatically. No migration
+or payout-provider activation is required.
+
+Verification: `SpecialistPayoutFlowIntegrationTests`,
+`PayoutDestinationIntegrationTests` and `ConsultationOpenApiContractTests`.
+
+## Approved profiles without available appointments
+
+Specialist discovery and detail retain APPROVED profiles when all slots are
+past, withdrawn, reserved or absent. These profiles expose an empty
+`selectableSlots` array and `NO_SELECTABLE_SLOT`; selectable profiles retain
+their availability ranking priority. Approval checks and booking eligibility
+remain enforced. The existing response fields are unchanged; the contract now
+permits zero selectable slots. No migration is required.
+
 ## MB-891 appointment notification actor fact
 
 The v2 appointment-status event now includes an optional `cancellationActorRole`
@@ -391,7 +416,9 @@ or owns the shared dev/staging Consultation database.
 Discovery uses the existing profile, language/support-area, availability,
 appointment-hold, and current-entitlement tables in one owner database; MB-363
 requires no new persistence or migration. Every request rechecks current
-`APPROVED` state and selectable slots. `FREE` receives `BROWSE_ONLY`, while
+`APPROVED` state and selectable slots. Approved public profiles remain browsable
+without a selectable schedule; their slot list is empty, so no booking can be
+started from that profile until a real slot is available. `FREE` receives `BROWSE_ONLY`, while
 `PLUS`/`PREMIUM` receive an exact slot identity with
 `BOOKING_POLICY_CHECK_REQUIRED`; MB-378 remains the booking authority and
 revalidates all mutable state. Discovery policy v2 displays only authoritative
@@ -466,6 +493,7 @@ are all present. No downgrade or refund command is exposed.
 - `POST /api/v1/specialist/appointments/{appointmentId}/accept`
 - `POST /api/v1/specialist/appointments/{appointmentId}/reject`
 - `GET /internal/v1/appointments/{conversationId}/chat-eligibility` for participant-bound Realtime subscribe/send/history authorization
+- `GET /api/v1/appointments/{conversationId}/chat-eligibility`, the same participant-bound decision for native clients that call the public edge directly
 
 ## Implemented MB-591 endpoint
 
@@ -530,9 +558,9 @@ The ADMIN-only projection defines a request cohort from appointments requested i
 Evidence-backed `COMPLETED` and exact credit `CONSUMED` create one immutable
 210,000 VND earning snapshot from the fixed 300,000 VND allocation. Earnings
 remain pending for seven days. Local/CI payout is deterministic and fake;
-destinations are encrypted, withdrawal amount is always server-derived, the
-minimum is 100,000 VND, and one specialist may request at most one payout per
-day. The MoMo route verifies signed sandbox callbacks only; it does not enable
+destinations are encrypted and the baseline minimum is 100,000 VND. The
+2026-12-07 ADR 0032 amendment permits exact partial amounts and replaces the
+daily cap with a no-unfinished-payout gate. The MoMo route verifies signed sandbox callbacks only; it does not enable
 real transfer submission.
 
 ## MB-787 specialist bank payouts
@@ -571,12 +599,13 @@ Additional provider operations are:
 Manual confirmation applies to the exact current revision and creates no
 transfer. Subsequent specialist-initiated eligible withdrawals to that account
 dispatch automatically; no per-withdrawal admin approval is added. The server
-derives the full amount from eligible unlinked earnings and retains the
-baseline seven-day hold, 100,000 VND minimum and one logical request per server
-day. MB-812 below permits only the explicit funded staging exception to the
+allocates an optional exact amount (otherwise the full available balance) from
+eligible earning remainders. The baseline seven-day hold and 100,000 VND minimum
+remain; the 2026-12-07 ADR 0032 amendment removes the daily cap. MB-812 below permits only the explicit funded staging exception to the
 minimum/hold and synthetic exclusion.
-Failed-payout earnings remain linked to their original logical payout even
-when AVAILABLE and appear as retryPendingVnd, excluded from new withdrawals.
+Failed-payout item amounts remain linked to their original logical payout and
+appear as retryPendingVnd, excluded from new withdrawals. Eligible free earning
+remainders remain available.
 
 Persist an immutable provider attempt/key before submitting one validated
 one-item PayOS batch through the pinned SDK, explicitly passing the UUIDv4
@@ -610,7 +639,12 @@ every list attempt records a content-free audit fact.
 Availability accepts only exact future 60-minute `IN_APP_CHAT` and gated
 `IN_APP_VIDEO` slots. It stores UTC instants and an IANA display timezone,
 rejects active overlap transactionally, and retains withdrawn slots as
-tombstones. Practice locations, phone calls, external meeting links,
+tombstones. Future-slot withdrawal rejects appointments in
+`AppointmentService.SLOT_BLOCKING_STATUSES` with `409 AVAILABILITY_SLOT_BOOKED`
+under the same slot row lock used by booking; cancel or reject the appointment
+through its lifecycle first. Started slots remain `AVAILABILITY_SLOT_STALE`.
+Owner slot responses include the derived `booked` boolean (optional in OpenAPI).
+Practice locations, phone calls, external meeting links,
 recurrence, time off, booking, and video-room authorization are not part of
 this flow.
 
@@ -693,10 +727,10 @@ FAILED/COMPLETE attempt and fixed DESTINATION_UNUSABLE reason, records
 `consultation.payout.closed` / `PAYOUT_CLOSED` atomically without a provider call.
 The payout remains FAILED and its original destination, provider, amount and
 item history stay immutable. `closedAt` is exposed on specialist/admin payout
-projections and forbids retry. Partial unique active earning ownership preserves
-one live allocation while retaining released historical links. The next
+projections and forbids retry. The 2026-12-07 amendment replaces partial unique earning ownership with
+exact item sums under owner locks, retaining all released historical links. The next
 withdrawal uses the current confirmed destination and all normal eligibility,
-minimum and daily-cap gates; closure never releases UNKNOWN/active/review money.
+minimum and unfinished-payout gates; closure never releases UNKNOWN/active/review money.
 Migration `20261104090000-close-failed-payout.sql` must precede new writers, and
 legacy writers must be drained before closure is enabled. Claude must sync the
 contract and add the admin action; MB-788 still owns live interoperability.
@@ -750,8 +784,8 @@ this implementation job.
 The pinned offline SDK does not establish the PayOS payout minimum. 2,000 VND
 is the owner-directed fallback; MB-788 must confirm provider acceptance before
 live money movement. Neither one nor two approved demo sessions reaches that
-fallback, so QA requires three. PT10M only shortens the hold; dispute, daily
-cap, destination confirmation, idempotency, polling and close/retry stay intact.
+fallback, so QA requires three. PT10M only shortens the hold; dispute, unfinished-payout
+gate, destination confirmation, idempotency, polling and close/retry stay intact.
 
 The API returns dynamic minimum/hold and optional exact `settlementHoldSeconds`;
 `settlementHoldDays` remains integer whole days (PT10M reports zero). Configured
@@ -787,3 +821,19 @@ shapes, consumers and generated contracts require no change. MB-813 has no
 migration or web slice and deploys only consultation. MB-787/MB-812 eligibility,
 destination confirmation, provider affinity and exact signed-child proof remain
 unchanged; MB-788 continues to own funded live interoperability.
+
+## bugs-r1 booking and payout corrections (2026-12-07)
+
+Ended and completed appointments continue to block their exact slot in booking,
+bookable-slot lists and specialist discovery; the active-slot unique index is
+unchanged to tolerate historical duplicates. Only CANCELLED/REJECTED/EXPIRED
+release a slot. The slot row lock remains the booking serialization boundary.
+
+The [ADR 0032 amendment](../docs/adr/0032-payment-and-specialist-payout-baseline.md#bugs-r1-payout-amendment-2026-12-07)
+supersedes earlier daily-cap and full-balance-only text here. New requests and
+admin retries require no unfinished payout (409 PAYOUT_IN_PROGRESS).
+Optional amountVnd chooses exact VND, omitted means all free eligible balance;
+invalid business amounts return 409 PAYOUT_AMOUNT_INVALID. Item amounts drive
+balances and retry/close reservations. Apply the append-only partial-payout
+migration with old payout writers drained before deploying these writers.
+Frontend regenerates consultation-service-v1.yaml and forwards optional amountVnd.

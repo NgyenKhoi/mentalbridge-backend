@@ -85,7 +85,12 @@ export class ResourceJourneyRepository {
     requestedDate: string,
     input: ResourceJourneyInput,
   ): Promise<ResourceJourney | null> {
-    const planDay = supportPlanDay(input.supportPlan.activatedAt, input.timeZone, requestedDate);
+    const planDay = supportPlanDay(
+      input.supportPlan.activatedAt,
+      input.timeZone,
+      requestedDate,
+      input.supportPlan.currentDay,
+    );
     if (planDay === null) return null;
     const planStage = supportPlanStage(planDay);
     const activationDate = localDateInTimeZone(input.supportPlan.activatedAt, input.timeZone);

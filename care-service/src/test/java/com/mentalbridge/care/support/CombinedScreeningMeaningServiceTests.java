@@ -27,7 +27,7 @@ class CombinedScreeningMeaningServiceTests {
 	private static final String SOURCE_POLICY = "mb-support-routing-capstone-v1";
 	private final SupportEvaluationRepository evaluations = mock(SupportEvaluationRepository.class);
 	private final CombinedScreeningMeaningService service = new CombinedScreeningMeaningService(evaluations,
-			new SupportRoutingPolicy(), new DraftCombinedScreeningMeaningCatalog());
+			new SupportRoutingPolicy(), new DraftCombinedScreeningMeaningCatalog(), new DraftScreeningBandExplanationCatalog());
 	private final UUID userId = UUID.randomUUID();
 	private final UUID evaluationId = UUID.randomUUID();
 	private final UUID phq9Id = UUID.randomUUID();
@@ -50,6 +50,12 @@ class CombinedScreeningMeaningServiceTests {
 		assertThat(result.presentationPriority()).isEqualTo(CombinedScreeningMeaningService.PresentationPriority.PROFESSIONAL_SUPPORT);
 		assertThat(result.nextStep().text()).isEqualTo("Existing approved next step");
 		assertThat(result.safetyGuidance()).isNull();
+		assertThat(result.evidence().getFirst().bandExplanation())
+				.isEqualTo(new DraftScreeningBandExplanationCatalog().explanation("PHQ9", ScreeningLevel.MILD));
+		assertThat(result.evidence().getFirst().bandExplanationContentVersion())
+				.isEqualTo(DraftScreeningBandExplanationCatalog.CONTENT_VERSION);
+		verify(evaluations).findAnswers(userId, phq9Id);
+		verify(evaluations).findAnswers(userId, gad7Id);
 		verify(evaluations, never()).currentPolicyVersion();
 	}
 
@@ -96,6 +102,7 @@ class CombinedScreeningMeaningServiceTests {
 			assertThat(failure.code()).isEqualTo("SUPPORT_EVALUATION_NOT_FOUND");
 		});
 		verify(evaluations, never()).findEvidence(userId, phq9Id);
+		verify(evaluations, never()).findAnswers(userId, phq9Id);
 	}
 
 	@Test

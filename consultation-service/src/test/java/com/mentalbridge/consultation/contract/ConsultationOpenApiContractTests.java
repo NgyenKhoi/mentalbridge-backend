@@ -46,6 +46,7 @@ class ConsultationOpenApiContractTests {
 			"POST /api/v1/subscriptions/{subscriptionId}/cancellation",
 			"GET /api/v1/payments",
 			"GET /api/v1/payments/{paymentId}",
+			"POST /api/v1/payments/{paymentId}/cancellation",
 			"POST /internal/v1/payments/momo/ipn",
 			"POST /internal/v1/payments/payos/webhook",
 			"GET /internal/v1/entitlements/current",
@@ -54,6 +55,7 @@ class ConsultationOpenApiContractTests {
 			"GET /internal/v1/specialist/client-relationships",
 			"GET /internal/v1/resource-proposals/{proposalId}",
 			"GET /internal/v1/appointments/{conversationId}/chat-eligibility",
+			"GET /api/v1/appointments/{conversationId}/chat-eligibility",
 			"POST /internal/v1/appointments/{appointmentId}/chat-evidence",
 			"GET /internal/v1/appointments/{appointmentId}/notification-eligibility",
 			"GET /api/v1/specialist-profile",
@@ -72,6 +74,7 @@ class ConsultationOpenApiContractTests {
 			"POST /api/v1/appointments/{appointmentId}/cancel",
 			"GET /api/v1/appointments/{appointmentId}/dispute",
 			"POST /api/v1/appointments/{appointmentId}/dispute",
+			"POST /api/v1/appointments/{appointmentId}/dispute/evidence-images",
 			"GET /api/v1/appointments/{appointmentId}/rating",
 			"PUT /api/v1/appointments/{appointmentId}/rating",
 			"GET /api/v1/appointments/{appointmentId}/session-summaries",
@@ -264,6 +267,19 @@ class ConsultationOpenApiContractTests {
 	}
 
 	@Test
+	void payoutAmountIsOptionalAndNewConflictsReplaceTheDailyCap() throws Exception {
+		var api=io.swagger.v3.core.util.Yaml.mapper().readTree(java.nio.file.Files.readString(
+				Path.of("..","contracts","openapi","consultation-service-v1.yaml")));
+		var schemas=api.path("components").path("schemas");
+		assertThat(schemas.path("CreateSpecialistPayout").path("required").toString()).isEqualTo("[\"destinationId\"]");
+		var amount=schemas.path("CreateSpecialistPayout").path("properties").path("amountVnd");
+		assertThat(amount.path("type").asText()).isEqualTo("integer");
+		assertThat(amount.path("minimum").asInt()).isZero();
+		assertThat(schemas.path("Problem").toString()).contains("PAYOUT_IN_PROGRESS","PAYOUT_AMOUNT_INVALID")
+				.doesNotContain("PAYOUT_DAILY_LIMIT_REACHED");
+	}
+
+	@Test
 	void payosPayoutCommandsRequireExplicitKeysAndExposeUncertaintyWithoutAnotherTransfer() throws Exception {
 		var api = io.swagger.v3.core.util.Yaml.mapper().readTree(java.nio.file.Files.readString(
 				Path.of("..", "contracts", "openapi", "consultation-service-v1.yaml")));
@@ -365,6 +381,21 @@ class ConsultationOpenApiContractTests {
 		assertThat(request.getProperties()).containsOnlyKeys("startAt", "endAt", "timezone", "modality");
 		assertThat(request.getProperties()).doesNotContainKeys("practiceLocationId", "phone", "meetingLink", "url");
 		assertThat(modality.getEnum()).containsExactly("IN_APP_CHAT", "IN_APP_VIDEO");
+	}
+
+	@Test
+	void availabilityBookingFactIsOptionalAndWithdrawalDocumentsBookedConflict() {
+		var contract = Path.of("..", "contracts", "openapi", "consultation-service-v1.yaml").toString();
+		var api = new OpenAPIV3Parser().read(contract);
+		var slot = api.getComponents().getSchemas().get("AvailabilitySlot");
+		var withdrawal = api.getPaths().get("/api/v1/availability-slots/{slotId}").getDelete();
+
+		assertThat(((Schema<?>) slot.getProperties().get("booked")).getTypes()).containsExactly("boolean");
+		assertThat(slot.getRequired()).doesNotContain("booked");
+		assertThat(withdrawal.getDescription()).contains("AVAILABILITY_SLOT_BOOKED", "AVAILABILITY_SLOT_STALE");
+		assertThat(withdrawal.getResponses().get("409").get$ref()).endsWith("/AvailabilityConflictProblem");
+		assertThat(api.getComponents().getResponses().get("AvailabilityConflictProblem").getDescription())
+				.contains("AVAILABILITY_SLOT_BOOKED");
 	}
 
 	@Test
@@ -527,7 +558,7 @@ class ConsultationOpenApiContractTests {
 		assertThat(item.getProperties()).doesNotContainKeys("approvalStatus", "practiceLocation", "address", "phone",
 				"price", "credentials", "license", "certificates", "specialties", "journal", "assessmentAnswers",
 				"chatContent", "meetingLink");
-		assertThat(((Schema<?>) item.getProperties().get("selectableSlots")).getMinItems()).isEqualTo(1);
+		assertThat(((Schema<?>) item.getProperties().get("selectableSlots")).getMinItems()).isZero();
 		assertThat(slot.getProperties()).containsOnlyKeys("id", "specialistAccountId", "startAt", "endAt",
 				"timezone", "modality", "version");
 		assertThat(explanation.getProperties()).containsKeys("compatibility", "languageMatched", "hasSelectableSlot",
@@ -565,7 +596,8 @@ class ConsultationOpenApiContractTests {
 		assertThat(dispute.getProperties()).containsOnlyKeys("id", "appointmentId", "appointmentVersion", "status",
 				"openedByRole", "reasonCode", "evidenceType", "evidenceOccurredAt", "openedAt", "eligibleUntil",
 				"settlementGated", "resolutionOutcome", "resolutionReason", "resolvedAt", "priorAppointmentStatus",
-				"priorSessionOutcome", "resultingAppointmentStatus", "resultingSessionOutcome", "creditAction", "version")
+				"priorSessionOutcome", "resultingAppointmentStatus", "resultingSessionOutcome", "creditAction", "version",
+				"evidenceImages")
 				.doesNotContainKeys("userAccountId", "specialistAccountId", "email", "content", "message",
 						"clinicalConclusion", "summary");
 	}

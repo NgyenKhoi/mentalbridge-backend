@@ -17,7 +17,7 @@ class IdentityLiquibaseChangelogTests {
 			var parser = ChangeLogParserFactory.getInstance().getParser(path, resources);
 			var changelog = parser.parse(path, new ChangeLogParameters(), resources);
 
-			assertThat(changelog.getChangeSets()).hasSize(13);
+			assertThat(changelog.getChangeSets()).hasSize(14);
 			assertThat(changelog.getChangeSets()).extracting(changeSet -> changeSet.getId()).containsExactly(
 					"identity-001-extensions",
 					"identity-003-account-and-roles",
@@ -31,8 +31,9 @@ class IdentityLiquibaseChangelogTests {
 					"identity-006-retention-and-deletion-governance",
 					"identity-007-retention-execution-stale-status",
 					"identity-008-deletion-request-previous-status",
-					"identity-011-staging-admin-seed");
-			assertThat(changelog.getChangeSets().getLast().getContextFilter().toString()).isEqualTo("seed");
+					"identity-011-staging-admin-seed",
+					"identity-012-federated-identity");
+			assertThat(changelog.getChangeSets().get(12).getContextFilter().toString()).isEqualTo("seed");
 		}
 	}
 

@@ -26,6 +26,7 @@ access or fabricate external owner completion.
 | `role` | identity-service | PostgreSQL | ACTIVE | Physical one-to-many to `account` through `account.role_code`. |
 | `account` | identity-service | PostgreSQL | ACTIVE | Physical role reference; logical/external identity for Care profiles, specialists, entitlements, content actors, Journal/AI owners, and Realtime participants. |
 | `refresh_session` | identity-service | PostgreSQL | ACTIVE | Physical many-to-one to `account`; physical self-reference for token rotation. |
+| `federated_identity` | identity-service | PostgreSQL | ACTIVE | Physical many-to-one to `account` (cascade delete). |
 | `one_time_token` | identity-service | PostgreSQL | ACTIVE | Physical many-to-one to `account`. |
 | `idempotency_record` | identity-service | PostgreSQL | ACTIVE | Optional physical reference to `account`; owns encrypted replay result metadata. |
 | `outbox_event` | identity-service | PostgreSQL | ACTIVE | Logical aggregate ID; no cross-service foreign key. |
@@ -41,7 +42,7 @@ access or fabricate external owner completion.
 | --- | --- | --- | --- | --- |
 | `user_profile` | care-service | PostgreSQL | ACTIVE | `account_id` is a logical/external Identity reference, not a physical cross-service FK. |
 | `consent_decision` | care-service | PostgreSQL | ACTIVE | Physical many-to-one to `user_profile`; append-only versioned privacy, L1 `AI_PROCESSING`, dependent L2 `AI_CONTEXT_PROCESSING`, and separate Voice decisions. No L2 backfill; shared profile lock and monotonic microsecond ordering; raw decisions are not effective authority. |
-| `anonymous_assessment_session` | care-service | PostgreSQL | ACTIVE | Physical optional owner of anonymous `assessment_submission`; never links to an account. |
+| `anonymous_assessment_session` | care-service | PostgreSQL | ACTIVE | Physical optional owner of anonymous `assessment_submission`; never owned by an account. An explicit user-initiated claim copies its results through the authenticated path and records the claiming account and episode (migration 038). |
 | `questionnaire_definition` | care-service | PostgreSQL | ACTIVE | Physical parent of questions, score bands, and assessment submissions. |
 | `questionnaire_question` | care-service | PostgreSQL | ACTIVE | Physical many-to-one to exact questionnaire definition. |
 | `questionnaire_score_band` | care-service | PostgreSQL | ACTIVE | Physical version-owned scoring ranges. |
@@ -84,6 +85,12 @@ access or fabricate external owner completion.
 
 ## Consultation — PostgreSQL
 
+bugs-r1 (2026-12-07) removes daily payout uniqueness and permits several immutable
+payout-item portions per earning. The specialist lock gates unfinished payouts;
+item sums govern free, processing, retry-pending and paid VND. Nullable
+requested_amount_minor distinguishes explicit amounts from full-balance omission
+for exact command replay. See ADR 0032 and the Consultation owner model/dictionary.
+
 MB-384 adds ACTIVE `appointment_video_room`, physically one-to-one with
 `appointment`, minimized `appointment_video_event` participation metadata, and
 immutable `appointment_video_confirmation` business audit. Provider-only evidence
@@ -110,6 +117,7 @@ settle or release credit. Historical chat policy remains unchanged.
 | `appointment_video_confirmation` | consultation-service | PostgreSQL | ACTIVE | Immutable assigned-Specialist intent, source revision, policy/time and actor-scoped idempotency key; owner-matched Appointment reference; retained independently of provider metadata cleanup. |
 | `service_credit_period`, `service_credit`, `service_credit_ledger` | consultation-service | PostgreSQL | ACTIVE | Current entitlement provisions bounded credits; appointment transitions hold and later release/consume one credit with append-only evidence. |
 | `appointment`, `appointment_status_history`, `appointment_chat_evidence` | consultation-service | PostgreSQL | ACTIVE | MB-378 owns the REQUESTED snapshot, exact online slot and held credit; MB-379 settles assigned specialist acceptance/rejection and deterministic expiry with idempotent history; MB-360 records suspension cancellation outcomes; MB-558 adds package reservation caps and linked atomic replacement; MB-380 records owner cancellation/reschedule audit; MB-383 stores content-free check-in/presence/accepted-message evidence and deterministically settles chat outcome and credit under `chat-session-completion-v1`; MB-643 adds an optional opaque originating Care action reference for presentation correlation only. |
+| `appointment_dispute_evidence_image` | consultation-service | PostgreSQL | ACTIVE | Up to three user-attached private JPEG/PNG/WebP images (at most 5 MiB) on an open user-opened appointment dispute; authenticated Cloudinary originals, five-minute signed links for the submitting user and ADMIN only. |
 | `appointment_rating`, `specialist_rating_aggregate` | consultation-service | PostgreSQL | ACTIVE | MB-364 stores one current 1-5 rating per evidence-completed owned appointment and maintains the specialist count/sum aggregate in the same transaction. |
 | `session_summary`, `agreed_next_step`, `agreed_next_step_state`, `session_summary_reuse_consent` | consultation-service | PostgreSQL | ACTIVE | MB-385 appends immutable user-visible summary versions after evidence-backed completion, keeps agreed steps separate from SupportPlan occurrences, lets only the user manage checklist state, and records separate exact-snapshot reuse consent. MB-560 adds a bounded reason code to exact-version `PLATFORM_RESOURCE` steps so Care can authoritatively retrieve proposal provenance. |
 | `appointment_outbox_event` | consultation-service | PostgreSQL | ACTIVE | One minimized asynchronous status fact per appointment/version, atomically committed with appointment state and containing no clinical or message content. |
@@ -125,7 +133,7 @@ settle or release credit. Historical chat policy remains unchanged.
 | Entity | Owner service | Storage | Status | Key relationships |
 | --- | --- | --- | --- | --- |
 | `community_profile` | community-service | PostgreSQL | ACTIVE | `account_subject` is a private logical/external Identity reference; public APIs expose only the Community profile ID, chosen display name, and optional governed avatar preset. |
-| `community_post` | community-service | PostgreSQL | ACTIVE | Physical many-to-one to `community_profile`; optional logical `resource_id` reference to a Content-owned Resource; active reads are newest-first and fail closed for hidden, removed, or blocked content. |
+| `community_post` | community-service | PostgreSQL | ACTIVE | Physical many-to-one to `community_profile`; optional logical `resource_id` reference to a Content-owned Resource; `kind` separates article `POST` rows from video-only `REEL` rows; active reads are newest-first and fail closed for hidden, removed, or blocked content. |
 | `community_post_topic` | community-service | PostgreSQL | ACTIVE | Physical many-to-one classification using only governed non-diagnostic Community topic codes. |
 | `community_topic` | community-service | PostgreSQL | ACTIVE | Governed non-diagnostic topic catalogue whose active state controls discovery and new classification without deleting historical post membership. |
 | `community_media` | community-service | PostgreSQL/object storage | ACTIVE | Physical owner/post references hold safe metadata only; binary content remains in object storage and only `READY` delivery metadata is public. |
@@ -150,7 +158,8 @@ settle or release credit. Historical chat policy remains unchanged.
 | `resource_weekly_bingo` | content-notification-service | PostgreSQL | ACTIVE | Board unique per external owner, local week and external Care SupportPlan; separate sync time selects the latest board without changing its ETag on an identical sync. |
 | `resource_weekly_bingo_item` | content-notification-service | PostgreSQL | ACTIVE | Physical ordered child of a board and exact publication snapshot; nullable external Care action/version identifies legacy rows, retirement preserves history and capacity, and self-confirmation remains independent of computed Content evidence. |
 | `resource_reward_preference` | content-notification-service | PostgreSQL | ACTIVE | Owner-scoped optional visibility only; authoritative XP is a deterministic read model over exact progress, practice, and publication evidence. |
-| `achievement_preference` | content-notification-service | PostgreSQL | ACTIVE | Owner-scoped private-gallery visibility only; achievement status is a deterministic read model over minimized source-owner facts. |
+| `achievement_preference` | content-notification-service | PostgreSQL | ACTIVE | Owner-scoped private-gallery visibility only; achievement status is a deterministic read model over minimized source-owner facts. `notices_baselined_at` marks the first earned-notice evaluation, which records already earned definitions silently. |
+| `achievement_notice` | content-notification-service | PostgreSQL | ACTIVE | One row per owner and earned achievement definition, so an `ACHIEVEMENT_EARNED` inbox notice is created at most once; `notification_id` is null for silently baselined or preference-suppressed definitions. |
 | `notification_preference` | content-notification-service | PostgreSQL | ACTIVE | One role-scoped atomic aggregate per external Identity owner covering channels, allowed content groups, quiet hours/timezone, and email cadence/opt-ins; specialist scope cannot enable user wellbeing categories. |
 | `notification` | content-notification-service | PostgreSQL | ACTIVE | Recipient ID is a logical/external Identity reference. Content owns durable delivery state and deduplicates producer facts by recipient, source, and versioned logical identity; MB-565 adds bounded assessment-result, SupportGuide, and USER account-status categories plus exact internal SupportGuide actions. |
 | `specialist_notification_live_outbox` | content-notification-service | PostgreSQL | ACTIVE | One physical creation pointer per newly delivered USER or SPECIALIST appointment notification, committed with the inbox row; leased publication state never claims browser receipt and never scans legacy inbox rows. |
@@ -172,11 +181,12 @@ settle or release credit. Historical chat policy remains unchanged.
 | Analysis Job | journal-ai-service | MongoDB `analysis_jobs` | ACTIVE | Logical same-owner reference to exact Journal Entry revision; owner ID is external Identity. |
 | Journal Analysis Result | journal-ai-service | MongoDB `journal_analysis_results` | ACTIVE | Logical one-to-one result for job and exact Journal revision; MongoDB has no FK. |
 | Emotion Check-In | journal-ai-service | MongoDB `emotion_check_ins` | ACTIVE | Owner ID is external Identity; embeds bounded encrypted revisions and replay commands. |
+| Mầm Companion State | journal-ai-service | MongoDB `companion_states` | ACTIVE | One per owner (external Identity ID); one encrypted payload of focus, chặng answers, commitments and guide UI keys (ADR 0053). |
 | Benchmark Dataset | journal-ai-service | MongoDB `benchmark_datasets` | ACTIVE | Metadata root for synthetic, versioned benchmark input. |
 | Benchmark Run | journal-ai-service | MongoDB `benchmark_runs` | ACTIVE | Logical reference to exact benchmark dataset version/digest. |
 | Benchmark Case Result | journal-ai-service | MongoDB `benchmark_case_results` | ACTIVE | Logical child of run, unique per case/provider/model. |
 | Longitudinal Analysis Job/Result | journal-ai-service | MongoDB | ACTIVE | Owner-scoped exact-source comparison with immutable result provenance. |
-| AI Companion Conversation | journal-ai-service | MongoDB `ai_companion_conversations` | ACTIVE | Owner-scoped aggregate embedding bounded encrypted user/assistant messages; context kinds only; an optional encrypted resolved suggestion on assistant messages (ADR 0049). Optional encrypted memory note (MB-846c, L2 only). |
+| AI Companion Conversation | journal-ai-service | MongoDB `ai_companion_conversations` | ACTIVE | Owner-scoped aggregate embedding bounded encrypted user/assistant messages; context kinds only; an optional encrypted resolved suggestion on assistant messages (ADR 0049). Optional encrypted memory note (MB-846c, L2 only). Optional message `channel` VOICE plus `voiceSessionId` for handed-off Voice pairs written back once (migration 024). Optional `safetyReply` true on an assistant reply to a SAFETY turn (migration 027). |
 | AI Companion Command | journal-ai-service | MongoDB `ai_companion_commands` | ACTIVE | Owner/key-scoped immutable replay snapshot with a logical conversation reference. |
 | AI Companion Daily Quota | journal-ai-service | MongoDB `ai_companion_quota_ledgers` | ACTIVE | Owner/local-day ledger derived from server timezone and current Consultation entitlement. |
 | AI Companion Rate Limit | journal-ai-service | MongoDB `ai_companion_rate_ledgers` | ACTIVE | Short-lived owner/window counter with TTL; contains no content. |
@@ -249,3 +259,11 @@ PENDING -> ACTIVE/DECLINED and ACTIVE -> REMOVED transitions. CommunityCircleEnt
 is a private text post or one-level comment, with author/group/parent references,
 encrypted body and actor-scoped retry identity. These entities belong solely to
 Community; no Care/Journal/AI profile relation or shared clinical meaning exists.
+
+The 2026-12-05 explicit mid-cycle preference refresh preserves the native plan,
+focuses, evaluation and cycle fields. Its existing personalization reference
+records the applied immutable revision; saving preferences alone remains inert.
+Ended actions and occurrences retain history, and `ended_at` may be tomorrow's
+plan-local effective cutover. The current action count excludes ended history.
+The existing schedule-command ledger provides aggregate refresh replay with an
+existing action anchor and no single resulting schedule; no new entity is added.

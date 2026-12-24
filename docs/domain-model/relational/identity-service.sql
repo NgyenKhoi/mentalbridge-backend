@@ -40,7 +40,7 @@ CREATE TABLE identity.role (
 CREATE TABLE identity.account (
     id uuid PRIMARY KEY,
     email citext NOT NULL UNIQUE,
-    password_hash varchar(255) NOT NULL,
+    password_hash varchar(255),
     role_code varchar(32) NOT NULL REFERENCES identity.role(code),
     status varchar(32) NOT NULL,
     email_verified_at timestamptz,
@@ -66,6 +66,16 @@ CREATE TABLE identity.refresh_session (
     revoked_at timestamptz,
     revoke_reason varchar(64),
     created_at timestamptz NOT NULL
+);
+
+CREATE TABLE identity.federated_identity (
+    id uuid PRIMARY KEY,
+    account_id uuid NOT NULL REFERENCES identity.account(id) ON DELETE CASCADE,
+    provider varchar(32) NOT NULL CHECK (provider IN ('GOOGLE')),
+    subject varchar(255) NOT NULL,
+    created_at timestamptz NOT NULL,
+    UNIQUE (provider, subject),
+    UNIQUE (account_id, provider)
 );
 
 CREATE TABLE identity.one_time_token (

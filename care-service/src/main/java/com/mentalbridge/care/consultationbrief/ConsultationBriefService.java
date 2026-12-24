@@ -211,7 +211,8 @@ public class ConsultationBriefService {
 				""").param("id", grantId).param("briefId", brief.id()).param("snapshotId", snapshotId)
 				.param("appointmentId", context.appointmentId()).param("userId", userId)
 				.param("specialistId", context.specialistAccountId())
-				.param("accessStart", Timestamp.from(context.scheduledStartAt().minus(24, ChronoUnit.HOURS)))
+				// Owner 2026-12-20: the specialist can read the approved brief as soon as the user approves it.
+				.param("accessStart", Timestamp.from(now))
 				.param("accessEnd", Timestamp.from(context.scheduledStartAt().plus(24, ChronoUnit.HOURS)))
 				.param("now", Timestamp.from(now)).update();
 		jdbc.sql("""
@@ -466,11 +467,9 @@ public class ConsultationBriefService {
 
 	private void requireOwnerConfirmed(AppointmentContext context, UUID userId) {
 		if (!context.userAccountId().equals(userId)) throw notFound();
-		if (!context.status().equals("CONFIRMED")) throw new ApiException(HttpStatus.CONFLICT,
-				"CONSULTATION_BRIEF_APPOINTMENT_NOT_CONFIRMED", "A confirmed appointment is required");
-		if (!clock.instant().isBefore(context.scheduledStartAt())) throw new ApiException(HttpStatus.CONFLICT,
-				"CONSULTATION_BRIEF_APPOINTMENT_ALREADY_STARTED",
-				"The consultation brief must be prepared and approved before the appointment starts");
+		// Owner 2026-12-20: preparation stays open after the start time while the appointment is active.
+		if (!List.of("CONFIRMED", "IN_PROGRESS").contains(context.status())) throw new ApiException(
+				HttpStatus.CONFLICT, "CONSULTATION_BRIEF_APPOINTMENT_NOT_CONFIRMED", "A confirmed appointment is required");
 	}
 
 	private void requireVersion(long actual, Long expected) {

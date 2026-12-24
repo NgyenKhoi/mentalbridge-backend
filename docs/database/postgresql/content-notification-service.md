@@ -15,6 +15,12 @@ Migration `31_add_specialist_notification_live_outbox.sql` adds the Content-owne
 specialist appointment inbox row enqueues, in that row's existing transaction.
 Migration `33_allow_user_appointment_live_outbox.sql` extends this ledger to
 new eligible USER appointment rows without changing historical specialist rows.
+Migration `36_add_achievement_and_moderation_notifications.sql` (no ledger change)
+also enqueues new delivered USER `COMMUNITY_POST_REMOVED` and `ACHIEVEMENT_EARNED`
+rows; live eligibility then checks the community-interaction or milestone group.
+Migration `37_add_community_report_notification.sql` (no ledger change) adds the
+`COMMUNITY_REPORT` kind; new delivered USER `COMMUNITY_COMMENT`, `_REPLY`, `_REACTION`,
+`_REQUEST`, `_INVITATION` and `_REPORT` rows also enqueue a pointer (not `COMMUNITY_MESSAGE`).
 There is no history scan or legacy-recipient inference. The local notification
 foreign key cascades only upon deliberate owner hard deletion; ordinary inbox
 deletion remains soft. This ledger proves Kafka handoff, never browser receipt.
@@ -27,7 +33,7 @@ deletion remains soft. This ledger proves Kafka handoff, never browser receipt.
 | `recipient_role` | Immutable `USER` or `SPECIALIST` role matching the inbox owner; prevents routing to another role. |
 | `aggregate_version` | Non-negative notification version captured at creation, currently zero; later read/delete mutations never rewrite the event. |
 | `correlation_id` | Immutable source correlation UUID grouping safe diagnostics. |
-| `causation_id` | Immutable source appointment event message UUID identifying the intake that first created this inbox row. |
+| `causation_id` | Immutable source message UUID identifying the intake that first created this inbox row: the appointment event, the Community interaction `eventId`, or the scheduler run correlation for achievements. |
 | `occurred_at` | Immutable database UTC inbox `created_at`, rather than source appointment time or retry time. |
 | `expires_at` | Immutable UTC inbox retention deadline captured at creation; the relay also checks current owner expiry. |
 | `state` | Content relay lifecycle: `PENDING`, terminal Kafka-ACKed `PUBLISHED`, current-ineligibility `SUPPRESSED`, or exhausted `FAILED`. Inbox `DELIVERED` keeps its original meaning. |
@@ -158,6 +164,22 @@ records over authoritative owner facts and are not duplicated in this table.
 | `visibility_state` | `VISIBLE` or `HIDDEN`; it has no effect on source records or product access. |
 | `version` | Monotonic optimistic-concurrency version incremented on an effective preference change. |
 | `updated_at` | UTC instant of the latest effective preference change. |
+| `notices_baselined_at` | Migration 36. UTC instant of the owner's first earned-achievement notice evaluation. That evaluation records every already earned definition in `achievement_notice` without notifying; null means not yet evaluated. Not part of the visibility version. |
+
+### `content.achievement_notice`
+
+Migration `36_add_achievement_and_moderation_notifications.sql`. Exactly-once
+ledger for `ACHIEVEMENT_EARNED` inbox notices. The reminder scheduler evaluates
+the owner's achievements from the activity facts it already reads and inserts one
+row per newly earned definition in the same transaction as the inbox row and its
+live-outbox pointer. Rows are never updated except to attach the notification.
+
+| Field | Purpose |
+| --- | --- |
+| `owner_id` | External Identity account UUID; first half of the primary key. |
+| `definition_id` | Stable achievement definition identifier such as `journal.first-entry`; second half of the primary key. |
+| `notification_id` | Inbox row created for this definition; null when the definition was baselined at first evaluation, the owner hid achievements, or the milestone notification group was off. Set to null if the inbox row is hard-deleted. |
+| `created_at` | UTC instant the definition was first seen as earned. |
 
 ### `content.resource_bookmark`
 
@@ -231,7 +253,7 @@ and email choices cannot drift across web, email, inbox, or future mobile consum
 | `group_appointment_message_enabled` | Independent appointment/message content-group choice. |
 | `group_resource_system_enabled` | Independent resource/system content-group choice. |
 | `group_support_plan_reminder_enabled` | MB-855 USER opt-out (default on) for the one generic daily SupportPlan inbox item and push. New SPECIALIST defaults store false; it is not part of the SPECIALIST scope check so code still running before the release can keep inserting rows, and SPECIALIST rows are never reminder candidates. |
-| `daily_reminder_time` | MB-855 owner-selected local wall-clock time (default `20:00`), interpreted in `time_zone`, from which the Journal, emotion and SupportPlan daily reminders are created or pushed. The push gate reads the current value at claim time. |
+| `daily_reminder_time` | MB-855 owner-selected local wall-clock time (default `20:00`), interpreted in `time_zone`, from which the Journal, emotion and SupportPlan daily reminders are created or pushed. The push gate reads the current value at claim time. Those reminders are dated at that time and expire at the start of the next local day, so a past day's "hôm nay" reminder leaves the inbox and the unread count. Migration `34_expire_past_daily_reminders.sql` gives reminders created earlier one day from creation instead of the 90-day retention. |
 | `group_community_interaction_enabled` | Independent in-app choice for eligible Community comment, reply, and first-reaction facts. Disabled facts are durably recorded as cancelled so replay cannot create a later surprise notification. |
 | `quiet_hours_enabled` | Whether non-bypass delivery observes the local quiet window. |
 | `quiet_hours_start` | Inclusive local wall-clock start in `time_zone`; later-than-end windows cross midnight. |
@@ -270,7 +292,7 @@ Durable in-app notification and safe delivery payload owned by Content/Notificat
 | --- | --- |
 | `id` | Immutable UUID used for REST history, Kafka delivery, and read idempotency. |
 | `recipient_id` | External Identity account UUID of the intended recipient. |
-| `category` | Stable kind used for preference, priority, and presentation rules. MB-564 adds separate Journal/emotion kinds; MB-617 adds Community kinds; MB-565 adds `ASSESSMENT_RESULT_AVAILABLE`, `SUPPORT_GUIDE_AVAILABLE`, and `ACCOUNT_STATUS` while retaining historical generic kinds. MB-855 adds `SUPPORT_PLAN_DAILY_REMINDER` (source `CARE_SUPPORT_PLAN`, identity `SUPPORT_PLAN_DAILY_REMINDER:YYYY-MM-DD` in the preference time zone, fixed generic copy). |
+| `category` | Stable kind used for preference, priority, and presentation rules. MB-564 adds separate Journal/emotion kinds; MB-617 adds Community kinds; MB-565 adds `ASSESSMENT_RESULT_AVAILABLE`, `SUPPORT_GUIDE_AVAILABLE`, and `ACCOUNT_STATUS` while retaining historical generic kinds. MB-855 adds `SUPPORT_PLAN_DAILY_REMINDER` (source `CARE_SUPPORT_PLAN`, identity `SUPPORT_PLAN_DAILY_REMINDER:YYYY-MM-DD` in the preference time zone, fixed generic copy). Migration 36 adds `COMMUNITY_POST_REMOVED` (source `COMMUNITY_INTERACTION_V1`, identity = Community `eventId`, targetless `OPEN_COMMUNITY_GUIDELINES` resolving to `/terms`) and `ACHIEVEMENT_EARNED` (source `ACHIEVEMENT_V1`, identity = achievement definition id, targetless `OPEN_ACHIEVEMENTS` resolving to `/achievements`). Migration 37 adds `COMMUNITY_REPORT` (source `COMMUNITY_INTERACTION_V1`, identity = Community `eventId`, reporter-addressed fixed copy, targetless `OPEN_COMMUNITY_GUIDELINES`). |
 | `title` | Reviewed/minimized user-visible title safe for the selected channel. |
 | `body` | Reviewed/minimized user-visible body that excludes raw sensitive source content. |
 | `action_type` | Optional approved internal action enum used to derive a relative client route; MB-565 adds `OPEN_SUPPORT_GUIDE` bound to its exact UUID target, while account status has no action. MB-855 adds targetless `OPEN_SUPPORT_PLAN`, which always resolves to `/support-plan`. `OPEN_SPECIALIST_APPOINTMENTS` resolves only to the specialist appointment workspace and arbitrary producer URLs are never stored. |
@@ -521,7 +543,7 @@ delete the snapshot or rewrite downstream historical references.
 
 ### `public.safety_directory_entry`
 
-Versioned, administrator-reviewed facility or hotline contact owned by Content/Notification. It is eligible for area lookup only while active, reviewed, verified, source-backed, and strictly inside the 90-day verification window.
+Versioned, administrator-reviewed facility or hotline contact owned by Content/Notification. It is eligible for area or opt-in location lookup only while active, reviewed, verified, source-backed, and strictly inside the 90-day verification window.
 
 | Field | Purpose |
 | --- | --- |
@@ -530,6 +552,8 @@ Versioned, administrator-reviewed facility or hotline contact owned by Content/N
 | `entry_type` | Restricted `FACILITY` or `HOTLINE` presentation category; it does not assert a clinical capability. |
 | `phone` | Reviewed contact string displayed unchanged; it is never synthesized into another number. |
 | `address` | Reviewed user-visible address, required for facilities and nullable for non-location hotlines. |
+| `latitude` | Nullable facility latitude in degrees, `numeric(8,5)`, −90..90. Content-owned reviewed reference data; paired with longitude, never a user's location. ADMIN edits invalidate review and increment the version. |
+| `longitude` | Nullable facility longitude in degrees, `numeric(8,5)`, −180..180. Both coordinates must be present or absent; creation defaults to null, omitted PATCH preserves, explicit null clears both. |
 | `active` | Authoritative publication switch; review and freshness checks are still required for public lookup. |
 | `source_name` | Accountable issuing organization or evidence source for the current record version. |
 | `source_reference` | Stable URI or controlled evidence reference used to reproduce the review decision. |
@@ -544,7 +568,11 @@ Versioned, administrator-reviewed facility or hotline contact owned by Content/N
 | `updated_at` | UTC instant of the latest persisted content, review, activation, or deactivation change. |
 | `record_version` | Non-negative optimistic-lock counter incremented by updates and lifecycle decisions to prevent lost review changes. |
 
-The partial lookup index begins with `active` and recent `verified_at`; coverage is joined through the area index. Ordering is by name and stable UUID, never distance.
+The partial lookup index begins with `active` and recent `verified_at`; coverage is joined through the area index. Area ordering is by name and UUID. ADR 0055 adds an ephemeral rounded origin for SQL haversine ordering by distance then UUID, limited to 20 coordinate-bearing facilities with CURRENT nationwide entries appended once and null distance. Neither user coordinates nor derived distance are stored. Migration `35_add_safety_directory_coordinates.sql` is additive; its pair/range constraints protect facility reference data.
+
+The fixui-1217 inventory seed (`review1/12_seed_safety_directory_reviewed_inventory.sql`) inserts eleven facilities with stable `seed_key` values and province coverage (01: five, 48: two, 79: four). It grants no review or publication: `active` is false and the review/verification actor and time fields remain null. Reapplying the seed does not overwrite an administrator's subsequent review or activation. Owner sign-off and an explicit ADMIN review/activation are required before public lookup can return these entries.
+
+The sd-geo-1218 enrichment (`review1/14_seed_safety_directory_coordinates.sql`) fills ten absent coordinate pairs from the 2026-12-18 inventory, skips LOW-confidence HCM cơ sở 4, and leaves existing coordinates unchanged. A changed row increments `record_version`, updates `updated_at`, and clears active/review/verification state. Reapplying it is a no-op, including after a later ADMIN review. HCM cơ sở 3 is MEDIUM confidence (street interpolation, about ±100 m); cơ sở 1 uses the current 766 Võ Văn Kiệt location and needs rechecking for its reported 2027-01-11 move. These are reference coordinates, not user data. `review1/15_seed_safety_directory_site4_coordinates.sql` (sd-map-1218) fills HCM cơ sở 4 from the Goong Places entry "Bệnh Viện Tâm Thần TP.HCM - Cơ sở 4" (11.06286, 106.70773) under the same rule: missing pair only, review cleared.
 
 ### `public.safety_directory_coverage`
 
@@ -596,7 +624,7 @@ Reviewed, deterministic vocabulary for resolving deliberately entered manual are
 | `id` | Immutable UUID for the vocabulary row. |
 | `alias_text` | Reviewed province or district spelling; a normalized case-insensitive uniqueness rule ensures one area result per alias. |
 | `province_code` | Canonical province code returned by manual-area resolution. |
-| `district_code` | Canonical district code when the alias names a district; null for province-only aliases. |
+| `district_code` | Canonical district code when the alias names a district; null for province aliases and for pre-2025 district names that resolve to their province only (review1/13). |
 | `canonical` | Marks the preferred reviewed label for the area pair without changing lookup eligibility. |
 | `seed_key` | Optional unique controlled-release identifier used only by owner migrations. |
 | `created_at` | Immutable database UTC insertion instant. |

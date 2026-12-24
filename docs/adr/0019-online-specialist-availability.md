@@ -33,6 +33,14 @@ overlapping active half-open intervals. Withdrawal is an owner-only optimistic
 mutation that retains a `WITHDRAWN` tombstone. Started slots are stale and
 cannot be withdrawn through the future-availability command.
 
+Owner amendment (bugs-r2 B1, 2026-12-07): future-slot withdrawal refuses
+appointments in `AppointmentService.SLOT_BLOCKING_STATUSES` with
+`409 AVAILABILITY_SLOT_BOOKED`, after the version, withdrawn and stale checks.
+Cancellation or rejection must use the appointment lifecycle and its credit
+settlement rules first. Withdrawal and booking serialize on the same slot row
+lock. Owner slot responses expose the derived, optional `booked` boolean;
+the blocking set remains the single source for booking, withdrawal and this fact.
+
 The frontend uses an authenticated same-origin BFF. It renders only persisted
 slots and the provider's current capability/readiness facts. Recurrence,
 time-off rules, global accepting-bookings state, appointment creation, and

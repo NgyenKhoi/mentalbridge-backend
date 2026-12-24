@@ -17,6 +17,17 @@ const AchievementActivitySchema = z
     distinctDays: z.number().int().min(0),
     longestStreak: z.number().int().min(0),
     firstOccurredAt: z.iso.datetime().nullable(),
+    distinctDayMilestones: z
+      .array(
+        z
+          .object({
+            days: z.number().int().positive(),
+            reachedAt: z.iso.datetime().nullable(),
+          })
+          .strict(),
+      )
+      .length(3)
+      .optional(),
     streakMilestones: z
       .array(
         z
@@ -31,6 +42,23 @@ const AchievementActivitySchema = z
   .strict()
   .superRefine((value, context) => {
     const thresholds = value.streakMilestones.map(({ days }) => days);
+    const distinct = value.distinctDayMilestones;
+    if (
+      distinct &&
+      distinct.some(
+        ({ days, reachedAt }, index) =>
+          days !== [3, 7, 14][index] ||
+          value.distinctDays >= days !== (reachedAt !== null) ||
+          (reachedAt !== null &&
+            value.firstOccurredAt !== null &&
+            Date.parse(reachedAt) < Date.parse(value.firstOccurredAt)) ||
+          (reachedAt !== null &&
+            index > 0 &&
+            distinct[index - 1]?.reachedAt !== null &&
+            Date.parse(reachedAt) < Date.parse(distinct[index - 1]?.reachedAt ?? reachedAt)),
+      )
+    )
+      context.addIssue({ code: 'custom', message: 'Inconsistent distinct-day achievement facts' });
     if (
       thresholds.length !== 2 ||
       thresholds[0] !== 3 ||
@@ -56,6 +84,7 @@ const NotificationActivitySchema = z
         ownerAccountId: z.uuid(),
         journal: AchievementActivitySchema,
         emotionCheckIn: AchievementActivitySchema,
+        companion: z.object({ firstMessageAt: z.iso.datetime().nullable() }).strict().optional(),
       })
       .strict(),
     interpretation: z.literal('FACTUAL_ACTIVITY_NOT_ADHERENCE_OR_RECOVERY'),
@@ -69,6 +98,8 @@ export interface ReminderActivityClient {
     ownerAccountId: string,
     timezone: string,
     correlationId: string,
+    includeCompanion?: boolean,
+    includeGarden?: boolean,
   ): Promise<NotificationActivity>;
 }
 
@@ -83,6 +114,8 @@ export class JournalAiReminderActivityClient implements ReminderActivityClient {
     ownerAccountId: string,
     timezone: string,
     correlationId: string,
+    includeCompanion = false,
+    includeGarden = false,
   ): Promise<NotificationActivity> {
     const controller = new AbortController();
     const timeout = setTimeout(() => {
@@ -93,6 +126,8 @@ export class JournalAiReminderActivityClient implements ReminderActivityClient {
         '/internal/v1/notification-activity',
         this.configuration.JOURNAL_AI_SERVICE_URL,
       );
+      if (includeCompanion) url.searchParams.set('include', 'companion');
+      if (includeGarden) url.searchParams.set('garden', 'true');
       const serviceToken = this.configuration.JOURNAL_AI_REMINDER_SERVICE_TOKEN;
       if (!serviceToken) throw new ServiceUnavailableException();
       const response = await fetch(url, {

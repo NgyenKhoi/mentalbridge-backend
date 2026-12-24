@@ -86,6 +86,9 @@ function fixture(
   const created = new Map<string, NotificationCreate>();
   const attempts: NotificationCreate[] = [];
   let activityReads = 0;
+  const activityArgs: unknown[][] = [];
+  const achievementCalls: Array<{ ownerId: string; deliver: boolean }> = [];
+  let achievementResult = 0;
   let currentActivity = initialActivity;
   let now = NOW;
   const plan = {
@@ -95,8 +98,9 @@ function fixture(
   };
   const service = new ReminderMaterializationService(
     {
-      async get() {
+      async get(...args: unknown[]) {
         activityReads += 1;
+        activityArgs.push(args);
         if (failActivity) throw new Error('unavailable');
         return currentActivity;
       },
@@ -117,6 +121,12 @@ function fixture(
         return plan.outcome;
       },
     } as never,
+    {
+      async notifyEarned(ownerId: string, _facts: unknown, deliver: boolean) {
+        achievementCalls.push({ ownerId, deliver });
+        return achievementResult;
+      },
+    },
   );
   return {
     service,
@@ -125,6 +135,11 @@ function fixture(
     created,
     attempts,
     activityReads: () => activityReads,
+    activityArgs,
+    achievementCalls,
+    setAchievementResult: (value: number) => {
+      achievementResult = value;
+    },
     setActivity: (value: NotificationActivity) => {
       currentActivity = value;
     },
@@ -135,6 +150,19 @@ function fixture(
 }
 
 describe('ReminderMaterializationService', () => {
+  it('evaluates earned achievements from the same garden activity read and counts their notices', async () => {
+    const subject = fixture(
+      preferences({ contentGroups: { ...preferences().contentGroups, streakMilestone: false } }),
+    );
+    subject.setAchievementResult(2);
+
+    await expect(
+      subject.service.materialize(OWNER, subject.preferences, 'correlation'),
+    ).resolves.toBe(4);
+    expect(subject.activityArgs).toEqual([[OWNER, 'Asia/Ho_Chi_Minh', 'correlation', true, true]]);
+    expect(subject.achievementCalls).toEqual([{ ownerId: OWNER, deliver: false }]);
+  });
+
   it('creates independent daily reminders only for activity not completed today', async () => {
     const subject = fixture(
       preferences(),
@@ -147,6 +175,24 @@ describe('ReminderMaterializationService', () => {
     expect([...subject.created.values()].map((item) => item.kind)).toEqual([
       'EMOTION_CHECKIN_REMINDER',
     ]);
+  });
+
+  it('waits for the owner reminder time, then dates the reminders at it and lets them lapse after the local day', async () => {
+    const subject = fixture(
+      preferences(),
+      activity({ journal: { completedToday: true, currentStreak: 7, longestStreak: 7 } }),
+    );
+    // 00:30 in Vietnam: the day has started, the 20:00 reminder time has not come.
+    subject.setNow(new Date('2026-09-23T17:30:00.000Z'));
+    await subject.service.materialize(OWNER, subject.preferences, 'correlation');
+    expect([...subject.created.keys()]).toEqual(['JOURNAL_STREAK_MILESTONE:2026-09-24']);
+
+    subject.setNow(NOW);
+    await subject.service.materialize(OWNER, subject.preferences, 'correlation');
+    expect(subject.created.get('EMOTION_CHECKIN_REMINDER:2026-09-24')).toMatchObject({
+      occurredAt: '2026-09-24T13:00:00.000Z',
+      expiresAt: '2026-09-24T17:00:00.000Z',
+    });
   });
 
   it('titles daily reminders with the owner-day variant and keeps the bodies', async () => {
@@ -298,6 +344,55 @@ describe('ReminderMaterializationService', () => {
   });
 });
 
+describe('ReminderMaterializationService.materializeAchievements', () => {
+  it('evaluates only achievements, before the reminder time, delivering per streakMilestone', async () => {
+    const subject = fixture(
+      preferences({
+        contentGroups: {
+          ...preferences().contentGroups,
+          journalReminder: false,
+          emotionCheckIn: false,
+          streakMilestone: false,
+        },
+      }),
+    );
+    subject.setNow(new Date('2026-09-24T02:00:00.000Z'));
+    subject.setAchievementResult(1);
+
+    await expect(
+      subject.service.materializeAchievements(OWNER, subject.preferences, 'correlation'),
+    ).resolves.toBe(1);
+    expect(subject.activityArgs).toEqual([[OWNER, 'Asia/Ho_Chi_Minh', 'correlation', true, true]]);
+    expect(subject.achievementCalls).toEqual([{ ownerId: OWNER, deliver: false }]);
+    expect(subject.attempts).toHaveLength(0);
+  });
+
+  it('applies the notification, in-app and quiet-hour gates before reading activity', async () => {
+    for (const blocked of [
+      preferences({ notificationsEnabled: false }),
+      preferences({ channels: { inApp: false, email: false, push: false } }),
+      preferences({
+        quietHours: { enabled: true, start: '19:00', end: '07:00', timeZone: 'Asia/Ho_Chi_Minh' },
+      }),
+    ]) {
+      const subject = fixture(blocked);
+      await expect(
+        subject.service.materializeAchievements(OWNER, subject.preferences, 'correlation'),
+      ).resolves.toBe(0);
+      expect(subject.activityReads()).toBe(0);
+      expect(subject.achievementCalls).toHaveLength(0);
+    }
+  });
+
+  it('fails closed when activity attribution does not match the local day', async () => {
+    const subject = fixture(preferences(), activity({ asOfLocalDate: '2026-09-23' }));
+    await expect(
+      subject.service.materializeAchievements(OWNER, subject.preferences, 'correlation'),
+    ).resolves.toBe(0);
+    expect(subject.achievementCalls).toHaveLength(0);
+  });
+});
+
 describe('ReminderMaterializationService.materializeSupportPlan', () => {
   const BEFORE_DUE = new Date('2026-09-24T12:59:00.000Z');
 
@@ -325,7 +420,8 @@ describe('ReminderMaterializationService.materializeSupportPlan', () => {
         kind: 'SUPPORT_PLAN_DAILY_REMINDER',
         title: 'Bạn có hoạt động trong kế hoạch hôm nay',
         body: 'Mở MentalBridge để xem kế hoạch hỗ trợ hôm nay.',
-        occurredAt: '2026-09-23T17:00:00.000Z',
+        occurredAt: '2026-09-24T13:00:00.000Z',
+        expiresAt: '2026-09-24T17:00:00.000Z',
         action: { type: 'OPEN_SUPPORT_PLAN' },
         source: 'CARE_SUPPORT_PLAN',
         sourceIdentity: 'SUPPORT_PLAN_DAILY_REMINDER:2026-09-24',

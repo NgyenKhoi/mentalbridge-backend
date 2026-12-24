@@ -96,9 +96,9 @@ class VoiceConsentControllerTests extends CareTestProperties {
 	@Test
 	void validatesVoiceCommandTypesUnknownFieldsVersionAndUuidIdempotency() throws Exception {
 		var owner = UUID.randomUUID();
-		var valid = "{\"consentVersion\":\"ai-voice-processing-capstone-v2\",\"granted\":true}";
+		var valid = "{\"consentVersion\":\"ai-voice-processing-capstone-v3\",\"granted\":true}";
 		for (var invalid : java.util.List.of("{}", valid.replace("true", "\"true\""),
-				valid.replace("true", "null"), valid.replace("capstone-v2", "capstone-v0"),
+				valid.replace("true", "null"), valid.replace("capstone-v3", "capstone-v0"),
 				valid.replace("}", ",\"ownerId\":\"injected\"}"), valid + " {}",
 				valid.replace("}", ",\"granted\":false}"), valid.replace("true", "1"))) {
 			var result = mvc.perform(post(PATH).with(user(owner)).header("Idempotency-Key", UUID.randomUUID())

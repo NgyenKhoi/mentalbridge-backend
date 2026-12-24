@@ -57,7 +57,7 @@ public class NativeActionOccurrenceService {
 		if (state.equals(occurrence.state())) return view(occurrence, now);
 		if (occurrence.version() != version) throw new ApiException(HttpStatus.PRECONDITION_FAILED,
 				"OCCURRENCE_VERSION_MISMATCH", "Occurrence version does not match If-Match");
-		if (!"ACTIVE".equals(plan.status()) || !"ACTIVE".equals(action.status())) {
+		if (!"ACTIVE".equals(plan.status()) || !action.acceptsEngagement(clock.instant())) {
 			throw conflict("SUPPORT_PLAN_NOT_ACTIVE", "Only an active plan action accepts new user engagement");
 		}
 		if (occurrence.localDate().isAfter(now.atZone(ZoneId.of(occurrence.timezone())).toLocalDate())) {
@@ -123,7 +123,7 @@ public class NativeActionOccurrenceService {
 		}
 		if (occurrence.version() != version) throw new ApiException(HttpStatus.PRECONDITION_FAILED,
 				"OCCURRENCE_VERSION_MISMATCH", "Occurrence version does not match If-Match");
-		if (!"ACTIVE".equals(plan.status()) || !"ACTIVE".equals(action.status())) {
+		if (!"ACTIVE".equals(plan.status()) || !action.acceptsEngagement(clock.instant())) {
 			throw conflict("SUPPORT_PLAN_NOT_ACTIVE", "Only an active plan action accepts new user engagement");
 		}
 		if ("CANCELLED".equals(occurrence.state())) {

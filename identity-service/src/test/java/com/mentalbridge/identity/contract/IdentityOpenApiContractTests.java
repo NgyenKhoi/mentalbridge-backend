@@ -22,6 +22,7 @@ class IdentityOpenApiContractTests {
 			"POST /api/v1/auth/email-verifications",
 			"POST /api/v1/auth/email-verification-requests",
 			"POST /api/v1/auth/login",
+			"POST /api/v1/auth/google",
 			"POST /api/v1/auth/refresh",
 			"POST /api/v1/auth/logout",
 			"POST /api/v1/auth/logout-all",
@@ -92,6 +93,7 @@ class IdentityOpenApiContractTests {
 			Map.entry("POST /api/v1/auth/email-verifications", Set.of("200", "400", "429")),
 			Map.entry("POST /api/v1/auth/email-verification-requests", Set.of("202", "400")),
 			Map.entry("POST /api/v1/auth/login", Set.of("200", "400", "401", "429")),
+			Map.entry("POST /api/v1/auth/google", Set.of("200", "400", "401", "403", "409", "503")),
 			Map.entry("POST /api/v1/auth/refresh", Set.of("200", "400", "401", "409", "429")),
 			Map.entry("POST /api/v1/auth/logout", Set.of("204", "400", "401")),
 			Map.entry("POST /api/v1/auth/logout-all", Set.of("204", "401")),
@@ -103,7 +105,7 @@ class IdentityOpenApiContractTests {
 			Map.entry("GET /internal/v1/accounts/{accountId}/verified-email", Set.of("200", "401", "404")),
 			Map.entry("GET /api/v1/admin/accounts", Set.of("200", "400", "401", "403")),
 			Map.entry("GET /api/v1/admin/accounts/summary", Set.of("200", "401", "403")),
-			Map.entry("GET /api/v1/admin/accounts/{accountId}", Set.of("200", "401", "403", "404")),
+			Map.entry("GET /api/v1/admin/accounts/{accountId}", Set.of("200", "400", "401", "403", "404")),
 			Map.entry("PUT /api/v1/admin/accounts/{accountId}/state", Set.of("200", "400", "401", "403", "404", "409", "412")),
 			Map.entry("GET /api/v1/admin/audit-events", Set.of("200", "400", "401", "403")),
 			Map.entry("GET /api/v1/admin/audit-events/export", Set.of("200", "400", "401", "403")),
@@ -183,6 +185,10 @@ class IdentityOpenApiContractTests {
 		assertThat(summaryRoles.getMaxItems()).isEqualTo(1);
 		assertThat(detailRoles.getMaxItems()).isEqualTo(1);
 		assertThat(registrationActor.getEnum()).extracting(Object::toString).containsExactly("USER", "SPECIALIST");
+		var googleRequest = result.getOpenAPI().getComponents().getSchemas().get("GoogleSignInRequest");
+		var googleActor = (Schema<?>) googleRequest.getProperties().get("actorType");
+		assertThat(googleActor.getEnum()).extracting(Object::toString).containsExactly("USER", "SPECIALIST");
+		assertThat(googleRequest.getRequired()).doesNotContain("actorType");
 		assertThat(retentionJobStatusSource.getEnum()).extracting(Object::toString).containsExactly(
 				"IDENTITY_POLICY_CATALOG", "IDENTITY_EXECUTION_RECORD", "NO_AUTHORITATIVE_SIGNAL");
 		assertThat(retentionJobStatus.getDescription()).contains("does not by itself mean retries are exhausted");

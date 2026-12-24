@@ -5,7 +5,7 @@ requests. Configure `IDENTITY_SERVICE_BASE_URL` and the dedicated
 `COMMUNITY_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN`; the read uses 250 ms connect
 and 750 ms response defaults, no retry, no ACTIVE cache, and fails closed.
 
-`community-service` is the independent Spring Boot owner for the Community bounded context. MB-574 adds authenticated newest-first feed, topic catalogue, and post detail reads. MB-575 adds personal-story lifecycle operations, MB-581 adds the owner-scoped display profile, MB-576 adds bounded owner-only image and short-video upload lifecycle operations, MB-578 adds reports, personal hide/block controls, and auditable administration, MB-579 adds supportive reactions and owner-private bookmarks, MB-580 publishes minimized interaction facts through a transactional outbox, MB-614 adds one optional stable Content-owned Resource reference per post, MB-615 adds one explicit non-clinical sensitive-content warning per post, and MB-616 adds an owner-private saved-post collection.
+`community-service` is the independent Spring Boot owner for the Community bounded context. MB-574 adds authenticated newest-first feed, topic catalogue, and post detail reads. MB-575 adds personal-story lifecycle operations, MB-581 adds the owner-scoped display profile, MB-576 adds bounded owner-only image and short-video upload lifecycle operations, MB-578 adds reports, personal hide/block controls, and auditable administration, MB-579 adds supportive reactions and owner-private bookmarks, MB-580 publishes minimized interaction facts through a transactional outbox, MB-614 adds one optional stable Content-owned Resource reference per post, MB-615 adds one explicit non-clinical sensitive-content warning per post, and MB-616 adds an owner-private saved-post collection. A moderator `REMOVE` of a visible post also writes one `POST_REMOVED` interaction fact for the author in the same transaction (no actor, reason, reporter or moderator identity; deduplicated per post version).
 
 ## Runtime
 
@@ -143,8 +143,8 @@ Copy `.env.example` to `.env` for local development. Real environment variables 
 | `CLOUDINARY_API_SECRET` | yes | Cloudinary signing credential |
 | `CLOUDINARY_TIMEOUT_SECONDS` | no | Bounded Admin API request/connect timeout; defaults to 5 seconds |
 | `COMMUNITY_MEDIA_MAX_IMAGE_BYTES` | no | Maximum image upload size; defaults to 10 MiB |
-| `COMMUNITY_MEDIA_MAX_VIDEO_BYTES` | no | Maximum video upload size; defaults to 50 MiB |
-| `COMMUNITY_MEDIA_MAX_VIDEO_DURATION_SECONDS` | no | Maximum verified video duration; defaults to 60 seconds |
+| `COMMUNITY_MEDIA_MAX_VIDEO_BYTES` | no | Maximum video upload size; defaults to 100 MiB |
+| `COMMUNITY_MEDIA_MAX_VIDEO_DURATION_SECONDS` | no | Maximum verified video duration; defaults to 600 seconds (10 minutes) |
 | `COMMUNITY_MEDIA_UPLOAD_INTENT_TTL` | no | Signed upload window as a Spring duration; defaults to `10m` |
 | `COMMUNITY_MEDIA_ORPHAN_RETENTION` | no | Retention before unattached finalized media expires; defaults to `24h` |
 | `COMMUNITY_MEDIA_CLEANUP_INTERVAL` | no | Scheduled cleanup cadence; defaults to `1h` |
@@ -306,3 +306,18 @@ archival. Deployment requires additive owner migration 0025 and the existing
 Community chat encryption key ring plus friendship/chat feature flags; no new
 provider credentials. Pages are bounded to 10 results. Web consumer:
 frontend/mentalbridge/ features/community, `/community/groups`.
+
+## Community notify fixes (chat avatars, invite accepted, report notices)
+
+Chat peers (`community-chat-v1.json` `Peer`, websocket `peer`) now carry the
+optional `avatarPreset` and `avatarImage` the feed author already exposes.
+Accepting a group invitation publishes a recipient-specific
+`GROUP_INVITATION_ACCEPTED` chat fact to the inviter (target = invitation,
+actor = the member who accepted); the notification-authorization endpoint
+checks the invitation is `ACCEPTED`, its membership is current and the actor is
+still visible to the inviter. Declines publish nothing. A new report writes a
+`REPORT_RECEIVED` interaction fact for the reporter; the first moderation action
+on the target writes one `REPORT_ACTIONED` (hide, remove, restrict, sensitive
+warning) or `REPORT_DISMISSED` (no action) fact per report. Report facts carry no
+reason, details, author or moderator identity. No migration; deploy
+realtime-service and content-notification-service before community-service.

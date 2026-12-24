@@ -4,7 +4,9 @@ Prospective MB-806 consent amendment: [ADR 0050 / MB-TWO-LEVEL-AI-CONSENT-001](0
 narrows existing current `AI_PROCESSING` v2 grants to L1 conversation and requires
 new dependent `AI_CONTEXT_PROCESSING` v1 for personal sources, analysis and
 accompaniment. Historical notices/decisions remain immutable. Voice retains L1
-plus its separate unchanged Voice v2 grant and eligible empty-kind Text handoff.
+plus its separate Voice grant and eligible empty-kind Text handoff. The
+fixui-1218 amendment below prospectively advances Voice v2 to v3 and expands
+only the bounded context budgets.
 
 
 - Decision ID: `MB-TEXT-VOICE-HANDOFF-001`
@@ -74,3 +76,51 @@ voice-only action. Session `contextMode` confirms preparation, not model use.
 This decision authorizes implementation, not a new live campaign, staging or
 merge. Recording, transcript persistence, content logging and exports remain
 off. Provider routing, quota ceilings and safety decisions are unchanged.
+
+## Voice write-back amendment (owner decision 2026-11-25)
+
+Amends the "transcript persistence remains off" clause above for handed-off
+calls only. When a Voice session that consumed a Text handoff ends (user end,
+expiry, failure or revocation), Journal appends the pairs spoken in that call,
+in order, to the same owner's unexpired source conversation. Each user
+transcript and Mầm reply becomes a normal encrypted Text message (same envelope
+and AAD) marked `channel: VOICE`; the handed-off Text pairs are not copied
+again. A safety response is written as spoken, like Text. The append is
+fenced once per `voiceSessionId`, respects the 400-message bound and never
+crosses owners. Voice-only calls persist nothing. Voice metadata collections,
+logs, replay snapshots and events still carry no transcript. The source
+conversation reference stays in process RAM; a restart before the call ends
+loses the RAM pairs, so nothing is written (no database content fallback).
+Migration 024 adds the optional `channel` and `voiceSessionId` message fields.
+
+## fixui-1218 context budget and consent amendment (owner decision 2026-12-18)
+
+This prospective amendment supersedes the two-pair / 1,200-byte handoff and
+four-pair / 2,000-byte shared context clauses above. Journal/AI now selects the
+latest **four** complete adjacent eligible USER/ASSISTANT pairs within **4,000
+UTF-8 bytes including JSON framing**. A conversation with three pairs around
+1.9 KB is handed off whole. Selection still stops at an unsafe, incomplete or
+oversized pair without skipping backward to an older topic or generating a summary.
+
+Selected Text and current-call pairs share **eight pairs / 6,000 UTF-8 bytes**.
+The byte calculation includes JSON framing, the current input and the existing
+128-byte reserve. Oldest selected Text is removed first; once exhausted, oldest
+current-call pairs are removed. Existing runtime input-token authorization and
+provider limits remain independently authoritative and do not increase.
+
+Care publishes immutable `ai-voice-processing-capstone-v3`, next to unchanged
+v1/v2 notices. Its Vietnamese disclosure says “tối đa bốn cặp tin nhắn gần đây”.
+Every caller, including voice-only users with a prior v2 grant, must explicitly
+accept v3 once before further Voice access; effective L1 remains separately
+required and L2 never broadens Voice sources. V1/v2 decisions remain immutable,
+non-current and eligible only for exact idempotent replay; changed-version key
+reuse remains a conflict, and fresh historical-version writes are rejected.
+Journal/AI eligibility, fresh Care authorization and handoff tickets require v3.
+
+This expands only the bounded context allowance. Existing opt-in choice, source
+exclusions, ownership, snapshot binding, ticket lifetime and single consumption,
+RAM purge, write-back amendment, quotas, retention, provider routing, safety
+and rollout authority are unchanged. Deploy coordinated Care and Journal/AI
+contracts before the web consumer, which syncs both contracts and updates its
+Voice consent constant and copy. No database shape change or migration is needed:
+consent decisions already store a version string and notices live in resources.

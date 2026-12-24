@@ -1111,10 +1111,14 @@ describe('Database Integration', () => {
         '9_update_mb603_resource_wellbeing_summaries.sql',
         '10_align_mb603_timed_practice_duration.sql',
         '11_record_mb603_source_content_hashes.sql',
+        '12_seed_safety_directory_reviewed_inventory.sql',
+        '13_seed_safety_directory_district_aliases.sql',
       ]) {
         const sql = readFileSync(join(__dirname, '../../../migrations/review1', migration), 'utf8');
         await pool.query(sql);
         if (
+          migration === '12_seed_safety_directory_reviewed_inventory.sql' ||
+          migration === '13_seed_safety_directory_district_aliases.sql' ||
           migration === '6_seed_mb556_reviewed_resource_catalogue.sql' ||
           migration === '7_seed_mb603_resource_experience.sql' ||
           migration === '9_update_mb603_resource_wellbeing_summaries.sql' ||
@@ -1291,6 +1295,23 @@ describe('Database Integration', () => {
         resource_104_version: '0',
         resource_104_source_organization: null,
       });
+
+      // Real inventory imports unreviewed and inactive; only an ADMIN review publishes it.
+      const inventory = await pool.query<{ province_code: string; count: string }>(
+        `SELECT c.province_code, count(*)::text AS count
+         FROM safety_directory_entry e
+         JOIN safety_directory_coverage c ON c.entry_id = e.id
+         WHERE e.seed_key LIKE 'safety-directory-vn-20261217-%'
+           AND NOT e.active AND e.reviewed_at IS NULL AND e.verified_at IS NULL
+           AND e.source_reference LIKE 'https://%'
+         GROUP BY c.province_code
+         ORDER BY c.province_code`,
+      );
+      expect(inventory.rows).toEqual([
+        { province_code: '01', count: '5' },
+        { province_code: '48', count: '2' },
+        { province_code: '79', count: '4' },
+      ]);
     });
 
     it('materializes seven same-week dates without creating Bingo boards', async () => {
@@ -2940,11 +2961,11 @@ describe('Database Integration', () => {
       } as unknown as DatabaseService;
       const repository = new NotificationRepository(database);
       const owner = '12000000-0000-4000-8000-000000000001';
-      for (const [index, occurredAt] of [
-        '2026-09-26T01:00:00.000Z',
-        '2026-09-26T02:00:00.000Z',
-        '2026-09-26T03:00:00.000Z',
-      ].entries()) {
+      // Relative to now: the retention check caps expires_at at created_at + 90 days, so fixed dates expire.
+      const hour = 3_600_000;
+      for (const [index, occurredAt] of [3, 2, 1]
+        .map((hours) => new Date(Date.now() - hours * hour).toISOString())
+        .entries()) {
         await pool.query(
           `INSERT INTO notification
              (recipient_id, category, title, body, occurred_at, source, source_identity,
@@ -3668,7 +3689,7 @@ describe('Database Integration', () => {
       ).toBeNull();
     });
 
-    it('journey reads the latest board without materializing, replacing, or syncing it', async () => {
+    it('journey uses Care day after a pause and reads the latest board without changing it', async () => {
       const f = await fixture(2);
       await f.repository.syncPlanBingo(f.owner, weekStart, timeZone, {
         ...f.projection,
@@ -3683,11 +3704,14 @@ describe('Database Integration', () => {
           supportPlanId: randomUUID(),
           version: 1,
           status: 'ACTIVE',
-          activatedAt: '2026-10-19T00:00:00Z',
+          activatedAt: '2026-10-01T00:00:00Z',
+          currentDay: 12,
           domains: ['ANXIETY_SYMPTOMS'],
           selectedResourceIds: f.resourceIds,
         },
       });
+      expect(journey?.planDay).toBe(12);
+      expect(journey?.planStage).toBe('MAINTENANCE');
       expect(journey?.bingo.map((item) => item.resourceId)).toEqual([f.resourceIds[1]]);
       const after = (
         await pool.query('SELECT * FROM resource_weekly_bingo WHERE owner_id = $1', [f.owner])

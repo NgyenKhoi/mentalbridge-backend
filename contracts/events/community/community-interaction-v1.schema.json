@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mentalbridge.local/contracts/events/community/community-interaction-v1.schema.json",
   "title": "Community interaction notification fact v1",
+  "description": "POST_REMOVED is a moderation fact for the post author: it targets the removed post and carries no member actor. REPORT_RECEIVED, REPORT_ACTIONED and REPORT_DISMISSED are moderation facts for the reporter (targetOwnerRoutingReference is the reporter, not the author): they target the reported post or comment, deep-link its post and carry no member actor. Every other kind requires actorCommunityProfileId.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "eventId",
     "schemaVersion",
-    "actorCommunityProfileId",
     "targetOwnerRoutingReference",
     "targetType",
     "targetId",
@@ -23,7 +23,7 @@
     "targetType": { "enum": ["POST", "COMMENT"] },
     "targetId": { "type": "string", "format": "uuid" },
     "interactionKind": {
-      "enum": ["COMMENT", "REPLY", "SUPPORT", "RELATE", "THANK_YOU", "LIKE", "EMPATHY", "CHEER", "GROWTH"]
+      "enum": ["COMMENT", "REPLY", "SUPPORT", "RELATE", "THANK_YOU", "LIKE", "EMPATHY", "CHEER", "GROWTH", "POST_REMOVED", "REPORT_RECEIVED", "REPORT_ACTIONED", "REPORT_DISMISSED"]
     },
     "occurredAt": { "type": "string", "format": "date-time" },
     "deepLink": {
@@ -35,5 +35,18 @@
         "postId": { "type": "string", "format": "uuid" }
       }
     }
-  }
+  },
+  "if": {
+    "required": ["interactionKind"],
+    "properties": { "interactionKind": { "enum": ["POST_REMOVED", "REPORT_RECEIVED", "REPORT_ACTIONED", "REPORT_DISMISSED"] } }
+  },
+  "then": {
+    "not": { "required": ["actorCommunityProfileId"] },
+    "if": {
+      "required": ["interactionKind"],
+      "properties": { "interactionKind": { "const": "POST_REMOVED" } }
+    },
+    "then": { "properties": { "targetType": { "const": "POST" } } }
+  },
+  "else": { "required": ["actorCommunityProfileId"] }
 }

@@ -330,7 +330,8 @@ class CareLiquibaseMigrationTests extends CareTestProperties {
 				from information_schema.columns
 				where table_schema = 'public' and table_name = 'anonymous_assessment_session'
 				""").query(String.class).list();
-		assertThat(sessionColumns).doesNotContain("user_id", "account_id", "claimed_by_user_id");
+		assertThat(sessionColumns).doesNotContain("user_id", "account_id")
+				.contains("claimed_by_user_id", "claimed_at", "claimed_screening_episode_id");
 	}
 
 	@Test

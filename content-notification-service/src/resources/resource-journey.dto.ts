@@ -21,6 +21,7 @@ export const ResourceJourneyRequestSchema = z
         version: z.number().int().min(1),
         status: z.literal('ACTIVE'),
         activatedAt: z.iso.datetime({ offset: true }),
+        currentDay: z.number().int().min(1).max(14).optional(),
         domains: z
           .array(z.enum(['DEPRESSIVE_SYMPTOMS', 'ANXIETY_SYMPTOMS']))
           .min(1)

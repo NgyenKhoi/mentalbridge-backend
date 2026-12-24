@@ -43,7 +43,7 @@ validation. The effective snapshot reads both streams at repeatable-read isolati
 | --- | --- |
 | `id` | Immutable UUID used to cite this exact consent decision in audit and REST results. |
 | `user_id` | Care-owned user profile that made the consent decision. |
-| `consent_type` | Stable independent platform-consent category. The generic API exposes `PRIVACY_POLICY`, `AI_PROCESSING` (L1 active conversation, current v2 grants remain valid) and `AI_CONTEXT_PROCESSING` (new L2 personal-context processing, v1). L2 requires effective L1; no L1 grant implies L2. `AI_VOICE_PROCESSING` retains its separate voice API and immutable v2 disclosure and requires L1 plus Voice, without L2. Research/marketing remain unavailable; specialist access uses a separate scoped grant. |
+| `consent_type` | Stable independent platform-consent category. The generic API exposes `PRIVACY_POLICY`, `AI_PROCESSING` (L1 active conversation, current v2 grants remain valid) and `AI_CONTEXT_PROCESSING` (new L2 personal-context processing, v1). L2 requires effective L1; no L1 grant implies L2. `AI_VOICE_PROCESSING` retains its separate voice API and immutable v3 disclosure (v1/v2 historical) and requires L1 plus Voice, without L2. Research/marketing remain unavailable; specialist access uses a separate scoped grant. |
 | `policy_version` | Exact approved policy text/version accepted or refused so the decision remains reproducible. |
 | `granted` | Authoritative explicit decision value; false records a refusal or withdrawal. Raw true is not effective authorization: the latest decision must use the current version, and L2 additionally depends on effective L1. |
 | `evidence` | Minimized JSON object such as approved channel or document hash; never raw health content. |
@@ -54,7 +54,7 @@ validation. The effective snapshot reads both streams at repeatable-read isolati
 
 ### `public.anonymous_assessment_session`
 
-Short-lived isolated authorization context for a guest assessment. The table intentionally has no user/account/claim field, so registration cannot silently attach its result.
+Short-lived isolated authorization context for a guest assessment. Registration never attaches its result silently; only the explicit user-initiated claim (migration `038-anonymous-session-claim.sql`) records a claim, after copying the results through the authenticated assessment path.
 
 | Field | Purpose |
 | --- | --- |
@@ -63,6 +63,9 @@ Short-lived isolated authorization context for a guest assessment. The table int
 | `expires_at` | Effective UTC access deadline: 30 minutes after the latest valid activity, capped at two hours after `created_at` for controlled Capstone use. |
 | `closed_at` | Optional UTC instant the session was invalidated before expiry. |
 | `created_at` | Immutable UTC creation instant used to validate the expiry interval. |
+| `claimed_by_user_id` | Optional Care account that explicitly claimed the session; set once, together with `claimed_at`, `claimed_screening_episode_id` and `closed_at`. Blocks a claim by another account. |
+| `claimed_at` | Optional UTC instant of the explicit claim. |
+| `claimed_screening_episode_id` | Optional screening episode that received the claimed copies; lets a retried claim return the same outcome. |
 
 ### `public.questionnaire_definition`
 
@@ -474,11 +477,11 @@ concurrent guards for one draft and one official current plan per owner.
 | `cycle_started_on` | Nullable activation local date for the current proposal cycle. Null in a draft; explicit continuation replaces it with today's local date without changing plan activation history. |
 | `cycle_paused_days` | Nullable nonnegative accumulated whole local-date pause intervals for the current proposal cycle. Resume or terminal closure accumulates the current interval; continuation resets it to zero. |
 | `cycle_paused_on` | Nullable local start date of an ongoing pause. Read-time cycle math adds elapsed local days without writing; resume/terminal closure clears it. No health text is stored. |
-| `action_count` | Native v3 action count, constrained to 1..20; fixed to zero for v2. |
+| `action_count` | Native v3 current admitted action count, constrained to 1..20; ended action history is retained separately; fixed to zero for v2. |
 | `evaluation_policy_version` / `evaluated_at` | Exact current-compatible Care evaluation policy and original UTC evaluation instant. |
 | `selection_policy_version` | Deterministic v2 Care composition version, fixed to `mb-support-plan-selection-v1`; null for v3. |
 | `resource_policy_version` / `resources_resolved_at` | Exact v2 Content eligibility policy and UTC resolution instant used before the Care transaction; both null for v3. |
-| `personalization_id` / `personalization_revision` / `personalization_schema_version` | Optional exact immutable preference revision snapshotted when the plan draft was composed. Later preference changes never rewrite this reference or the active plan. |
+| `personalization_id` / `personalization_revision` / `personalization_schema_version` | Optional exact immutable preference revision snapshotted at composition, or most recently applied by the explicit mid-cycle preference-refresh command. Saving preferences alone never rewrites this reference or the active plan. Kept action and occurrence admission provenance retains its original revision. |
 | `checklist_provenance` | Nullable owner-only JSONB object, native model 3 only. Care persists the confirmed draft's immutable `symptomMapping`: exact summary/report ID and source revision, period, catalog/map revisions, complete sorted selections, and bounded resource-specific reasons including slot/resource/version/publication/role/eligibility-policy tuples. Care validates the closed mapping shape and approved slot map before storage/revalidation; the database enforces the native object envelope. It authorizes only those retained mapped tuples for template revalidation and never overrides fresh Content eligibility. It is excluded from logs, events, AI/specialist context and Content's minimized current-plan resource-action projection. Null on ordinary and historical plans; no backfill. |
 | `entitlement_package` / `entitlement_source` | Authoritative `PLUS`/`PREMIUM` and `DEMO`/`PAID` provenance returned by Consultation; never inferred from JWT/client state. |
 | `entitlement_policy_version` / `entitlement_version` / `entitlement_decided_at` | Exact Consultation read-model version and UTC decision evidence that admitted creation. |
@@ -898,3 +901,18 @@ Append-only content-free access facts. It stores actor, action, allowed/denied o
 ### `public.consultation_brief_ai_draft_job`
 
 Owner-private asynchronous AI suggestion state. `brief_version`, `support_evaluation_id`, `source_set_version`, and the request fingerprint bind the result to one exact saved draft. The nullable consent, entitlement, routing, provider, model, prompt, and schema fields record the successful provider decision. New MB-806 suggestions cite effective L2 `ai-context-processing-capstone-v1` in `consent_policy_version`; historical v2 provenance remains unchanged. Enqueue and every worker attempt require effective L2; denied work retains `CONSENT_REQUIRED` without a suggestion. A local consent database outage fails closed through the existing `PROVIDER_UNAVAILABLE` worker reason (enqueue returns `503 CONSENT_UNAVAILABLE`). Suggested situation/goals exist only for `SUCCEEDED`; terminal failures retain a reason without generated content. Brief deletion marks jobs `SOURCE_DELETED` and clears both suggestion fields. The table contains no raw Journal content, screening answers, chat, diagnosis, or private specialist notes.
+
+
+### Mid-cycle preference refresh (2026-12-05)
+
+No schema migration: `support_plan.personalization_*` records the applied exact
+revision. `support_plan.action_count` counts the current admitted set while ended
+action rows remain historical. `support_plan_action.ended_at` may be tomorrow's
+plan-local midnight, allowing today's existing occurrence until cutover.
+Cycle fields, focuses, evaluation and terminal occurrence evidence are preserved.
+
+`support_plan_schedule_command` also records this aggregate command. Its hash
+includes the command namespace, plan ID, expected version and preference revision;
+`action_id` anchors an existing action, both resulting-schedule fields are null,
+and `resulting_plan_version` identifies the one accepted plan change. Ownership,
+owner locking, cross-ledger key conflicts and replay semantics are unchanged.

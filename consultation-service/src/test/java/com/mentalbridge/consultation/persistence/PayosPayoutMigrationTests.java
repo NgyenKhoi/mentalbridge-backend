@@ -64,6 +64,12 @@ class PayosPayoutMigrationTests extends ConsultationTestProperties {
 				assertThat(isolated.sql("select * from specialist_payout_attempt where id=:id")
 						.param("id", attempt).query().singleRow()).containsAllEntriesOf(beforeAttempt)
 						.containsEntry("provider_transfer_reference", null);
+				assertThat(isolated.sql("select requested_amount_minor from specialist_payout where id=:id")
+						.param("id",payout).query().singleRow()).containsEntry("requested_amount_minor",null);
+				assertThat(isolated.sql("select count(*) from pg_constraint where conrelid='specialist_payout'::regclass and conname='uq_specialist_payout_day'")
+						.query(Long.class).single()).isZero();
+				assertThat(isolated.sql("select count(*) from pg_indexes where schemaname=:schema and indexname='uq_specialist_payout_item_active_earning'")
+						.param("schema",schema).query(Long.class).single()).isZero();
 				var applied = isolated.sql("select * from databasechangelog order by orderexecuted").query().listOfRows();
 				liquibase.validate();
 				liquibase.update(new Contexts(), new LabelExpression());

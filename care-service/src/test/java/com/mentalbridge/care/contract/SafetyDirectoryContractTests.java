@@ -17,7 +17,7 @@ import io.swagger.v3.parser.core.models.ParseOptions;
  * These tests verify that the care-service-v1.yaml contract:
  *   - exposes the lookup endpoint as public (no auth)
  *   - mandates synchronous fallback fields on every response
- *   - uses truthful area wording with no nearest/coordinates claim
+ *   - distinguishes opt-in location wording from area wording
  *   - includes UNAVAILABLE as a Care-only state absent from Content
  *   - treats the trigger as presentation provenance, not a risk label
  *
@@ -72,7 +72,7 @@ class SafetyDirectoryContractTests {
 	}
 
 	@Test
-	void lookupResponseFallbackCopyIsConstantAndContainsNoNearestOrCoordinateClaim() {
+	void lookupResponseKeepsConstantFallbackCopyAndSupportsOptInLocationWording() {
 		var contract = Path.of("..", "contracts", "openapi", "care-service-v1.yaml").toAbsolutePath();
 		var openApi = new OpenAPIV3Parser().readLocation(contract.toUri().toString(), null, null).getOpenAPI();
 
@@ -80,13 +80,8 @@ class SafetyDirectoryContractTests {
 		var properties = response.getProperties();
 
 		var areaWording = (Schema<?>) properties.get("areaWording");
-		assertThat(areaWording.getConst())
-				.as("areaWording must be the constant approved Vietnamese text")
-				.isEqualTo("Cơ sở trong khu vực đã chọn");
-		assertThat(areaWording.getConst().toString())
-				.as("areaWording must not claim nearest-distance proximity")
-				.doesNotContainIgnoringCase("gần nhất")
-				.doesNotContainIgnoringCase("nearest");
+		assertThat(areaWording.getEnum().stream().map(Object::toString).toList())
+				.containsExactly("Cơ sở trong khu vực đã chọn", "Cơ sở gần vị trí bạn chia sẻ");
 
 		var safetyGuidance = (Schema<?>) properties.get("safetyGuidance");
 		assertThat(safetyGuidance.getConst())
@@ -145,20 +140,23 @@ class SafetyDirectoryContractTests {
 	}
 
 	@Test
-	void entrySchemaRequiresProvenanceFieldsAndForbidsCoordinatesOrDistanceClaims() {
+	void entrySchemaRequiresProvenanceAndAllowsNullableDistanceAndFacilityLocation() {
 		var contract = Path.of("..", "contracts", "openapi", "care-service-v1.yaml").toAbsolutePath();
 		var openApi = new OpenAPIV3Parser().readLocation(contract.toUri().toString(), null, null).getOpenAPI();
 
 		var entry = openApi.getComponents().getSchemas().get("CareSafetyDirectoryEntry");
 		assertThat(entry).as("CareSafetyDirectoryEntry schema must exist").isNotNull();
+		assertThat(entry.getProperties()).containsKey("distanceKm");
 		assertThat(entry.getRequired())
 				.as("entry must mandate identity, contact, coverage, and provenance fields")
 				.contains("directoryEntryId", "name", "type", "phone", "address",
 						"coverage", "sourceName", "sourceReference", "reviewedAt", "verifiedAt");
 		assertThat(entry.getProperties().keySet())
-				.as("entry must not expose coordinates, distance, or nearest-proximity fields")
+				.as("facility coordinates live only under the optional location object (ADR 0056)")
+				.contains("location")
 				.doesNotContain("latitude", "longitude", "coordinates", "distance",
-						"distanceMeters", "nearest", "location");
+						"distanceMeters", "nearest");
+		assertThat(entry.getRequired()).doesNotContain("location");
 	}
 
 	@Test
@@ -166,7 +164,7 @@ class SafetyDirectoryContractTests {
 		var contract = Path.of("..", "contracts", "openapi", "care-service-v1.yaml").toAbsolutePath();
 		var openApi = new OpenAPIV3Parser().readLocation(contract.toUri().toString(), null, null).getOpenAPI();
 
-		var request = openApi.getComponents().getSchemas().get("CareSafetyDirectoryLookupRequest");
+		Schema<?> request = openApi.getComponents().getSchemas().get("CareSafetyDirectoryLookupRequest");
 		assertThat(request).as("CareSafetyDirectoryLookupRequest schema must exist").isNotNull();
 		assertThat(request.getRequired())
 				.as("trigger is always required")
@@ -179,7 +177,14 @@ class SafetyDirectoryContractTests {
 								s -> assertThat(s.getBooleanSchemaValue()).isEqualTo(Boolean.FALSE)));
 		assertThat(request.getProperties().keySet())
 				.as("request allows only approved location fields — no raw coordinates or geolocation")
-				.containsExactlyInAnyOrder("trigger", "provinceCode", "districtCode", "manualLocation")
+				.containsExactlyInAnyOrder("trigger", "provinceCode", "districtCode", "manualLocation", "nearLocation")
 				.doesNotContain("latitude", "longitude", "coordinates", "geoLocation", "ipAddress");
+		assertThat(request.getOneOf()).hasSize(3);
+		assertThat(request.getOneOf().stream().flatMap(s -> s.getRequired().stream()).distinct().toList())
+				.containsExactlyInAnyOrder("trigger", "provinceCode", "manualLocation", "nearLocation");
+		Schema<?> location = openApi.getComponents().getSchemas().get("CareSafetyDirectoryLocation");
+		assertThat(location.getRequired()).containsExactlyInAnyOrder("latitude", "longitude");
+		assertThat(location.getProperties().get("latitude").getMinimum()).isEqualByComparingTo("-90");
+		assertThat(location.getProperties().get("longitude").getMaximum()).isEqualByComparingTo("180");
 	}
 }

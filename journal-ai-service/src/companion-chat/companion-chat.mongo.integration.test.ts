@@ -437,7 +437,7 @@ void test("persists encrypted quota-governed AI Companion conversations with rea
           )
           .findOne({ ownerAccountId: otherOwnerId })
       )?.usedTokens ?? 0;
-    configuration.CHAT_PREMIUM_DAILY_TOKEN_BUDGET = premiumUsed + 25_000;
+    configuration.CHAT_PREMIUM_DAILY_TOKEN_BUDGET = premiumUsed + 27_000;
     rendezvous = [];
     const tokenAttempts = await Promise.all(
       ["0001", "0002"].map((suffix) =>
@@ -1382,6 +1382,67 @@ void test("persists encrypted quota-governed AI Companion conversations with rea
         titleForMessage = null;
       },
     );
+    await t.test(
+      "opening commits one encrypted assistant answer and one quota success",
+      async () => {
+        providerFails = false;
+        consentAuthorized = true;
+        contextAuthorized = true;
+        plan = "FREE";
+        now = new Date("2026-10-02T12:00:00.000Z");
+        const openingOwner = "99999999-9999-4999-8999-999999999999";
+        const openingAuthorization = {
+          Authorization: `Bearer ${await tokenFor(openingOwner)}`,
+        };
+        const created = await request(server)
+          .post("/api/v1/ai-companion/conversations")
+          .set(openingAuthorization)
+          .send({ opening: "FROM_RESULT" })
+          .expect(201);
+        const body = created.body as {
+          conversationId: string;
+          context: { sources: { screening: boolean } };
+          messages: { role: string; suggestion: unknown }[];
+        };
+        assert.equal(body.context.sources.screening, true);
+        assert.equal(body.messages.length, 1);
+        assert.ok(body.messages[0]);
+        assert.equal(body.messages[0].role, "ASSISTANT");
+        assert.equal(body.messages[0].suggestion, null);
+        const persisted = await database
+          .collection("ai_companion_conversations")
+          .findOne({ _id: body.conversationId as never });
+        assert.ok(persisted);
+        assert.equal((persisted.messages as unknown[]).length, 1);
+        assert.equal(
+          JSON.stringify(persisted).includes("Phản hồi tổng hợp"),
+          false,
+        );
+        const quota = await database
+          .collection("ai_companion_quota_ledgers")
+          .findOne({ ownerAccountId: openingOwner });
+        assert.ok(quota);
+        assert.equal(quota.successfulAnswers, 1);
+        titleForMessage = () => "Chuyện của mình";
+        await request(server)
+          .post(
+            `/api/v1/ai-companion/conversations/${body.conversationId}/messages`,
+          )
+          .set(openingAuthorization)
+          .set("Idempotency-Key", "mam-guide-first-user-message-0001")
+          .send({ message: "Tớ thấy mệt" })
+          .expect(201);
+        const detail = await request(server)
+          .get(`/api/v1/ai-companion/conversations/${body.conversationId}`)
+          .set(openingAuthorization)
+          .expect(200);
+        assert.equal(
+          (detail.body as { title: string }).title,
+          "Chuyện của mình",
+        );
+        titleForMessage = null;
+      },
+    );
   } finally {
     await app.close();
     if (externalUri) await database.dropDatabase();
@@ -1480,6 +1541,102 @@ void test("migration 017 accepts an encrypted suggestion, rejects a plaintext on
     if (externalUri) await database.dropDatabase();
     await client.close();
     await mongo?.stop();
+  }
+});
+
+void test("migration 027 preserves legacy bytes, persists safety replies and guards rollback", async () => {
+  const safetyMigration =
+    require("../../migrations/027_companion_message_safety_reply.cjs") as {
+      up(database: unknown): Promise<void>;
+      down(database: unknown): Promise<void>;
+    };
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const client = new MongoClient(mongo.getUri());
+  const database = client.db("companion_safety_reply_migration_integration");
+  try {
+    for (const migration of migrations) await migration.up(database);
+    for (const filename of [
+      "023_companion_memory_note.cjs",
+      "024_companion_voice_message_channel.cjs",
+    ]) {
+      const migration = require(`../../migrations/${filename}`) as {
+        up(database: unknown): Promise<void>;
+      };
+      await migration.up(database);
+    }
+    const now = new Date();
+    const conversation: Conversation = {
+      _id: randomUUID(),
+      ownerAccountId: randomUUID(),
+      title: "Cuộc trò chuyện mới",
+      context: {
+        sources: {
+          plan: false,
+          diary: false,
+          screening: false,
+          resourceIds: [],
+        },
+        updatedAt: now,
+      },
+      messages: [
+        {
+          messageId: randomUUID(),
+          role: "ASSISTANT",
+          content: {
+            ciphertext: Buffer.from("sealed"),
+            iv: Buffer.alloc(12, 1),
+            tag: Buffer.alloc(16, 2),
+            algorithm: "AES-256-GCM",
+            keyId: "single-key",
+          },
+          createdAt: now,
+          route: null,
+          contextKinds: [],
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+    };
+    const conversations = database.collection<Conversation>(
+      "ai_companion_conversations",
+    );
+    const filter = { _id: conversation._id };
+    await conversations.insertOne(conversation);
+    const before = await conversations.findOne(filter);
+    assert.ok(before);
+    const legacyBytes = BSON.serialize(before);
+    await safetyMigration.up(database);
+    const after = await conversations.findOne(filter);
+    assert.ok(after);
+    assert.deepEqual(BSON.serialize(after), legacyBytes);
+    await conversations.updateOne(filter, {
+      $set: { "messages.0.safetyReply": true },
+    });
+    assert.equal(
+      (await conversations.findOne(filter))?.messages[0]?.safetyReply,
+      true,
+    );
+    await assert.rejects(
+      conversations.updateOne(filter, {
+        $set: { "messages.0.safetyReply": false },
+      }),
+      /validation/u,
+    );
+    await assert.rejects(safetyMigration.down(database), /Cannot remove/u);
+    await conversations.updateOne(filter, {
+      $unset: { "messages.0.safetyReply": "" },
+    });
+    await safetyMigration.down(database);
+    await assert.rejects(
+      conversations.updateOne(filter, {
+        $set: { "messages.0.safetyReply": true },
+      }),
+      /validation/u,
+    );
+  } finally {
+    await client.close();
+    await mongo.stop();
   }
 });
 

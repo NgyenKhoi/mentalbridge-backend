@@ -139,6 +139,7 @@ class SupportPlanProposalCycleIntegrationTests extends CareTestProperties {
 		var paused = detail(user, plan);
 		assertThat(paused.path("cycle").path("pausedDays").asInt()).isEqualTo(3);
 		assertThat(paused.path("cycle").path("currentDay").asInt()).isEqualTo(2);
+		assertThat(resourceDay(user)).isEqualTo(2);
 		assertThat(paused.path("cycle").path("reviewDueOn").asText()).isEqualTo("2026-10-18");
 		var resumed = transition(user, plan, 2, "ACTIVE");
 		assertThat(resumed.path("cycle").path("pausedDays").asInt()).isEqualTo(3);
@@ -148,6 +149,7 @@ class SupportPlanProposalCycleIntegrationTests extends CareTestProperties {
 		at("2026-10-17T17:01:00Z");
 		var due = detail(user, plan);
 		assertThat(due.path("cycle").path("state").asText()).isEqualTo("REVIEW_DUE");
+		assertThat(resourceDay(user)).isEqualTo(14);
 		assertThat(due.path("status").asText()).isEqualTo("ACTIVE");
 		assertThat(due.path("cycle").path("cycleNumber").asInt()).isEqualTo(1);
 		assertThat(due.path("version").asLong()).isEqualTo(3);
@@ -167,6 +169,7 @@ class SupportPlanProposalCycleIntegrationTests extends CareTestProperties {
 		assertThat(periodStartedAt(user)).isEqualTo(java.time.LocalDate.parse("2026-10-14")
 				.atStartOfDay(java.time.ZoneId.of(continued.path("cycle").path("timezone").asText())).toInstant());
 		assertThat(continued.path("cycle").path("cycleNumber").asInt()).isEqualTo(2);
+		assertThat(resourceDay(user)).isEqualTo(1);
 		assertThat(continued.path("cycle").path("startedOn").asText()).isEqualTo("2026-10-14");
 		assertThat(continued.path("cycle").path("reviewDueOn").asText()).isEqualTo("2026-10-27");
 		assertThat(continued.path("cycle").path("pausedDays").asInt()).isZero();
@@ -304,6 +307,7 @@ class SupportPlanProposalCycleIntegrationTests extends CareTestProperties {
 		}
 		var continued = detail(user, plan);
 		assertThat(continued.path("cycle").path("cycleNumber").asInt()).isEqualTo(2);
+		assertThat(resourceDay(user)).isEqualTo(1);
 		assertThat(continued.path("version").asLong()).isEqualTo(2);
 		assertThat(reviewDates(plan, "SCHEDULED")).containsExactly("2026-10-27");
 		assertThat(jdbc.sql("select count(*) from support_plan_command where support_plan_id=:id and command_type='CYCLE_CONTINUE'")
@@ -499,6 +503,12 @@ class SupportPlanProposalCycleIntegrationTests extends CareTestProperties {
 	private JsonNode detail(UUID user, UUID plan) throws Exception {
 		return readPlanResponse(mvc.perform(get("/api/v2/support-plans/{id}", plan).with(user(user))).andExpect(status().isOk())
 				.andReturn().getResponse());
+	}
+
+	private int resourceDay(UUID user) throws Exception {
+		var response = mvc.perform(get("/api/v2/support-plans/current/resource-actions").with(user(user))
+				.param("localDate", "2026-10-14")).andExpect(status().isOk()).andReturn().getResponse();
+		return mapper.readTree(response.getContentAsString()).path("currentDay").asInt();
 	}
 
 	private Instant periodStartedAt(UUID user) throws Exception {

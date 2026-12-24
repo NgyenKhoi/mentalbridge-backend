@@ -68,7 +68,7 @@ export interface VoiceEligibility {
     reservedSeconds: number;
   };
   checkedAt: string;
-  voiceConsentVersion: "ai-voice-processing-capstone-v2";
+  voiceConsentVersion: "ai-voice-processing-capstone-v3";
 }
 
 const isTerminal = (session: VoiceSession) =>
@@ -179,7 +179,7 @@ export class VoiceAccessService {
           reservedSeconds: quota.reservedSeconds,
         },
         checkedAt: now.toISOString(),
-        voiceConsentVersion: "ai-voice-processing-capstone-v2",
+        voiceConsentVersion: "ai-voice-processing-capstone-v3",
       };
     } catch (error) {
       throw this.failure(error);

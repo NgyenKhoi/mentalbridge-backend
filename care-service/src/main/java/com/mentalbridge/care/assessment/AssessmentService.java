@@ -132,6 +132,32 @@ public class AssessmentService {
 		return view(submission, true);
 	}
 
+	@Transactional
+	public AnonymousClaimSource anonymousClaimSource(UUID userId, UUID sessionId, String sessionToken) {
+		var session = verifiedSession(sessionId, sessionToken);
+		if (session.claimedByUserId() != null) {
+			if (!session.claimedByUserId().equals(userId)) {
+				throw new ApiException(HttpStatus.CONFLICT, "ANONYMOUS_SESSION_ALREADY_CLAIMED",
+						"Anonymous assessment session was already saved to an account");
+			}
+			return new AnonymousClaimSource(claimableAssessments(sessionId), session.claimedScreeningEpisodeId());
+		}
+		requireAvailable(session);
+		var claimable = claimableAssessments(sessionId);
+		if (claimable.isEmpty()) {
+			throw new ApiException(HttpStatus.CONFLICT, "ANONYMOUS_SESSION_EMPTY",
+					"Anonymous assessment session has no completed assessment to save");
+		}
+		return new AnonymousClaimSource(claimable, null);
+	}
+
+	@Transactional
+	public void markAnonymousSessionClaimed(UUID sessionId, UUID userId, UUID screeningEpisodeId) {
+		sessions.findByIdForUpdate(sessionId).orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED,
+				"INVALID_ANONYMOUS_SESSION", "Anonymous assessment session is invalid"))
+				.claim(userId, screeningEpisodeId, clock.instant());
+	}
+
 	@Transactional(readOnly = true)
 	public HistoryPage history(UUID userId, String cursor, int limit) {
 		var decoded = decodeCursor(cursor);
@@ -264,7 +290,30 @@ public class AssessmentService {
 		return new ValidatedAnswers(persisted, scoringAnswers);
 	}
 
+	private List<ClaimableAssessment> claimableAssessments(UUID sessionId) {
+		var latest = new java.util.LinkedHashMap<String, ClaimableAssessment>();
+		for (var submission : submissions.findByAnonymousSessionIdAndVoidedAtIsNullOrderBySubmittedAtDescIdDesc(sessionId)) {
+			var definition = definitions.findById(submission.definitionId()).orElseThrow(() -> new ApiException(
+					HttpStatus.NOT_FOUND, "QUESTIONNAIRE_NOT_FOUND", "Questionnaire was not found"));
+			if (latest.containsKey(definition.instrument())) {
+				continue;
+			}
+			var claimedAnswers = answers.findBySubmissionId(submission.id()).stream()
+					.map(answer -> new AnswerCommand(answer.questionId(), answer.answerValue())).toList();
+			latest.put(definition.instrument(), new ClaimableAssessment(definition.instrument(),
+					"anonymous-claim:" + submission.id(), new SubmissionCommand(definition.id(),
+							submission.privacyPolicyVersion(), true, claimedAnswers)));
+		}
+		return List.copyOf(latest.values());
+	}
+
 	private AnonymousAssessmentSessionEntity authenticatedSession(UUID sessionId, String token) {
+		var session = verifiedSession(sessionId, token);
+		requireAvailable(session);
+		return session;
+	}
+
+	private AnonymousAssessmentSessionEntity verifiedSession(UUID sessionId, String token) {
 		if (token.length() < 43 || token.length() > 512) {
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_ANONYMOUS_SESSION",
 					"Anonymous assessment session is invalid");
@@ -276,12 +325,15 @@ public class AssessmentService {
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_ANONYMOUS_SESSION",
 					"Anonymous assessment session is invalid");
 		}
+		return session;
+	}
+
+	private void requireAvailable(AnonymousAssessmentSessionEntity session) {
 		if (session.unavailableAt(clock.instant())) {
 			throw new ApiException(HttpStatus.GONE, "ANONYMOUS_SESSION_EXPIRED",
 					"Anonymous assessment session has expired");
 		}
 		session.recordActivity(clock.instant(), properties.anonymousSessionTtl(), properties.anonymousSessionMaximumLifetime());
-		return session;
 	}
 
 	private String requestHash(SubmissionCommand command) {
@@ -360,6 +412,17 @@ public class AssessmentService {
 	public record AssessmentView(UUID assessmentId, UUID questionnaireDefinitionId, String instrument,
 			String questionnaireVersion, String privacyPolicyVersion, Instant submittedAt, Instant voidedAt,
 			ResultView result, Instant expiresAt) {
+	}
+
+	public record ClaimableAssessment(String instrument, String idempotencyKey, SubmissionCommand command) {
+
+		@Override
+		public String toString() {
+			return "ClaimableAssessment[instrument=" + instrument + ", answers=[REDACTED]]";
+		}
+	}
+
+	public record AnonymousClaimSource(List<ClaimableAssessment> assessments, UUID claimedScreeningEpisodeId) {
 	}
 
 	public record HistoryPage(List<AssessmentView> items, String nextCursor, boolean hasMore) {

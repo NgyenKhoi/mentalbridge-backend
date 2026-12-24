@@ -2,8 +2,10 @@ package com.mentalbridge.care.supportplan;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -39,12 +41,15 @@ class NativeSupportPlanWriter {
 	private final SupportPlanActivityOccurrenceService activities;
 	private final SupportPlanScheduleCommandRepository scheduleCommands;
 	private final SupportPlanScheduleService schedules;
+	private final SupportPlanActivityScheduleRepository activitySchedules;
+	private final SupportPlanPersonalizationService preferences;
 	private final ObjectMapper mapper;
 
 	NativeSupportPlanWriter(SupportPlanRepository plans, SupportPlanTemplateFamilyRepository families,
 			SupportPlanFocusRepository focuses, PlanActionRepository actions, UserProfileRepository profiles,
 			SupportPlanActivityOccurrenceService activities, SupportPlanScheduleCommandRepository scheduleCommands,
-			SupportPlanScheduleService schedules, ObjectMapper mapper) {
+			SupportPlanScheduleService schedules, ObjectMapper mapper,
+			SupportPlanActivityScheduleRepository activitySchedules, SupportPlanPersonalizationService preferences) {
 		this.plans = plans;
 		this.families = families;
 		this.focuses = focuses;
@@ -54,6 +59,8 @@ class NativeSupportPlanWriter {
 		this.scheduleCommands = scheduleCommands;
 		this.schedules = schedules;
 		this.mapper = mapper;
+		this.activitySchedules = activitySchedules;
+		this.preferences = preferences;
 	}
 
 	@Transactional(readOnly = true)
@@ -124,15 +131,34 @@ class NativeSupportPlanWriter {
 					family.family(), family.targetDomain(), family.focusTitle(), family.focusRationale(), family.focusReasonCode()));
 		}
 		var focusByDomain = new HashMap<String, UUID>();
-		int ordinal = 1;
 		for (int index = 0; index < proposal.families().size(); index++) {
 			var family = proposal.families().get(index);
 			var focus = focuses.saveAndFlush(new SupportPlanFocusEntity(UUID.randomUUID(), plan.id(), userId,
 					index + 1, family.focusTitle() == null ? "ANXIETY_SYMPTOMS".equals(family.targetDomain())
 							? "Hỗ trợ bình tâm" : "Hỗ trợ tâm trạng" : family.focusTitle(), family.focusRationale(), now));
 			focusByDomain.put(family.targetDomain(), focus.id());
+		}
+		composeActions(plan, evaluation, proposal, preferences, focusByDomain, now).forEach(actions::save);
+		families.flush();
+		actions.flush();
+		activities.prepareDraft(plan, now);
+		if (current != null) schedules.preserveReviewedDraft(current, plan, now);
+		plans.insertRequest(userId, key, hash, plan.id(), now);
+		return plan.id();
+	}
+
+	private List<PlanActionEntity> composeActions(SupportPlanEntity plan, EvaluationView evaluation, Proposal proposal,
+			PersonalizationSnapshot preferences, Map<String, UUID> focusByDomain, Instant now) {
+		boolean emotion = preferences == null || !preferences.provided()
+				|| preferences.preferredActivityModes().contains(ActivityMode.EMOTION_CHECK_IN);
+		boolean journal = preferences != null && preferences.preferredActivityModes().contains(ActivityMode.JOURNALING);
+		var result = new ArrayList<PlanActionEntity>();
+		int ordinal = 1;
+		UUID userId = plan.userId();
+		for (var family : proposal.families()) {
+			UUID focusId = focusByDomain.get(family.targetDomain());
 			if (family.family().endsWith("_PROFESSIONAL_ADJUNCT")) {
-				actions.save(new PlanActionEntity(UUID.randomUUID(), plan.id(), focus.id(), userId, ordinal++,
+				result.add(new PlanActionEntity(UUID.randomUUID(), plan.id(), focusId, userId, ordinal++,
 						"PROFESSIONAL_SUPPORT", "CONNECT_WITH_PROFESSIONAL", null,
 						new SourceReference("CONSULTATION", "PROFESSIONAL_SUPPORT_PATHWAY", "specialist-discovery", "1",
 								PROPOSAL_POLICY, null, null, now), new Provenance("SYSTEM_POLICY", family.family(), PROPOSAL_POLICY, now),
@@ -142,7 +168,7 @@ class NativeSupportPlanWriter {
 			for (var slot : proposal.slots()) {
 				if (!family.targetDomain().equals(slot.targetDomain())) continue;
 				var resource = slot.selectedResource();
-				actions.save(new PlanActionEntity(UUID.randomUUID(), plan.id(), focus.id(), userId, ordinal++, "RESOURCE",
+				result.add(new PlanActionEntity(UUID.randomUUID(), plan.id(), focusId, userId, ordinal++, "RESOURCE",
 						slot.purposeCode(), null, new SourceReference("CONTENT", "RESOURCE_VERSION", resource.resourceId().toString(),
 								Long.toString(resource.contentVersion()), proposal.resourcePolicyVersion(), resource.publicationId(),
 								proposal.resourcePolicyVersion(), proposal.resourcesResolvedAt()),
@@ -152,7 +178,7 @@ class NativeSupportPlanWriter {
 		}
 		if (emotion) {
 			UUID focusId = focusByDomain.get(proposal.families().get(0).targetDomain());
-			actions.save(new PlanActionEntity(UUID.randomUUID(), plan.id(), focusId, userId, ordinal++, "EMOTION_CHECK_IN",
+			result.add(new PlanActionEntity(UUID.randomUUID(), plan.id(), focusId, userId, ordinal++, "EMOTION_CHECK_IN",
 					"NOTICE_SELF_REPORTED_EMOTIONS", preferences != null && preferences.provided()
 							? "Bạn đã chọn check-in cảm xúc trong hoạt động ưu tiên."
 							: "Ghi nhận ngắn cảm xúc mỗi ngày để nhìn lại cảm nhận của bạn.",
@@ -166,7 +192,7 @@ class NativeSupportPlanWriter {
 		}
 		if (journal) {
 			UUID focusId = focusByDomain.get(proposal.families().get(0).targetDomain());
-			actions.save(new PlanActionEntity(UUID.randomUUID(), plan.id(), focusId, userId, ordinal++, "JOURNAL",
+			result.add(new PlanActionEntity(UUID.randomUUID(), plan.id(), focusId, userId, ordinal++, "JOURNAL",
 					"WRITE_SHORT_REFLECTION", "Bạn đã chọn viết nhật ký trong hoạt động ưu tiên.",
 					new SourceReference("JOURNAL_AI", "JOURNAL_TEMPLATE", JOURNAL_INTENT, "1",
 							JOURNAL_INTENT_POLICY, null, null, now),
@@ -177,20 +203,148 @@ class NativeSupportPlanWriter {
 		var questionnaire = evaluation.contributingDomains().stream()
 				.filter(domain -> "PHQ9".equals(domain.instrument())).findFirst()
 				.orElse(evaluation.contributingDomains().get(0));
-		actions.save(new PlanActionEntity(UUID.randomUUID(), plan.id(),
+		result.add(new PlanActionEntity(UUID.randomUUID(), plan.id(),
 				focusByDomain.get(proposal.families().get(0).targetDomain()), userId, ordinal,
 				"REASSESSMENT_SCREENING", "REVIEW_SUPPORT_AFTER_CYCLE", null,
 				new SourceReference("CARE", "QUESTIONNAIRE_DEFINITION", questionnaire.questionnaireDefinitionId().toString(),
 						questionnaire.questionnaireVersion(), PROPOSAL_POLICY, null, null, now),
 				new Provenance("SYSTEM_POLICY", SupportPlanCycle.POLICY, PROPOSAL_POLICY, now),
 				new Presentation("Kiểm tra lại sau 14 ngày", "Nhìn lại cảm nhận và chọn bước tiếp theo cho kế hoạch.", null, null), now));
-		families.flush();
-		actions.flush();
-		activities.prepareDraft(plan, now);
-		if (current != null) schedules.preserveReviewedDraft(current, plan, now);
-		plans.insertRequest(userId, key, hash, plan.id(), now);
-		return plan.id();
+		return List.copyOf(result);
 	}
+
+	@Transactional(readOnly = true)
+	PreferenceRefresh preparePreferenceRefresh(Snapshot snapshot, EvaluationView evaluation, Proposal proposal,
+			PersonalizationSnapshot personalization, Instant now) {
+		var plan = snapshot.plan();
+		var focusValues = focuses.findBySupportPlanIdAndUserIdOrderByOrdinal(plan.id(), plan.userId());
+		var focusByDomain = new HashMap<String, UUID>();
+		for (int index = 0; index < snapshot.families().size(); index++) {
+			focusByDomain.put(snapshot.families().get(index).targetDomain(), focusValues.get(index).id());
+		}
+		var candidates = composeActions(plan, evaluation, proposal, personalization, focusByDomain, now);
+		var current = new HashMap<String, PlanActionEntity>();
+		snapshot.actions().stream().filter(action -> !"ENDED".equals(action.status()))
+				.forEach(action -> current.put(actionIntent(action), action));
+		var added = new ArrayList<PlanActionEntity>();
+		var kept = new ArrayList<PlanActionEntity>();
+		var desiredByAction = new HashMap<UUID, SupportPlanActivityScheduleEntity>();
+		var tomorrow = SupportPlanCycle.localDate(now, plan.cycleTimezone()).plusDays(1);
+		var defaults = activities.proposalSchedules(plan, personalization, candidates, tomorrow, plan.cycleTimezone(), now)
+				.stream().collect(java.util.stream.Collectors.toMap(SupportPlanActivityScheduleEntity::sourceActionId, value -> value));
+		for (var candidate : candidates) {
+			var previous = current.remove(actionIntent(candidate));
+			var target = previous == null ? candidate : previous;
+			if (previous == null) added.add(candidate);
+			else kept.add(previous);
+			if (defaults.containsKey(candidate.id())) desiredByAction.put(target.id(), defaults.get(candidate.id()));
+		}
+		var ended = snapshot.actions().stream().filter(action -> current.containsKey(actionIntent(action))
+				&& !"ENDED".equals(action.status())).toList();
+		var oldPreferences = plan.personalizationId() == null ? null
+				: preferences.snapshot(plan.personalizationId(), plan.userId(), plan.personalizationRevision()).orElseThrow();
+		boolean rhythmChanged = oldPreferences == null
+				? personalization != null && (personalization.desiredPace() != null || personalization.dailyTimeBudgetMinutes() != null
+						|| personalization.preferredDaypart() != null)
+				: personalization == null || !java.util.Objects.equals(oldPreferences.desiredPace(), personalization.desiredPace())
+						|| !java.util.Objects.equals(oldPreferences.dailyTimeBudgetMinutes(), personalization.dailyTimeBudgetMinutes())
+						|| !java.util.Objects.equals(oldPreferences.preferredDaypart(), personalization.preferredDaypart());
+		var storedSchedules = activitySchedules.findBySupportPlanIdOrderByOrdinal(plan.id());
+		var rescheduled = kept.stream().filter(action -> !"REASSESSMENT_SCREENING".equals(action.actionType())
+				&& desiredByAction.containsKey(action.id()) && (rhythmChanged || !added.isEmpty() || !ended.isEmpty())
+				&& storedSchedules.stream().noneMatch(schedule -> action.id().equals(schedule.sourceActionId())
+						&& !"ENDED".equals(schedule.status()) && schedule.effectiveUntil() != null
+						&& schedule.effectiveUntil().isBefore(tomorrow))
+				&& storedSchedules.stream().filter(schedule -> action.id().equals(schedule.sourceActionId())
+						&& !"ENDED".equals(schedule.status())).noneMatch(schedule -> sameRhythm(schedule, desiredByAction.get(action.id())))).toList();
+		boolean changed = !added.isEmpty() || !ended.isEmpty() || !rescheduled.isEmpty();
+		var view = new NativeSupportPlanService.PreferenceRefreshReview(changed ? "CHANGES_AVAILABLE" : "UNCHANGED",
+				tomorrow, plan.cycleTimezone(), ended.stream().map(action -> refreshAction(action, false)).toList(),
+				added.stream().map(action -> refreshAction(action, true)).toList(),
+				rescheduled.stream().map(action -> refreshAction(action, false)).toList(),
+				kept.stream().filter(action -> !rescheduled.contains(action)).map(action -> refreshAction(action, false)).toList());
+		return new PreferenceRefresh(view, personalization, candidates, ended, added, rescheduled, desiredByAction);
+	}
+
+	private boolean sameRhythm(SupportPlanActivityScheduleEntity stored, SupportPlanActivityScheduleEntity desired) {
+		return java.util.Objects.equals(stored.recurrenceType(), desired.recurrenceType())
+				&& java.util.Objects.equals(stored.recurrenceDaysMask(), desired.recurrenceDaysMask())
+				&& java.util.Objects.equals(stored.preferredDaypart(), desired.preferredDaypart())
+				&& java.util.Objects.equals(stored.estimatedDurationMinutes(), desired.estimatedDurationMinutes())
+				&& java.util.Objects.equals(stored.localTime(), desired.localTime());
+	}
+
+	private NativeSupportPlanService.PreferenceRefreshAction refreshAction(PlanActionEntity action, boolean added) {
+		return new NativeSupportPlanService.PreferenceRefreshAction(added ? null : action.id(), action.actionType(),
+				action.presentationTitle(), action.planFocusId());
+	}
+
+	private String actionIntent(PlanActionEntity action) {
+		return action.planFocusId() + ":" + action.actionType() + ":" + action.sourceOwner() + ":" + action.sourceKind()
+				+ ":" + action.sourceId() + ":" + action.sourceRevision();
+	}
+
+	@Transactional(readOnly = true)
+	UUID preferenceRefreshReplay(UUID userId, String key, String hash) {
+		if (plans.findRequest(userId, key).isPresent() || plans.findCommand(userId, key).isPresent()) throw idempotencyConflict();
+		var replay = scheduleCommands.findByUserIdAndIdempotencyKey(userId, key).orElse(null);
+		if (replay == null) return null;
+		if (!hash.equals(replay.requestHash())) throw idempotencyConflict();
+		return required(userId, replay.supportPlanId()).plan().id();
+	}
+
+	@Transactional
+	UUID applyPreferenceRefresh(UUID userId, UUID planId, long version, long preferenceRevision,
+			String key, String hash, PreferenceRefresh refresh, Instant now) {
+		now = now.truncatedTo(ChronoUnit.MICROS);
+		lockOwner(userId);
+		var replay = preferenceRefreshReplay(userId, key, hash);
+		if (replay != null) return replay;
+		var plan = plans.findByIdAndUserIdForUpdate(planId, userId).orElseThrow(this::notFound);
+		NativeSupportPlanService.requirePreferenceRefreshable(plan, version, now);
+		if (preferences.currentSnapshot(userId).map(PersonalizationSnapshot::revision).orElse(0L) != preferenceRevision) {
+			throw conflict("SUPPORT_PLAN_PREFERENCES_STALE", "The requested personalization revision is no longer current");
+		}
+		var effectiveFrom = SupportPlanCycle.localDate(now, plan.cycleTimezone()).plusDays(1);
+		if (!effectiveFrom.equals(refresh.view().effectiveFrom())) throw versionConflict();
+		if ("UNCHANGED".equals(refresh.view().outcome())) {
+			throw conflict("SUPPORT_PLAN_REFRESH_UNCHANGED", "Current preferences do not change the admitted activities or rhythm");
+		}
+		var cutover = effectiveFrom.atStartOfDay(java.time.ZoneId.of(plan.cycleTimezone())).toInstant();
+		for (var ended : refresh.ended()) {
+			var action = actions.findByIdAndUserIdForUpdate(ended.id(), userId).orElseThrow(this::notFound);
+			action.end(cutover, now);
+			schedules.endForPreferenceRefresh(plan, action, effectiveFrom, now);
+		}
+		int ordinal = actions.findBySupportPlanIdAndUserIdOrderByPlanFocusIdAscOrdinalAsc(planId, userId).stream()
+				.mapToInt(PlanActionEntity::ordinal).max().orElse(0);
+		for (var action : refresh.added()) {
+			action.reorder(++ordinal);
+			action.activate(now);
+			actions.save(action);
+		}
+		actions.flush();
+		plan.snapshotPersonalization(refresh.personalization());
+		plan.refreshActionCount(refresh.candidates().size());
+		plan.actionChanged(now);
+		plans.saveAndFlush(plan);
+		for (var previous : refresh.rescheduled()) {
+			var action = actions.findByIdAndUserIdForUpdate(previous.id(), userId).orElseThrow(this::notFound);
+			schedules.refreshActionSchedule(plan, action, refresh.desiredSchedules().get(action.id()), effectiveFrom, now);
+		}
+		for (var action : refresh.added()) {
+			var desired = refresh.desiredSchedules().get(action.id());
+			if (desired != null) schedules.refreshActionSchedule(plan, action, desired, effectiveFrom, now);
+		}
+		activities.generateRollingHorizon(planId, now);
+		scheduleCommands.saveAndFlush(new SupportPlanScheduleCommandEntity(userId, key, hash, planId,
+				actions.findBySupportPlanIdAndUserIdOrderByPlanFocusIdAscOrdinalAsc(planId, userId).getFirst().id(), version, plan.version(), null, null, now));
+		return planId;
+	}
+
+	record PreferenceRefresh(NativeSupportPlanService.PreferenceRefreshReview view, PersonalizationSnapshot personalization,
+			List<PlanActionEntity> candidates, List<PlanActionEntity> ended, List<PlanActionEntity> added,
+			List<PlanActionEntity> rescheduled, Map<UUID, SupportPlanActivityScheduleEntity> desiredSchedules) { }
 
 	private Provenance emotionProvenance(PersonalizationSnapshot preferences, Instant now) {
 		return preferences != null && preferences.provided()

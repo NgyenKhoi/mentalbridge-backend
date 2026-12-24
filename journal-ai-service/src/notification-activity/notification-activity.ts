@@ -51,6 +51,7 @@ export interface NotificationActivityRepository {
       readonly occurredAt: Date;
     }[];
   }>;
+  firstCompanionMessageAt(ownerAccountId: string): Promise<Date | null>;
 }
 
 export interface NotificationActivityClock {
@@ -150,6 +151,7 @@ export const factualAchievementActivity = (
     readonly occurredAt: Date;
   }[],
   asOfLocalDate: string,
+  includeGarden = false,
 ) => {
   const earliestByDay = new Map<string, Date>();
   for (const item of activity) {
@@ -176,8 +178,19 @@ export const factualAchievementActivity = (
     }
     previous = dateOrdinal;
   }
+  const distinctInstants = [...earliestByDay.values()].sort(
+    (left, right) => left.getTime() - right.getTime(),
+  );
   return {
     distinctDays: ordered.length,
+    ...(includeGarden
+      ? {
+          distinctDayMilestones: [3, 7, 14].map((days) => ({
+            days,
+            reachedAt: distinctInstants[days - 1]?.toISOString() ?? null,
+          })),
+        }
+      : {}),
     longestStreak,
     firstOccurredAt:
       activity
@@ -199,6 +212,7 @@ export class MongoNotificationActivityRepository
   private readonly client: MongoClient;
   private readonly journals: Collection<JournalActivityRow>;
   private readonly emotions: Collection<EmotionActivityRow>;
+  private readonly conversations: Collection;
 
   constructor(configuration: Configuration) {
     this.client = new MongoClient(configuration.MONGODB_URI, {
@@ -209,6 +223,7 @@ export class MongoNotificationActivityRepository
     this.journals = database.collection<JournalActivityRow>("journal_entries");
     this.emotions =
       database.collection<EmotionActivityRow>("emotion_check_ins");
+    this.conversations = database.collection("ai_companion_conversations");
   }
 
   async snapshot(ownerAccountId: string) {
@@ -240,6 +255,40 @@ export class MongoNotificationActivityRepository
     }
   }
 
+  async firstCompanionMessageAt(ownerAccountId: string) {
+    try {
+      await this.client.connect();
+      const [first] = await this.conversations
+        .aggregate<{ firstMessageAt: Date | null }>([
+          { $match: { ownerAccountId, "messages.role": "USER" } },
+          {
+            $project: {
+              _id: 0,
+              firstMessageAt: {
+                $min: {
+                  $map: {
+                    input: {
+                      $filter: {
+                        input: "$messages",
+                        cond: { $eq: ["$$this.role", "USER"] },
+                      },
+                    },
+                    in: "$$this.createdAt",
+                  },
+                },
+              },
+            },
+          },
+          { $sort: { firstMessageAt: 1 } },
+          { $limit: 1 },
+        ])
+        .toArray();
+      return first?.firstMessageAt ?? null;
+    } catch (error) {
+      throw new ServiceUnavailableException({ cause: error });
+    }
+  }
+
   async onApplicationShutdown(): Promise<void> {
     await this.client.close();
   }
@@ -253,12 +302,22 @@ export class NotificationActivityService {
     @Inject(CLOCK) private readonly clock: NotificationActivityClock,
   ) {}
 
-  async get(ownerAccountId: string, timezone: string) {
+  async get(
+    ownerAccountId: string,
+    timezone: string,
+    includeCompanion = false,
+    includeGarden = false,
+  ) {
     const parsedTimezone = timezoneSchema.safeParse(timezone);
     if (!parsedTimezone.success) throw new BadRequestException();
     const now = this.clock.now();
     const asOfLocalDate = localDateAt(now, parsedTimezone.data);
-    const snapshot = await this.repository.snapshot(ownerAccountId);
+    const [snapshot, firstCompanionMessageAt] = await Promise.all([
+      this.repository.snapshot(ownerAccountId),
+      includeCompanion
+        ? this.repository.firstCompanionMessageAt(ownerAccountId)
+        : null,
+    ]);
     const journalDates = snapshot.journalOccurredAt.map((occurredAt) =>
       localDateAt(occurredAt, parsedTimezone.data),
     );
@@ -274,11 +333,23 @@ export class NotificationActivityService {
       emotionCheckIn: calculateEmotionStreak(emotionDates, asOfLocalDate),
       achievementFacts: {
         ownerAccountId,
-        journal: factualAchievementActivity(journalActivity, asOfLocalDate),
+        journal: factualAchievementActivity(
+          journalActivity,
+          asOfLocalDate,
+          includeGarden,
+        ),
         emotionCheckIn: factualAchievementActivity(
           snapshot.emotionActivity,
           asOfLocalDate,
+          includeGarden,
         ),
+        ...(includeCompanion
+          ? {
+              companion: {
+                firstMessageAt: firstCompanionMessageAt?.toISOString() ?? null,
+              },
+            }
+          : {}),
       },
       interpretation: "FACTUAL_ACTIVITY_NOT_ADHERENCE_OR_RECOVERY" as const,
     };
@@ -325,6 +396,8 @@ export class InternalNotificationActivityController {
   get(
     @Headers("x-mentalbridge-service-token") serviceToken: string | undefined,
     @Body() body: unknown,
+    @Query("include") include?: string,
+    @Query("garden") garden?: string,
   ) {
     if (
       !matchesServiceToken(
@@ -334,8 +407,18 @@ export class InternalNotificationActivityController {
     )
       throw new UnauthorizedException();
     const parsed = internalRequestSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException();
-    return this.service.get(parsed.data.ownerAccountId, parsed.data.timezone);
+    if (
+      !parsed.success ||
+      (include !== undefined && include !== "companion") ||
+      (garden !== undefined && garden !== "true")
+    )
+      throw new BadRequestException();
+    return this.service.get(
+      parsed.data.ownerAccountId,
+      parsed.data.timezone,
+      include === "companion",
+      garden === "true",
+    );
   }
 }
 

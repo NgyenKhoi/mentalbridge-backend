@@ -306,6 +306,31 @@ assert.deepEqual(
   titleValidator.$jsonSchema.properties.encryptedTitle,
 );
 assert.equal(memoryNoteSchema.properties.memoryNoteUpdatedAt.bsonType, "date");
+const voiceChannelMigration = require("../migrations/024_companion_voice_message_channel.cjs");
+assert.equal(typeof voiceChannelMigration.up, "function");
+assert.equal(typeof voiceChannelMigration.down, "function");
+const voiceChannelMessage =
+  voiceChannelMigration.conversationValidator.$jsonSchema.properties.messages
+    .items;
+assert.equal(voiceChannelMessage.additionalProperties, false);
+assert.equal(voiceChannelMessage.required.includes("channel"), false);
+assert.deepEqual(voiceChannelMessage.properties.channel.enum, ["VOICE"]);
+assert.deepEqual(
+  voiceChannelMessage.properties.voiceSessionId,
+  voiceChannelMessage.properties.messageId,
+);
+assert.ok(
+  voiceChannelMigration.conversationValidator.$jsonSchema.properties.memoryNote,
+);
+const safetyReplyMigration = require("../migrations/027_companion_message_safety_reply.cjs");
+assert.equal(typeof safetyReplyMigration.up, "function");
+assert.equal(typeof safetyReplyMigration.down, "function");
+const safetyReplyMessage =
+  safetyReplyMigration.conversationValidator.$jsonSchema.properties.messages
+    .items;
+assert.equal(safetyReplyMessage.required.includes("safetyReply"), false);
+assert.deepEqual(safetyReplyMessage.properties.safetyReply.enum, [true]);
+assert.deepEqual(safetyReplyMessage.properties.channel.enum, ["VOICE"]);
 assert.equal(
   benchmarkGovernanceMigration.commandCollection,
   "benchmark_admin_commands",
@@ -407,6 +432,36 @@ assert.deepEqual(titleCommands, [
     validationAction: "error",
   },
 ]);
+const companionStateMigration = require("../migrations/026_companion_states.cjs");
+assert.equal(companionStateMigration.collectionName, "companion_states");
+assert.equal(typeof companionStateMigration.up, "function");
+assert.equal(typeof companionStateMigration.down, "function");
+assert.equal(
+  companionStateMigration.validator.$jsonSchema.additionalProperties,
+  false,
+);
+assert.deepEqual(
+  Object.keys(companionStateMigration.validator.$jsonSchema.properties).sort(),
+  [
+    "_id",
+    "encryptedPayload",
+    "iv",
+    "keyId",
+    "ownerAccountId",
+    "revision",
+    "tag",
+    "updatedAt",
+  ],
+);
+await assert.rejects(
+  companionStateMigration.down({
+    collection(name) {
+      assert.equal(name, "companion_states");
+      return { estimatedDocumentCount: () => Promise.resolve(1) };
+    },
+  }),
+  /Cannot remove/u,
+);
 console.log(
-  "Validated Mongo migrations: 001 through 021, including voice measurement and benchmark execution governance",
+  "Validated Mongo migrations: 001 through 027, including voice measurement, benchmark execution governance, companion state and safety replies",
 );

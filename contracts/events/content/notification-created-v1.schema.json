@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mentalbridge.dev/contracts/events/content/notification-created-v1.schema.json",
   "title": "Content notification created v1",
-  "description": "Committed appointment inbox creation pointer for USER or SPECIALIST. Kafka key and aggregateId equal payload.notificationId. Immutable creation identity is retained on retries; DELIVERED means inbox availability, not socket receipt.",
+  "description": "Committed inbox creation pointer for USER or SPECIALIST appointment notifications and USER Community (COMMUNITY_COMMENT, _REPLY, _REACTION, _REQUEST, _INVITATION, _POST_REMOVED, _REPORT) / ACHIEVEMENT_EARNED notifications. Kafka key and aggregateId equal payload.notificationId. Immutable creation identity is retained on retries; DELIVERED means inbox availability, not socket receipt.",
   "type": "object",
   "additionalProperties": false,
   "required": [

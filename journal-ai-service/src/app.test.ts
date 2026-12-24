@@ -741,6 +741,7 @@ void test("authorizes the scoped notification scheduler service boundary", async
             ],
           });
         },
+        firstCompanionMessageAt: () => Promise.resolve(null),
       },
       clock: { now: () => new Date("2026-09-27T12:00:00.000Z") },
     },
@@ -771,10 +772,56 @@ void test("authorizes the scoped notification scheduler service boundary", async
         const result = response.body as {
           asOfLocalDate?: unknown;
           emotionCheckIn?: { currentStreak?: unknown };
+          achievementFacts: object;
         };
         assert.equal(result.asOfLocalDate, "2026-09-27");
         assert.equal(result.emotionCheckIn?.currentStreak, 1);
+        assert.equal("companion" in result.achievementFacts, false);
       });
+    await request(server)
+      .post("/internal/v1/notification-activity?include=companion")
+      .set(
+        "x-mentalbridge-service-token",
+        testConfiguration.REMINDER_SERVICE_TOKEN ?? "",
+      )
+      .send(body)
+      .expect(200)
+      .expect((response) => {
+        assert.deepEqual(
+          (response.body as { achievementFacts: { companion?: unknown } })
+            .achievementFacts.companion,
+          { firstMessageAt: null },
+        );
+      });
+    await request(server)
+      .post("/internal/v1/notification-activity?include=companion&garden=true")
+      .set(
+        "x-mentalbridge-service-token",
+        testConfiguration.REMINDER_SERVICE_TOKEN ?? "",
+      )
+      .send(body)
+      .expect(200)
+      .expect((response) => {
+        const result = response.body as {
+          achievementFacts: { journal: { distinctDayMilestones: unknown } };
+        };
+        assert.deepEqual(
+          result.achievementFacts.journal.distinctDayMilestones,
+          [
+            { days: 3, reachedAt: null },
+            { days: 7, reachedAt: null },
+            { days: 14, reachedAt: null },
+          ],
+        );
+      });
+    await request(server)
+      .post("/internal/v1/notification-activity?include=journalText")
+      .set(
+        "x-mentalbridge-service-token",
+        testConfiguration.REMINDER_SERVICE_TOKEN ?? "",
+      )
+      .send(body)
+      .expect(400);
   } finally {
     await app.close();
   }

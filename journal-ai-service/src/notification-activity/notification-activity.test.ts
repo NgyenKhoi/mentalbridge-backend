@@ -10,6 +10,60 @@ import {
 
 const OWNER = "3e2ae4c2-faa9-42c2-8a73-fae1c9362ca8";
 
+void test("garden facts count distinct days without requiring a streak and preserve source instants after deduplication", () => {
+  const activity = Array.from({ length: 14 }, (_, index) => ({
+    localDate: `2026-09-${String(index * 2 + 1).padStart(2, "0")}`,
+    occurredAt: new Date(Date.UTC(2026, 8, index * 2 + 1, 2)),
+  }));
+  const first = activity[0];
+  assert.ok(first);
+  const result = factualAchievementActivity(
+    [...activity, first],
+    "2026-10-01",
+    true,
+  );
+  assert.equal(result.distinctDays, 14);
+  assert.equal(result.longestStreak, 1);
+  assert.deepEqual(result.distinctDayMilestones, [
+    { days: 3, reachedAt: "2026-09-05T02:00:00.000Z" },
+    { days: 7, reachedAt: "2026-09-13T02:00:00.000Z" },
+    { days: 14, reachedAt: "2026-09-27T02:00:00.000Z" },
+  ]);
+  const corrected = factualAchievementActivity(
+    activity.slice(1),
+    "2026-10-01",
+    true,
+  );
+  assert.equal(corrected.distinctDayMilestones?.[2]?.reachedAt, null);
+  assert.equal(
+    corrected.distinctDayMilestones[0]?.reachedAt,
+    "2026-09-07T02:00:00.000Z",
+  );
+  assert.equal(
+    "distinctDayMilestones" in
+      factualAchievementActivity(activity, "2026-10-01"),
+    false,
+  );
+});
+
+void test("distinct-day unlocks follow record instants rather than backdated local-date order", () => {
+  const result = factualAchievementActivity(
+    [
+      { localDate: "2026-09-10", occurredAt: new Date("2026-09-10T02:00:00Z") },
+      { localDate: "2026-09-01", occurredAt: new Date("2026-09-12T02:00:00Z") },
+      { localDate: "2026-09-11", occurredAt: new Date("2026-09-11T02:00:00Z") },
+      { localDate: "2026-10-01", occurredAt: new Date("2026-09-01T02:00:00Z") },
+    ],
+    "2026-09-12",
+    true,
+  );
+  assert.equal(result.distinctDays, 3);
+  assert.equal(
+    result.distinctDayMilestones?.[0]?.reachedAt,
+    "2026-09-12T02:00:00.000Z",
+  );
+});
+
 void test("calculates current and longest factual streaks without double-counting a local day", () => {
   assert.deepEqual(
     factualStreak(
@@ -72,6 +126,7 @@ void test("derives bounded achievement facts once per local day with stable unlo
 });
 
 void test("keeps journal and emotion activity independent across a timezone boundary", async () => {
+  let companionReads = 0;
   const repository: NotificationActivityRepository = {
     snapshot(ownerAccountId) {
       assert.equal(ownerAccountId, OWNER);
@@ -92,6 +147,11 @@ void test("keeps journal and emotion activity independent across a timezone boun
         ],
       });
     },
+    firstCompanionMessageAt(ownerAccountId) {
+      assert.equal(ownerAccountId, OWNER);
+      companionReads += 1;
+      return Promise.resolve(new Date("2026-09-22T09:00:00.000Z"));
+    },
   };
   const service = new NotificationActivityService(repository, {
     now: () => new Date("2026-09-24T18:30:00.000Z"),
@@ -99,6 +159,14 @@ void test("keeps journal and emotion activity independent across a timezone boun
 
   const vietnam = await service.get(OWNER, "Asia/Ho_Chi_Minh");
   assert.equal(vietnam.asOfLocalDate, "2026-09-25");
+  assert.equal("companion" in vietnam.achievementFacts, false);
+  assert.equal(companionReads, 0);
+  const withCompanion = await service.get(OWNER, "Asia/Ho_Chi_Minh", true);
+  assert.deepEqual(
+    (withCompanion.achievementFacts as { companion?: unknown }).companion,
+    { firstMessageAt: "2026-09-22T09:00:00.000Z" },
+  );
+  assert.equal(companionReads, 1);
   assert.deepEqual(vietnam.journal, {
     completedToday: true,
     currentStreak: 2,
@@ -130,6 +198,7 @@ void test("rejects an invalid timezone before reading activity", async () => {
           emotionActivity: [],
         });
       },
+      firstCompanionMessageAt: () => Promise.resolve(null),
     },
     { now: () => new Date("2026-09-24T00:00:00.000Z") },
   );

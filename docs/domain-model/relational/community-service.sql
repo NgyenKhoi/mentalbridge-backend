@@ -48,6 +48,7 @@ CREATE TABLE community.community_post (
     id uuid PRIMARY KEY,
     author_profile_id uuid NOT NULL REFERENCES community.community_profile(id),
     content varchar(5000) NOT NULL,
+    kind varchar(8) NOT NULL,
     state varchar(24) NOT NULL,
     comment_count integer NOT NULL,
     reaction_count integer NOT NULL,

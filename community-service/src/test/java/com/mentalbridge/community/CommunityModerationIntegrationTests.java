@@ -41,6 +41,7 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 
 	@BeforeEach
 	void cleanBusinessData() {
+		jdbc.sql("delete from community_interaction_outbox").update();
 		jdbc.sql("delete from community_access_restriction").update();
 		jdbc.sql("delete from community_moderation_action").update();
 		jdbc.sql("delete from community_report").update();
@@ -136,6 +137,54 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 		assertThat(jdbc.sql("select lifted_at is null from community_access_restriction where profile_id = :profile")
 				.param("profile", profileId(AUTHOR)).query(Boolean.class).single()).isTrue();
 		mvc.perform(get("/api/v1/community/feed").with(user(AUTHOR))).andExpect(status().isForbidden());
+	}
+
+	@Test
+	void removingAReportedPostQueuesOneAuthorNoticeWithoutReporterOrModeratorIdentity() throws Exception {
+		var postId = createPost();
+		report(postId, "HARASSMENT", "moderation-report-remove-0001");
+		var caseId = jdbc.sql("select id from community_moderation_case").query(UUID.class).single();
+
+		act(caseId, "moderation-action-remove-0001", "REMOVE", "CONFIRMED_HARASSMENT");
+		act(caseId, "moderation-action-remove-0001", "REMOVE", "CONFIRMED_HARASSMENT");
+		act(caseId, "moderation-action-remove-0002", "REMOVE", "CONFIRMED_HARASSMENT");
+
+		var payloads = jdbc.sql("select event_payload::text from community_interaction_outbox where deduplication_key like :key")
+				.param("key", "MODERATION_REMOVED:" + postId + ":%").query(String.class).list();
+		assertThat(payloads).hasSize(1);
+		var payload = objectMapper.readTree(payloads.getFirst());
+		assertThat(payload.path("interactionKind").asText()).isEqualTo("POST_REMOVED");
+		assertThat(payload.path("targetOwnerRoutingReference").asText()).isEqualTo(AUTHOR.toString());
+		assertThat(payload.path("targetId").asText()).isEqualTo(postId.toString());
+		assertThat(payload.has("actorCommunityProfileId")).isFalse();
+		assertThat(payloads.getFirst()).doesNotContain(REPORTER.toString(), ADMIN.toString(), "HARASSMENT");
+	}
+
+	@Test
+	void reportNoticesReachTheReporterOnceWithoutReasonOrAuthorIdentity() throws Exception {
+		var postId = createPost();
+		report(postId, "SPAM", "moderation-report-notice-0001");
+		var caseId = jdbc.sql("select id from community_moderation_case").query(UUID.class).single();
+
+		act(caseId, "moderation-action-notice-0001", "NO_ACTION", "NO_VIOLATION");
+		act(caseId, "moderation-action-notice-0002", "HIDE", "CONFIRMED_SPAM");
+
+		var received = jdbc.sql("select event_payload::text from community_interaction_outbox where deduplication_key like 'REPORT_RECEIVED:%'")
+				.query(String.class).list();
+		var outcomes = jdbc.sql("select event_payload::text from community_interaction_outbox where deduplication_key like 'REPORT_OUTCOME:%'")
+				.query(String.class).list();
+		assertThat(received).hasSize(1);
+		assertThat(outcomes).hasSize(1);
+		var receivedPayload = objectMapper.readTree(received.getFirst());
+		assertThat(receivedPayload.path("interactionKind").asText()).isEqualTo("REPORT_RECEIVED");
+		assertThat(receivedPayload.path("targetOwnerRoutingReference").asText()).isEqualTo(REPORTER.toString());
+		assertThat(receivedPayload.path("targetId").asText()).isEqualTo(postId.toString());
+		assertThat(receivedPayload.has("actorCommunityProfileId")).isFalse();
+		var outcome = objectMapper.readTree(outcomes.getFirst());
+		assertThat(outcome.path("interactionKind").asText()).isEqualTo("REPORT_DISMISSED");
+		assertThat(outcome.path("targetOwnerRoutingReference").asText()).isEqualTo(REPORTER.toString());
+		for (var payload : List.of(received.getFirst(), outcomes.getFirst()))
+			assertThat(payload).doesNotContain(AUTHOR.toString(), ADMIN.toString(), "SPAM", "Xem xét");
 	}
 
 	@Test

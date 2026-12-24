@@ -8,10 +8,10 @@ import { describe, expect, it } from 'vitest';
  * These tests verify that the content-notification-service.yaml contract:
  *   - is valid and fully resolvable
  *   - exposes the lookup endpoint as public (no auth)
- *   - mandates the approved constant area wording with no nearest/proximity claim
+ *   - distinguishes area wording from opt-in location wording
  *   - restricts states to owner-level values (no UNAVAILABLE — that is Care-side)
  *   - requires provenance fields on every public entry
- *   - forbids coordinates, distance, or geolocation fields
+ *   - keeps user coordinates out of public entries
  *   - enforces closed (additionalProperties: false) on request input
  *
  * Counterpart: SafetyDirectoryContractTests.java verifies the Care consumer side
@@ -51,12 +51,12 @@ describe('content safety directory contract', () => {
     void lookupPath;
   });
 
-  it('lookup response wording is the constant approved text with no nearest claim', async () => {
+  it('lookup response permits only the approved area and near wording', async () => {
     const api = await SwaggerParser.dereference(contractPath);
     const schemas = (api.components as { schemas: Record<string, unknown> }).schemas;
     const response = schemas['SafetyDirectoryLookupResponse'] as {
       required: string[];
-      properties: Record<string, { const?: string; type?: unknown }>;
+      properties: Record<string, { enum?: string[]; type?: unknown }>;
     };
 
     expect(response).toBeDefined();
@@ -71,8 +71,10 @@ describe('content safety directory contract', () => {
     );
 
     const wordingSchema = response.properties['wording'];
-    expect(wordingSchema?.const).toBe('Cơ sở trong khu vực đã chọn');
-    expect(wordingSchema?.const).not.toMatch(/gần nhất|nearest/i);
+    expect(wordingSchema?.enum).toEqual([
+      'Cơ sở trong khu vực đã chọn',
+      'Cơ sở gần vị trí bạn chia sẻ',
+    ]);
   });
 
   it('lookup state enum contains only owner-level states and excludes UNAVAILABLE', async () => {
@@ -90,7 +92,7 @@ describe('content safety directory contract', () => {
     expect(stateSchema.enum).toHaveLength(3);
   });
 
-  it('public entry schema requires provenance fields and forbids coordinates or nearest-distance', async () => {
+  it('public entry preserves provenance and adds nullable distance and facility location (ADR 0056)', async () => {
     const api = await SwaggerParser.dereference(contractPath);
     const schemas = (api.components as { schemas: Record<string, unknown> }).schemas;
     const entry = schemas['SafetyDirectoryPublicEntry'] as {
@@ -99,6 +101,7 @@ describe('content safety directory contract', () => {
     };
 
     expect(entry).toBeDefined();
+    expect(entry.properties['distanceKm']).toMatchObject({ type: ['number', 'null'], minimum: 0 });
     expect(entry.required).toEqual(
       expect.arrayContaining([
         'directoryEntryId',
@@ -121,27 +124,48 @@ describe('content safety directory contract', () => {
       'distance',
       'distanceMeters',
       'nearest',
-      'location',
       'geoLocation',
     ];
+    expect(entry.required).not.toContain('location');
+    expect(entry.properties['location']).toMatchObject({
+      oneOf: [{ required: ['latitude', 'longitude'] }, { type: 'null' }],
+    });
     for (const field of forbiddenFields) {
       expect(Object.keys(entry.properties ?? {})).not.toContain(field);
     }
   });
 
-  it('lookup request input schema is closed and permits only province/district/manual inputs', async () => {
+  it('lookup request is closed and permits exactly one of area, manual or near inputs', async () => {
     const api = await SwaggerParser.dereference(contractPath);
     const schemas = (api.components as { schemas: Record<string, unknown> }).schemas;
     const request = schemas['SafetyDirectoryLookupRequest'] as {
       additionalProperties: boolean | object;
       properties: Record<string, unknown>;
+      oneOf: { required: string[] }[];
+      dependentRequired: Record<string, string[]>;
     };
 
     expect(request).toBeDefined();
     expect(request.additionalProperties).toBe(false);
 
     const allowed = new Set(Object.keys(request.properties ?? {}));
-    expect(allowed).toEqual(new Set(['provinceCode', 'districtCode', 'manualLocation']));
+    expect(allowed).toEqual(
+      new Set(['provinceCode', 'districtCode', 'manualLocation', 'nearLocation']),
+    );
+    expect(request.oneOf).toEqual([
+      { required: ['provinceCode'] },
+      { required: ['manualLocation'] },
+      { required: ['nearLocation'] },
+    ]);
+    expect(request.dependentRequired).toEqual({ districtCode: ['provinceCode'] });
+    expect(request.properties['nearLocation']).toMatchObject({
+      additionalProperties: false,
+      required: ['latitude', 'longitude'],
+      properties: {
+        latitude: { type: 'number', minimum: -90, maximum: 90 },
+        longitude: { type: 'number', minimum: -180, maximum: 180 },
+      },
+    });
 
     const forbidden = [
       'latitude',

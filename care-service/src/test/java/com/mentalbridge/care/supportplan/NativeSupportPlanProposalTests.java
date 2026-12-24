@@ -95,7 +95,7 @@ class NativeSupportPlanProposalTests {
 	void setup() {
 		writer = new NativeSupportPlanWriter(plans, families, focuses, actions, profiles, activities,
 				mock(SupportPlanScheduleCommandRepository.class), mock(SupportPlanScheduleService.class),
-				new ObjectMapper().findAndRegisterModules());
+				new ObjectMapper().findAndRegisterModules(), mock(SupportPlanActivityScheduleRepository.class), preferences);
 		service = new NativeSupportPlanService(writer, mock(SupportPlanWriter.class), plans, views, entitlements,
 				evaluations, episodes, preferences, new SupportPlanPolicy(), eligibility,
 				mock(ReassessmentSummaryService.class), Clock.fixed(NOW, ZoneOffset.UTC));

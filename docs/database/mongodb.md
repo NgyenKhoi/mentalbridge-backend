@@ -148,6 +148,39 @@ current and longest streaks, then decrypts only the bounded current 30-day
 window to count self-reported labels. It persists no derived counter and
 returns no note. No reminder projection or Kafka event exists in v1.
 
+## `companion_states`
+
+One Journal/AI-owned document per owner (ADR 0053):
+`{ _id (UUID), ownerAccountId (UUID, unique), revision (int ≥ 1),
+encryptedPayload, iv, tag (binData), keyId (string), updatedAt (date) }`, where
+`keyId` records the `JOURNAL_ENCRYPTION_KEY_ID` used. The strict validator
+allows no other field. Migration `026_companion_states.cjs` is the executable
+validator and index source: unique `companion_states_owner_unique_idx` on
+`ownerAccountId`. Its down migration refuses to drop a non-empty collection.
+
+The whole state is one AES-256-GCM payload under `JOURNAL_ENCRYPTION_KEY` with
+AAD `${owner}:${revision}:companion-state`, so focus, chapters, commitments and
+UI keys are never plaintext or indexed. The decrypted payload is
+`{ focus, chapters[≤12], commitments[≤30], sessions[≤60], ui: { guide
+(≤6,144 chars, opaque client state), seen[≤300] } }`, validated strictly on
+read; a payload written before `sessions` existed reads as `sessions: []`
+(no migration). A chapter is keyed by `kind` (PLAN, the default when absent,
+or STRESS) plus `startedOn`, and may hold WHO-5 item answers `who5Start` /
+`who5End` (five integers 0-5) and `changes` (at most two self-reported
+change codes, NOTHING_YET alone; 2026-12-10, no migration). A session (mam-chang, 2026-12-07) holds the
+self-reported stress level before and after (0-10), up to three emotion
+check-in factors and the calming tool enum, oldest first; the 61st drops the
+oldest. No session text exists: the vented text stays in the browser. an undecryptable or
+invalid payload is 503, never a silent reset. Enum values and limits are in the
+`CompanionState` OpenAPI schema (Journal/AI 1.23.0).
+
+Writes read the document, apply the change, re-encrypt under `revision + 1`
+and replace it only if the stored revision is unchanged (the first write
+inserts; a duplicate-key race counts as a conflict). One retry, then 409
+`CONFLICT`. No TTL: the state is retained until an account-erasure consumer
+exists (named follow-up shared with companion conversations). No Kafka event
+or AI projection reads it.
+
 ## AI Companion conversation and quota collections
 
 Migration `010_ai_companion_chat_quotas.cjs` owns the executable validators and
@@ -174,6 +207,15 @@ indexes for four Journal/AI collections:
   `memoryNoteVersion`; they are written only with effective L2, never from pairs that used
   personal context, and unset for the owner on a TEXT send without L2. There
   is no account-erasure consumer here; notes go with owner delete or TTL.
+  Migration `024_companion_voice_message_channel.cjs` adds optional message
+  fields `channel` (`VOICE`; absent means Text) and `voiceSessionId`. When a
+  Voice session started from a Text handoff ends, its spoken pairs are appended
+  once to the source conversation with the same envelope/AAD as Text turns;
+  the update is fenced on owner, unexpired conversation, absent
+  `messages.voiceSessionId` and the 400-message bound.
+  Migration `027_companion_message_safety_reply.cjs` adds optional message
+  `safetyReply` (`true` only) on an assistant reply to a server-selected SAFETY
+  TEXT turn, so clients can show the help-now action after reload.
   New explicit-create, automatic and manual titles are encrypted; required
   `title` remains the neutral `Cuộc trò chuyện mới` on every new title write.
   Absence of the envelope alone allows an old document's plaintext `title`
@@ -400,9 +442,11 @@ expired. Empty pending arrays are excluded from that index.
 the reconciliation sweep also removes expired usage explicitly. It never
 releases capacity through this TTL.
 
-FREE has no voice allowance. PLUS admits at most two delivered sessions per day,
-300 seconds per session, and 600 seconds per day; PREMIUM admits three,
-600 seconds, and 1,800 seconds. Admission reserves one session and the lesser of
+FREE has no voice allowance. PLUS admits up to ten delivered sessions per day (the
+fair-use start cap), 600 seconds per session and 600 seconds per day; PREMIUM ten,
+1,800 seconds and 1,800 seconds (minutes are the budget since migration 025). Stored
+maxima: `usedSessions` 10, `reservedSeconds` and session `admittedSeconds`/`chargedSeconds` 1,800.
+Admission reserves one session and the lesser of
 the package session maximum and remaining daily seconds. Current package
 upgrades raise the daily ceiling without resetting used or reserved counters or
 extending an existing session's deadline. Voice counters are independent of
@@ -802,10 +846,13 @@ activates three bounded Realtime-owned collections:
 Report list responses omit reporter identity and message content. Only an
 authorized `ADMIN` detail read may decrypt the retained target content and
 report context. Participant delete/report commands reauthorize the exact
-appointment through Consultation and fail closed for cross-appointment,
-non-owner, missing, or already deleted targets. A tombstone retains the
-encrypted body for the approved moderation/retention path while every normal
-history response exposes `content: null` and server-owned `DELETED` state.
+appointment through Consultation and fail closed for cross-appointment or
+missing targets; delete also fails closed for a non-owner target. A participant
+may still report a message its author already deleted: the report sets
+`moderationHold` on the tombstoned message so its retained encrypted body stays
+available to the `ADMIN` detail read. A tombstone retains the encrypted body
+for the approved moderation/retention path while every normal history response
+exposes `content: null` and server-owned `DELETED` state.
 
 ## `message_receipts` — PROPOSED
 

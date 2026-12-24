@@ -11,7 +11,12 @@ export interface SafetyDirectoryCommandContext {
   readonly correlationId: string;
 }
 
-type DirectoryDatabaseRow = Omit<SafetyDirectoryRow, 'record_version' | 'coverage'> & {
+type DirectoryDatabaseRow = Omit<
+  SafetyDirectoryRow,
+  'record_version' | 'coverage' | 'latitude' | 'longitude'
+> & {
+  readonly latitude: string | number | null;
+  readonly longitude: string | number | null;
   readonly record_version: string | number;
   readonly coverage: SafetyDirectoryCoverage[] | string;
 };
@@ -26,8 +31,64 @@ type ResolvedArea = {
   readonly districtCode: string | null;
 };
 
+type AreaAliasRow = {
+  readonly alias_text: string;
+  readonly province_code: string;
+  readonly district_code: string | null;
+};
+
+const AREA_PREFIX = /^(thanh pho|tp|tinh|quan|huyen|thi xa|thi tran|phuong|xa)\s+/;
+
+// Case-, diacritic- and prefix-insensitive form: "Quận Ngũ Hành Sơn" and "ngu hanh son" compare equal.
+export function normaliseAreaText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[.\-–]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(AREA_PREFIX, '');
+}
+
+// Each comma-separated part must match a reviewed alias; parts that point at
+// different provinces (or an alias text shared by two areas) stay unresolved.
+export function resolveAreaAlias(
+  value: string,
+  aliases: readonly AreaAliasRow[],
+): ResolvedArea | null {
+  const byText = new Map<string, ResolvedArea | 'AMBIGUOUS'>();
+  for (const alias of aliases) {
+    const key = normaliseAreaText(alias.alias_text);
+    const area = { provinceCode: alias.province_code, districtCode: alias.district_code };
+    const seen = byText.get(key);
+    byText.set(
+      key,
+      seen === undefined ||
+        (seen !== 'AMBIGUOUS' &&
+          seen.provinceCode === area.provinceCode &&
+          seen.districtCode === area.districtCode)
+        ? area
+        : 'AMBIGUOUS',
+    );
+  }
+  const parts = value.split(',').map(normaliseAreaText).filter(Boolean);
+  const matches = parts.map((part) => byText.get(part));
+  if (matches.length === 0 || matches.some((match) => match === undefined || match === 'AMBIGUOUS'))
+    return null;
+  const areas = matches as ResolvedArea[];
+  if (new Set(areas.map((area) => area.provinceCode)).size !== 1) return null;
+  const districts = new Set(areas.map((area) => area.districtCode).filter((code) => code !== null));
+  if (districts.size > 1) return null;
+  return {
+    provinceCode: areas[0].provinceCode,
+    districtCode: districts.size === 1 ? [...districts][0] : null,
+  };
+}
+
 const ENTRY_SELECT = `
-  e.id, e.name, e.entry_type, e.phone, e.address, e.active,
+  e.id, e.name, e.entry_type, e.phone, e.address, e.latitude, e.longitude, e.active,
   e.source_name, e.source_reference, e.source_retrieved_at, e.source_checksum,
   e.reviewed_by, e.reviewed_at, e.verified_by, e.verified_at, e.seed_key,
   e.created_at, e.updated_at, e.record_version,
@@ -62,7 +123,13 @@ function toRow(row: DirectoryDatabaseRow): SafetyDirectoryRow {
   } else {
     coverage = row.coverage;
   }
-  return { ...row, record_version: Number(row.record_version), coverage };
+  return {
+    ...row,
+    latitude: row.latitude === null ? null : Number(row.latitude),
+    longitude: row.longitude === null ? null : Number(row.longitude),
+    record_version: Number(row.record_version),
+    coverage,
+  };
 }
 
 function fingerprint(data: SafetyDirectoryEntryWrite): string {
@@ -122,8 +189,8 @@ export class SafetyDirectoryRepository {
       await client.query(
         `INSERT INTO safety_directory_entry
           (id, name, entry_type, phone, address, source_name, source_reference,
-           source_retrieved_at, source_checksum)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+           source_retrieved_at, source_checksum, latitude, longitude)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           entryId,
           data.name,
@@ -134,6 +201,8 @@ export class SafetyDirectoryRepository {
           data.sourceReference,
           data.sourceRetrievedAt,
           data.sourceChecksum ?? null,
+          data.location?.latitude ?? null,
+          data.location?.longitude ?? null,
         ],
       );
       await this.replaceCoverage(client, entryId, data.coverage);
@@ -161,6 +230,8 @@ export class SafetyDirectoryRepository {
              source_name = $7, source_reference = $8, source_retrieved_at = $9,
              source_checksum = $10, active = false, reviewed_by = NULL,
              reviewed_at = NULL, verified_by = NULL, verified_at = NULL,
+             latitude = CASE WHEN $11 THEN $12 ELSE latitude END,
+             longitude = CASE WHEN $11 THEN $13 ELSE longitude END,
              updated_at = now(), record_version = record_version + 1
          WHERE id = $1 AND record_version = $2
          RETURNING id`,
@@ -175,6 +246,9 @@ export class SafetyDirectoryRepository {
           data.sourceReference,
           data.sourceRetrievedAt,
           data.sourceChecksum ?? null,
+          data.location !== undefined,
+          data.location?.latitude ?? null,
+          data.location?.longitude ?? null,
         ],
       );
       if ((updated.rowCount ?? 0) === 0) return null;
@@ -320,6 +394,9 @@ export class SafetyDirectoryRepository {
   async lookup(
     query: SafetyDirectoryLookup,
   ): Promise<{ area: ResolvedArea | null; entries: SafetyDirectoryRow[] }> {
+    if (query.nearLocation) {
+      return { area: null, entries: await this.lookupNear(query.nearLocation) };
+    }
     const area = query.manualLocation
       ? await this.resolveManualLocation(query.manualLocation)
       : { provinceCode: query.provinceCode ?? '', districtCode: query.districtCode ?? null };
@@ -350,26 +427,54 @@ export class SafetyDirectoryRepository {
     return { area, entries: result.rows.map(toRow) };
   }
 
+  private async lookupNear(location: {
+    latitude: number;
+    longitude: number;
+  }): Promise<SafetyDirectoryRow[]> {
+    const latitude = Math.round(location.latitude * 100) / 100;
+    const longitude = Math.round(location.longitude * 100) / 100;
+    const result = await this.db.query<DirectoryDatabaseRow>(
+      `WITH current_entries AS (
+         SELECT ${ENTRY_SELECT},
+           EXISTS (SELECT 1 FROM safety_directory_coverage c
+                   WHERE c.entry_id = e.id AND c.coverage_level = 'NATIONWIDE') AS nationwide
+         FROM safety_directory_entry e
+         WHERE e.active AND e.reviewed_at IS NOT NULL AND e.reviewed_at <= now()
+           AND e.verified_at IS NOT NULL AND e.verified_at <= now()
+           AND now() < e.verified_at + interval '90 days'
+           AND e.source_retrieved_at <= now()
+       ), nearest AS (
+         SELECT current_entries.*,
+           6371.0088 * 2 * asin(sqrt(LEAST(1.0, GREATEST(0.0,
+             power(sin(radians(latitude::double precision - $1::double precision) / 2), 2)
+             + cos(radians($1::double precision)) * cos(radians(latitude::double precision))
+             * power(sin(radians(longitude::double precision - $2::double precision) / 2), 2)
+           )))) AS distance_km
+         FROM current_entries
+         WHERE entry_type = 'FACILITY' AND latitude IS NOT NULL AND longitude IS NOT NULL
+           AND NOT nationwide
+         ORDER BY distance_km, id
+         LIMIT 20
+       )
+       SELECT * FROM nearest
+       UNION ALL
+       SELECT current_entries.*, NULL::double precision AS distance_km
+       FROM current_entries WHERE nationwide AND EXISTS (SELECT 1 FROM nearest)
+       ORDER BY distance_km NULLS LAST, id`,
+      [latitude, longitude],
+    );
+    return result.rows.map(toRow);
+  }
+
   private async resolveManualLocation(value: string): Promise<ResolvedArea | null> {
     // Resolution is performed exclusively against the reviewed, versioned area
     // vocabulary (safety_directory_area_alias). This table is independent of
     // directory-entry coverage rows, so the result is deterministic regardless
     // of how many entries cover a province or district.
-    const result = await this.db.query<{
-      province_code: string;
-      district_code: string | null;
-    }>(
-      `SELECT province_code, district_code
-       FROM safety_directory_area_alias
-       WHERE lower(btrim(alias_text)) = lower(btrim($1))
-       LIMIT 1`,
-      [value.trim()],
+    const result = await this.db.query<AreaAliasRow>(
+      `SELECT alias_text, province_code, district_code FROM safety_directory_area_alias`,
     );
-    if (result.rows.length !== 1) return null;
-    return {
-      provinceCode: result.rows[0].province_code,
-      districtCode: result.rows[0].district_code,
-    };
+    return resolveAreaAlias(value, result.rows);
   }
 
   private async replaceCoverage(

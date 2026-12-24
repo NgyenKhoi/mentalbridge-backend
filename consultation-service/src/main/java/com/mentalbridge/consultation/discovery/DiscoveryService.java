@@ -140,7 +140,7 @@ public class DiscoveryService {
 				 rating.rating_count, rating.rating_sum
 				from specialist_profile p
 				left join specialist_rating_aggregate rating on rating.specialist_account_id=p.account_id
-				join lateral (
+				left join lateral (
 				 select s.id, s.start_at, s.end_at, s.timezone, s.modality, s.version
 				 from availability_slot s
 				 where s.specialist_account_id=p.account_id and s.status='ACTIVE'
@@ -149,7 +149,7 @@ public class DiscoveryService {
 				 and (s.modality<>'IN_APP_VIDEO' or :videoEnabled)
 				 and not exists (
 				  select 1 from appointment a where a.availability_slot_id=s.id
-				  and a.status in ('REQUESTED','CONFIRMED','IN_PROGRESS')
+				  and a.status in (:blockingStatuses)
 				 )
 				 order by s.start_at, s.id limit :slotLimit
 				) slot on true
@@ -161,6 +161,7 @@ public class DiscoveryService {
 				))
 				order by p.account_id, slot.start_at, slot.id
 				""").param("from", database(criteria.from())).param("to", database(criteria.to()))
+				.param("blockingStatuses", com.mentalbridge.consultation.appointment.AppointmentService.SLOT_BLOCKING_STATUSES)
 				.param("modalityFiltered", criteria.modality() != null)
 				.param("modality", criteria.modality() == null ? AppointmentModality.IN_APP_CHAT.name() : criteria.modality().name())
 				.param("videoEnabled", availability.videoEnabled()).param("slotLimit", MAXIMUM_SLOTS_PER_SPECIALIST)

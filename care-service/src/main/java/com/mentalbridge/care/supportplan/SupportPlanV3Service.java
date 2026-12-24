@@ -64,7 +64,7 @@ public class SupportPlanV3Service {
 	@Transactional
 	public PlanResourceActionsView resourceActions(UUID userId, LocalDate localDate) {
 		var current = plans.findByUserIdAndStatusInForUpdate(userId, List.of("ACTIVE", "PAUSED"));
-		if (current.isEmpty()) return new PlanResourceActionsView("NONE", null, null, null, null, null, null, localDate, List.of());
+		if (current.isEmpty()) return new PlanResourceActionsView("NONE", null, null, null, null, null, null, null, localDate, List.of());
 		var plan = current.get();
 		Map<String, SupportPlanActivityOccurrenceEntity> today = new java.util.HashMap<>();
 		if (plan.modelVersion() == 3) {
@@ -89,8 +89,9 @@ public class SupportPlanV3Service {
 		var targetDomains = families.findBySupportPlanIdOrderByOrdinal(plan.id()).stream()
 				.map(SupportPlanTemplateFamilyEntity::targetDomain).distinct().toList();
 		String timeZone = activities.planTimezone(plan);
+		var cycle = SupportPlanCycle.view(plan, clock.instant());
 		return new PlanResourceActionsView(plan.status(), plan.id(), plan.version(), representation(plan),
-				timeZone, targetDomains.isEmpty() ? null : targetDomains, periodStartedAt(plan, timeZone), localDate, values);
+				timeZone, targetDomains.isEmpty() ? null : targetDomains, periodStartedAt(plan, timeZone), cycle == null ? null : cycle.currentDay(), localDate, values);
 	}
 
 	private static Instant periodStartedAt(SupportPlanEntity plan, String timeZone) {
@@ -402,6 +403,7 @@ public class SupportPlanV3Service {
 			@JsonInclude(JsonInclude.Include.NON_NULL) String timeZone,
 			@JsonInclude(JsonInclude.Include.NON_NULL) List<String> targetDomains,
 			@JsonInclude(JsonInclude.Include.NON_NULL) Instant activatedAt,
+			@JsonInclude(JsonInclude.Include.NON_NULL) Integer currentDay,
 			LocalDate localDate, List<PlanResourceActionView> actions) { }
 	public record PlanResourceActionView(String actionId, long actionVersion, String title,
 			PlanResourceReferenceView resource, ActionScheduleView schedule, PlanResourceTodayView today) { }

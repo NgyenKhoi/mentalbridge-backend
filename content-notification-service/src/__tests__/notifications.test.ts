@@ -77,6 +77,22 @@ describe('NotificationService producer boundary', () => {
     });
   });
 
+  it('deep-links an achievement notice to its flower without putting the id in targetId', () => {
+    expect(notificationAction('OPEN_ACHIEVEMENTS', null, 'resource.first-completion')).toEqual({
+      type: 'OPEN_ACHIEVEMENTS',
+      targetId: null,
+      href: '/achievements?highlight=resource.first-completion',
+    });
+    expect(notificationAction('OPEN_ACHIEVEMENTS', null)).toEqual({
+      type: 'OPEN_ACHIEVEMENTS',
+      targetId: null,
+      href: '/achievements',
+    });
+    expect(notificationAction('OPEN_SUPPORT_PLAN', null, 'resource.first-completion').href).toBe(
+      '/support-plan',
+    );
+  });
+
   it.each([
     { ...command(), action: { type: 'OPEN_SUPPORT_PLAN', targetId: resourceId } },
     { ...command(), externalUrl: 'https://untrusted.example' },

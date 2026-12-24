@@ -167,6 +167,17 @@ public class SubscriptionBillingService {
         return findPayment(userId, paymentId);
     }
 
+	/** The buyer abandons a pending checkout: the provider link is closed first, so a late transfer cannot settle it. */
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public PaymentResponse cancelPending(UUID userId, UUID paymentId) {
+		var payment = findPayment(userId, paymentId);
+		if (!"PENDING".equals(payment.status())) return payment;
+		if ("PAYOS".equals(payment.provider())) payos.cancelByBuyer(paymentId);
+		else transactions.executeWithoutResult(ignored ->
+				settlement.fail(settlement.lock(paymentId), clock.instant(), "CANCELLED"));
+		return findPayment(userId, paymentId);
+	}
+
 	@Transactional(readOnly = true)
 	public PaymentResponse.History history(UUID userId) {
 		var items = jdbc.sql("""

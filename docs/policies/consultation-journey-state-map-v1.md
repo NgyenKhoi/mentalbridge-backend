@@ -28,6 +28,14 @@ SESSION_ENDED -> COMPLETED only after the applicable evidence policy passes
 Cancellation and linked reschedule operate only before the existing start
 boundary. Rejected/expired/cancelled snapshots are retained, not revived.
 
+ADR 0019's bugs-r2 amendment (2026-12-07) keeps future-slot withdrawal separate
+from appointment cancellation: an appointment in
+`AppointmentService.SLOT_BLOCKING_STATUSES` yields `409 AVAILABILITY_SLOT_BOOKED`
+and leaves the slot ACTIVE. After cancellation or rejection, future withdrawal
+may succeed; started slots remain `AVAILABILITY_SLOT_STALE`. The optional
+owner-slot `booked` fact uses the same set. Booking and withdrawal lock the same
+slot row before checking or changing its availability.
+
 ## Credit settlement matrix
 
 | Transition / authoritative outcome | Appointment status | Credit / ledger effect | Completion / earning |

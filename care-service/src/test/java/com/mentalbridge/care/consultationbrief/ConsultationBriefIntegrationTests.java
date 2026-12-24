@@ -285,14 +285,13 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
-	void accessWindowAndDeletionFailClosedWithoutLeakingDraftContent() throws Exception {
+	void approvedBriefIsReadableAtOnceAndDeletionFailsClosedWithoutLeakingDraftContent() throws Exception {
 		var fixture = fixture(Instant.now().plusSeconds(172_800));
 		createAndApprove(fixture);
 
 		mvc.perform(get("/api/v1/specialist/consultation-briefs/{id}", fixture.appointmentId())
 				.with(specialist(fixture.specialistId())))
-				.andExpect(status().isForbidden())
-				.andExpect(jsonPath("$.code").value("CONSULTATION_BRIEF_ACCESS_TOO_EARLY"));
+				.andExpect(status().isOk());
 		mvc.perform(delete("/api/v1/consultation-briefs/{id}", fixture.appointmentId())
 				.with(user(fixture.userId())).header("If-Match", "\"1\""))
 				.andExpect(status().isNoContent());
@@ -370,7 +369,7 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
-	void missingVersionAndApprovalAfterAppointmentStartAreRejectedByTheDocumentedContract() throws Exception {
+	void missingVersionIsRejectedAndApprovalAfterAppointmentStartIsAllowed() throws Exception {
 		var fixture = fixture(Instant.now().plusSeconds(3_600));
 		mvc.perform(put("/api/v1/consultation-briefs/{id}/draft", fixture.appointmentId())
 				.with(user(fixture.userId())).contentType(MediaType.APPLICATION_JSON)
@@ -382,12 +381,17 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 
 		var startedAt = Instant.now().minusSeconds(60);
 		doReturn(new AppointmentContext(fixture.appointmentId(), fixture.userId(), fixture.specialistId(),
-				"CONFIRMED", startedAt, startedAt.plusSeconds(3_600), 2))
+				"IN_PROGRESS", startedAt, startedAt.plusSeconds(3_600), 2))
 				.when(appointments).get(any(), anyString(), any());
+		mvc.perform(put("/api/v1/consultation-briefs/{id}/draft", fixture.appointmentId())
+				.with(user(fixture.userId())).header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON)
+				.content(body(fixture.evaluationId()))).andExpect(status().isOk());
 		mvc.perform(post("/api/v1/consultation-briefs/{id}/approve", fixture.appointmentId())
-				.with(user(fixture.userId())).header("If-Match", "\"0\""))
-				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("CONSULTATION_BRIEF_APPOINTMENT_ALREADY_STARTED"));
+				.with(user(fixture.userId())).header("If-Match", "\"1\""))
+				.andExpect(status().isOk());
+		mvc.perform(get("/api/v1/specialist/consultation-briefs/{id}", fixture.appointmentId())
+				.with(specialist(fixture.specialistId())))
+				.andExpect(status().isOk());
 	}
 
 	@Test

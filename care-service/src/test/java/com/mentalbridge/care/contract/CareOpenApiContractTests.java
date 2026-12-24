@@ -20,6 +20,18 @@ import io.swagger.v3.parser.core.models.ParseOptions;
 
 class CareOpenApiContractTests {
 
+	@Test
+	void resourceActionsExposeAnOptionalBoundedCareCycleDay() throws Exception {
+		var api=io.swagger.v3.core.util.Yaml.mapper().readTree(Files.readString(
+				Path.of("..","contracts","openapi","care-service-v1.yaml")));
+		var projection=api.path("components").path("schemas").path("PlanResourceActionsV1");
+		assertThat(projection.path("required").toString()).doesNotContain("currentDay");
+		var day=projection.path("properties").path("currentDay");
+		assertThat(day.path("type").asText()).isEqualTo("integer");
+		assertThat(day.path("minimum").asInt()).isEqualTo(1);
+		assertThat(day.path("maximum").asInt()).isEqualTo(14);
+	}
+
 	private static final Set<String> ALL_OPERATIONS = Set.of(
 			"GET /api/v1/ai-voice-processing-disclosure",
 			"GET /api/v1/consents/ai-voice-processing",
@@ -29,6 +41,8 @@ class CareOpenApiContractTests {
 			"POST /api/v2/support-plans",
 			"GET /api/v2/support-plans/history",
 			"POST /api/v2/support-plans/{supportPlanId}/activate",
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh-review",
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh",
             "POST /api/v2/support-plans/{supportPlanId}/cycle-continuation",
 			"PUT /api/v2/support-plans/{supportPlanId}/status",
 			"POST /api/v2/support-plans/{supportPlanId}/replacement-review",
@@ -65,6 +79,7 @@ class CareOpenApiContractTests {
 			"GET /api/v1/home-next-step",
 			"POST /api/v1/screening-episodes/{episodeId}/assessments/{instrument}",
 			"POST /api/v1/screening-episodes/{episodeId}/support-evaluation",
+			"POST /api/v1/screening-episodes/anonymous-session-claims",
 			"POST /api/v1/reassessment-self-reports",
 			"GET /api/v1/reassessment-self-reports/catalog",
 			"GET /api/v1/reassessment-self-reports/current",
@@ -120,6 +135,7 @@ class CareOpenApiContractTests {
 			"POST /api/v1/anonymous-assessment-sessions",
 			"POST /api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
 			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning",
 			"POST /api/v1/safety-directory-lookups");
 
 	private static final Set<String> IMPLEMENTED_PATHS = Set.of(
@@ -132,6 +148,8 @@ class CareOpenApiContractTests {
 			"/api/v2/support-plans",
 			"/api/v2/support-plans/history",
 			"/api/v2/support-plans/{supportPlanId}/activate",
+			"/api/v2/support-plans/{supportPlanId}/preference-refresh-review",
+			"/api/v2/support-plans/{supportPlanId}/preference-refresh",
             "/api/v2/support-plans/{supportPlanId}/cycle-continuation",
 			"/api/v2/support-plans/{supportPlanId}/status",
 			"/api/v2/support-plans/{supportPlanId}/replacement-review",
@@ -163,6 +181,7 @@ class CareOpenApiContractTests {
 			"/api/v1/home-next-step",
 			"/api/v1/screening-episodes/{episodeId}/assessments/{instrument}",
 			"/api/v1/screening-episodes/{episodeId}/support-evaluation",
+			"/api/v1/screening-episodes/anonymous-session-claims",
 			"/api/v1/reassessment-self-reports",
 			"/api/v1/reassessment-self-reports/catalog",
 			"/api/v1/reassessment-self-reports/current",
@@ -212,6 +231,7 @@ class CareOpenApiContractTests {
 			"/api/v1/anonymous-assessment-sessions",
 			"/api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
 			"/api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"/api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning",
 			"/api/v1/safety-directory-lookups");
 
 	private static final Set<String> BEARER_OPERATIONS = Set.of(
@@ -221,6 +241,8 @@ class CareOpenApiContractTests {
 			"POST /api/v2/support-plans",
 			"GET /api/v2/support-plans/history",
 			"POST /api/v2/support-plans/{supportPlanId}/activate",
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh-review",
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh",
             "POST /api/v2/support-plans/{supportPlanId}/cycle-continuation",
 			"PUT /api/v2/support-plans/{supportPlanId}/status",
 			"POST /api/v2/support-plans/{supportPlanId}/replacement-review",
@@ -252,6 +274,7 @@ class CareOpenApiContractTests {
 			"POST /api/v1/screening-episodes/{episodeId}/assessments/{instrument}",
 			"GET /api/v1/home-next-step",
 			"POST /api/v1/screening-episodes/{episodeId}/support-evaluation",
+			"POST /api/v1/screening-episodes/anonymous-session-claims",
 			"POST /api/v1/reassessment-self-reports",
 			"GET /api/v1/reassessment-self-reports/catalog",
 			"GET /api/v1/reassessment-self-reports/current",
@@ -307,12 +330,14 @@ class CareOpenApiContractTests {
 
 	private static final Set<String> ANONYMOUS_TOKEN_OPERATIONS = Set.of(
 			"POST /api/v1/anonymous-assessment-sessions/{sessionId}/assessments",
-			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}");
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/assessments/{assessmentId}",
+			"GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning");
 
 	private static final Set<String> IDEMPOTENT_OPERATIONS = Set.of(
 			"POST /api/v1/consents/ai-voice-processing",
 			"POST /api/v2/support-plans",
 			"POST /api/v2/support-plans/{supportPlanId}/activate",
+			"POST /api/v2/support-plans/{supportPlanId}/preference-refresh",
             "POST /api/v2/support-plans/{supportPlanId}/cycle-continuation",
 			"POST /api/v2/support-plans/{supportPlanId}/replace",
 			"POST /api/v2/support-plans/{supportPlanId}/adaptive-review/confirm",
@@ -448,7 +473,7 @@ class CareOpenApiContractTests {
 	void symptomChecklistContractKeepsInputOptionalClosedAndSemanticallyVersioned() throws Exception {
 		var contract = checklistContract();
 		var schemas = contract.path("components").path("schemas");
-		assertThat(contract.path("info").path("version").asText()).isEqualTo("1.12.0");
+		assertThat(contract.path("info").path("version").asText()).isEqualTo("1.17.0");
 		var checklist = schemas.path("ReassessmentSymptomChecklist");
 		assertThat(checklist.path("additionalProperties").asBoolean()).isFalse();
 		assertThat(checklist.path("required")).isEqualTo(io.swagger.v3.core.util.Json.mapper()

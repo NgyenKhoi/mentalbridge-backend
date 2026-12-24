@@ -34,10 +34,11 @@ public class PayoutDestinationService {
 	private final Clock clock;
 	private final TransactionTemplate transaction;
 	private final ConsultationAdminAuditOutbox audit;
+	private final PayoutAccountLookup lookup;
 
 	public PayoutDestinationService(JdbcClient jdbc, PayoutProperties properties, PayoutDestinationCipher cipher,
 			PayoutBankDirectory banks, ObjectMapper json, Clock clock, PlatformTransactionManager transactionManager,
-			ConsultationAdminAuditOutbox audit) {
+			ConsultationAdminAuditOutbox audit, PayoutAccountLookup lookup) {
 		this.jdbc = jdbc;
 		this.properties = properties;
 		this.cipher = cipher;
@@ -46,6 +47,7 @@ public class PayoutDestinationService {
 		this.clock = clock;
 		this.transaction = new TransactionTemplate(transactionManager);
 		this.audit = audit;
+		this.lookup = lookup;
 	}
 
 	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -70,6 +72,20 @@ public class PayoutDestinationService {
 		var encrypted = cipher.encrypt(encoded);
 		var provider = properties.getMode();
 		var fingerprint = cipher.fingerprint(provider + ":" + type + ":" + bankCode + ":" + reference + ":" + holder);
+		var unchanged = jdbc.sql("""
+				select * from specialist_payout_destination where specialist_account_id=:owner and is_current
+				""").param("owner", specialistId).query(this::row).optional()
+				.filter(row -> row.fingerprint().equals(fingerprint));
+		if (unchanged.isPresent()) {
+			try {
+				return view(unchanged.orElseThrow());
+			}
+			catch (ApiException exception) {
+				if (!"PAYOUT_CONFIGURATION_UNAVAILABLE".equals(exception.code())) throw exception;
+			}
+		}
+		var bankVerified = "PAYOS".equals(provider);
+		if (bankVerified) verifyWithBank(specialistId, bankCode, reference, holder);
 		return transaction.execute(status -> {
 			assertApproved(specialistId, true);
 			assertReady();
@@ -78,7 +94,12 @@ public class PayoutDestinationService {
 					where specialist_account_id=:owner and is_current for update
 					""").param("owner", specialistId).query(this::row).optional();
 			if (existing.isPresent() && existing.orElseThrow().fingerprint().equals(fingerprint)) {
-				return view(existing.orElseThrow());
+				try {
+					return view(existing.orElseThrow());
+				}
+				catch (ApiException exception) {
+					if (!"PAYOUT_CONFIGURATION_UNAVAILABLE".equals(exception.code())) throw exception;
+				}
 			}
 			var now = database(clock.instant());
 			jdbc.sql("""
@@ -89,21 +110,64 @@ public class PayoutDestinationService {
 			jdbc.sql("""
 					insert into specialist_payout_destination (id,specialist_account_id,payout_provider,destination_type,
 					 destination_ciphertext,encryption_key_version,destination_fingerprint,display_hint,status,
-					 verified_at,created_at,updated_at,is_current)
+					 verified_at,created_at,updated_at,is_current,verified_by_bank_lookup)
 					values (:id,:owner,:provider,:type,:ciphertext,:keyVersion,:fingerprint,:hint,:status,
-					 :verifiedAt,:now,:now,true)
+					 :verifiedAt,:now,:now,true,:bankVerified)
 					""").param("id", id).param("owner", specialistId).param("provider", provider).param("type", type)
 					.param("ciphertext", encrypted).param("keyVersion", properties.getEncryptionKeyVersion())
 					.param("fingerprint", fingerprint).param("hint", "\u2022\u2022\u2022\u2022 " + reference.substring(reference.length() - 4))
-					.param("status", "PAYOS".equals(provider) ? "PENDING_CONFIRMATION" : "VERIFIED")
-					.param("verifiedAt", "PAYOS".equals(provider) ? null : now).param("now", now).update();
+					.param("status", "VERIFIED")
+					.param("verifiedAt", now).param("now", now)
+					.param("bankVerified", bankVerified).update();
 			return destination(specialistId, id);
 		});
+	}
+
+	/**
+	 * Bank lookup outside any transaction. A PAYOS revision is saved only when the bank holds the entered holder and
+	 * that holder is the specialist's own profile name; every other outcome is refused, so no revision waits for an
+	 * admin holder check (owner decision 2026-12-04).
+	 */
+	private void verifyWithBank(UUID specialistId, String bankCode, String reference, String holder) {
+		var result = lookup.lookup(bankCode, reference);
+		if (result.outcome() == PayoutAccountLookup.Outcome.NOT_FOUND) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND",
+					"Payout bank account was not found");
+		}
+		if (result.outcome() != PayoutAccountLookup.Outcome.FOUND) {
+			throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE",
+					"Payout bank account could not be checked");
+		}
+		var bankHolder = PayoutAccountLookup.normalize(result.accountName());
+		if (!bankHolder.equals(PayoutAccountLookup.normalize(holder))) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_HOLDER_MISMATCH",
+					"Payout account holder does not match the bank");
+		}
+		var profileName = jdbc.sql("select display_name from specialist_profile where account_id=:id")
+				.param("id", specialistId).query(String.class).optional().map(PayoutAccountLookup::normalize).orElse("");
+		if (!(" " + profileName + " ").contains(" " + bankHolder + " ")) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST",
+					"Payout account holder is not the specialist");
+		}
 	}
 
 	public SpecialistEarningsResponse.Destination current(UUID specialistId) {
 		return jdbc.sql("select * from specialist_payout_destination where specialist_account_id=:owner and is_current")
 				.param("owner", specialistId).query(this::row).optional().map(this::view).orElse(null);
+	}
+
+	public SpecialistEarningsResponse.Destination currentForEarnings(UUID specialistId) {
+		return jdbc.sql("select * from specialist_payout_destination where specialist_account_id=:owner and is_current")
+				.param("owner", specialistId).query(this::row).optional().map(row -> {
+					try {
+						return view(row);
+					}
+					catch (ApiException exception) {
+						if (!"PAYOUT_CONFIGURATION_UNAVAILABLE".equals(exception.code())) throw exception;
+						return new SpecialistEarningsResponse.Destination(row.id(), row.provider(), row.type(),
+								row.hint(), row.status(), row.verifiedAt(), null, null, row.version(), row.updatedAt(), false);
+					}
+				}).orElse(null);
 	}
 
 	public SpecialistEarningsResponse.Destination destination(UUID specialistId, UUID id) {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Consultation Service API
-  version: 1.22.0
+  version: 1.24.0
   description: Consultation-owned specialist profile lifecycle, approved online discovery, service-plan entitlement and credit lookup, online availability, appointment requests, appointment-scoped chat eligibility and minimized completion evidence, auditable owner cancellation/reschedule/session outcomes, immutable user-visible session summaries and agreed next steps, evidence-backed specialist earnings, admin-confirmed bank destinations and provider-affine payout reconciliation, credit reservation limits, and suspension outcomes.
 servers:
   - url: http://localhost:8082
@@ -768,6 +768,27 @@ paths:
         '401': { $ref: '#/components/responses/UnauthorizedProblem' }
         '403': { $ref: '#/components/responses/ForbiddenProblem' }
         '404': { $ref: '#/components/responses/NotFoundProblem' }
+  /api/v1/payments/{paymentId}/cancellation:
+    x-mentalbridge-status: implemented
+    post:
+      operationId: cancelOwnPendingPlanPayment
+      description: The authenticated owner abandons a PENDING checkout before its QR expires. For PayOS the provider payment link is cancelled first; only after PayOS accepts does the attempt become FAILED with terminalReason CANCELLED, which ends a pending purchase or restores the credits an upgrade held. When PayOS refuses (for example the link was already paid) the attempt is reconciled from the real provider status and 409 PAYMENT_CANCEL_UNAVAILABLE is returned. A non-pending attempt is returned unchanged.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Payment state after the cancellation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanPayment' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '409': { $ref: '#/components/responses/ConflictProblem' }
   /internal/v1/payments/momo/ipn:
     x-mentalbridge-status: implemented
     post:
@@ -871,6 +892,34 @@ paths:
     get:
       operationId: getAppointmentChatEligibility
       description: Returns the authenticated assigned participant's server-authoritative appointment chat phase and operation permissions. Waiting-room entry opens ten minutes before the exact confirmed IN_APP_CHAT interval; sending is allowed only in the half-open scheduled interval. Ended or cancelled conversations remain history-only when a conversation exists.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: operation
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [SUBSCRIBE, SEND, HISTORY, CHECK_IN, DELETE, REPORT]
+      responses:
+        '200':
+          description: Current appointment-scoped chat decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppointmentChatEligibility' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/AppointmentNotFoundProblem' }
+  /api/v1/appointments/{conversationId}/chat-eligibility:
+    x-mentalbridge-status: implemented
+    parameters:
+      - name: conversationId
+        in: path
+        required: true
+        description: The appointment UUID is the stable one-to-one conversation identifier.
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getNativeAppointmentChatEligibility
+      description: Public-edge twin of getAppointmentChatEligibility for native clients that call the API directly. The actor and role come only from the end-user bearer; only the assigned USER or SPECIALIST receives a decision, and any other actor receives the same not-found problem. Decision rules and response shape are identical to the internal route.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: operation
@@ -1117,7 +1166,7 @@ paths:
       - $ref: '#/components/parameters/AvailabilitySlotId'
     delete:
       operationId: withdrawOwnAvailabilitySlot
-      description: Withdraws one owned future slot while retaining an auditable tombstone.
+      description: Withdraws one owned future slot while retaining an auditable tombstone. Rejects slots held by a REQUESTED, CONFIRMED, IN_PROGRESS, SESSION_ENDED or COMPLETED appointment with 409 AVAILABILITY_SLOT_BOOKED; cancel or decline the appointment through its lifecycle first. Started slots retain AVAILABILITY_SLOT_STALE precedence.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AvailabilitySlotIfMatch'
@@ -1161,7 +1210,7 @@ paths:
     x-mentalbridge-status: implemented
     get:
       operationId: discoverApprovedSpecialists
-      description: Returns only current APPROVED profiles and their unexpired selectable exact 60-minute online slots, including currently active windows without advance booking delay. FREE, PLUS, and PREMIUM may browse. Optional personalization reads one exact owned Care SupportEvaluation server-to-server; its health content is never returned or persisted, and unavailable context degrades to a neutral explained rank.
+      description: Returns current APPROVED profiles even when they have no selectable slots. Slots contain only unexpired selectable exact 60-minute online windows, including currently active windows without advance booking delay. Profiles without a matching slot return an empty selectableSlots array, hasSelectableSlot=false and NO_SELECTABLE_SLOT; booking still requires an eligible exact slot. FREE, PLUS, and PREMIUM may browse. Optional personalization reads one exact owned Care SupportEvaluation server-to-server; its health content is never returned or persisted, and unavailable context degrades to a neutral explained rank.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: supportEvaluationId, in: query, schema: { type: string, format: uuid } }
@@ -1187,7 +1236,7 @@ paths:
     x-mentalbridge-status: implemented
     get:
       operationId: getApprovedSpecialistDetail
-      description: Rechecks current approval and slot selectability and returns one approved public profile only when at least one selectable slot remains. A profile that is suspended, rejected, pending, missing, or has no selectable slot is indistinguishable as SPECIALIST_NOT_DISCOVERABLE.
+      description: Rechecks current approval and returns the approved public profile even when no selectable slot remains. In that case selectableSlots is empty and hasSelectableSlot is false; booking remains unavailable. A profile that is suspended, rejected, pending or missing is indistinguishable as SPECIALIST_NOT_DISCOVERABLE.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/SpecialistAccountId'
@@ -1327,7 +1376,7 @@ paths:
       - $ref: '#/components/parameters/AppointmentId'
     get:
       operationId: getOwnAppointmentDispute
-      description: Returns the one dispute for an owned appointment without exposing the other participant's account identity or private evidence.
+      description: Returns the one dispute for an owned appointment without exposing the other participant's account identity. Evidence images the user attached are listed with five-minute signed links; never cache or log the links.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -1339,7 +1388,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFoundProblem' }
     post:
       operationId: openOwnAppointmentDispute
-      description: Opens the single dispute for an eligible settled appointment within 24 hours. The command records only stable reason and optional bounded operational evidence metadata; it gates specialist earning eligibility and never carries chat, brief, Journal, assessment, recording, or clinical content.
+      description: Opens the single dispute for an eligible settled appointment within 24 hours. The command records only stable reason and optional bounded operational evidence metadata; it gates specialist earning eligibility and never carries chat, brief, Journal, assessment, recording, or clinical content. SPECIALIST_CONDUCT is accepted only from the user.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1358,6 +1407,36 @@ paths:
         '401': { $ref: '#/components/responses/UnauthorizedProblem' }
         '404': { $ref: '#/components/responses/NotFoundProblem' }
         '409': { $ref: '#/components/responses/ConflictProblem' }
+  /api/v1/appointments/{appointmentId}/dispute/evidence-images:
+    x-mentalbridge-status: implemented
+    parameters:
+      - $ref: '#/components/parameters/AppointmentId'
+    post:
+      operationId: addOwnAppointmentDisputeEvidenceImage
+      description: Stores one JPEG, PNG or WebP image (at most 5 MiB, detected from file content) in authenticated private storage and attaches it to the open dispute the user opened. At most three images per dispute. Only the submitting user and ADMIN can view them, through five-minute signed links. Same key and file replays the stored image; a different file or appointment returns 409 IDEMPOTENCY_KEY_REUSED.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "JPEG, PNG or WebP; at most 5 MiB." }
+      responses:
+        '201':
+          description: Stored evidence image or exact command replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppointmentDisputeEvidenceImage' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '409': { $ref: '#/components/responses/ConflictProblem' }
+        '503': { $ref: '#/components/responses/UnavailableProblem' }
   /api/v1/appointments/{appointmentId}/rating:
     x-mentalbridge-status: implemented
     parameters:
@@ -1518,7 +1597,7 @@ paths:
     x-mentalbridge-status: implemented
     get:
       operationId: getSpecialistEarnings
-      description: Returns the authenticated approved specialist's evidence-backed earning balances, immutable earning snapshots, current pending or confirmed masked destination, provider readiness, retry-pending linked earnings, and immutable provider payout history. Settlement eligibility is evaluated against server time.
+      description: Returns the authenticated approved specialist's evidence-backed earning balances, immutable earning snapshots, current pending or confirmed masked destination, provider readiness, retry-pending item amounts, and immutable provider payout history. Settlement eligibility is evaluated against server time.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -1723,7 +1802,7 @@ paths:
     x-mentalbridge-status: implemented
     put:
       operationId: "saveSpecialistPayoutDestination"
-      description: "SPECIALIST-only save of the JWT-owned encrypted destination. PAYOS requires BANK_ACCOUNT with a six-digit listed BIN, 6-32 digit accountReference and trimmed 1-100 character holder. Legacy MoMo inputs remain supported in MOMO mode. Material changes including holder-only edits or reverting to an old bank create a new immutable PENDING_CONFIRMATION revision; exact unchanged input is a no-op. Broad projections remain masked; no previous confirmation is inherited."
+      description: "SPECIALIST-only save of the JWT-owned encrypted destination. PAYOS requires BANK_ACCOUNT with a six-digit listed BIN, 6-32 digit accountReference and trimmed 1-100 character holder. Legacy MoMo inputs remain supported in MOMO mode. Material changes including holder-only edits or reverting to an old bank create a new immutable revision; exact unchanged input is a no-op. PAYOS saves are checked with a bank account-holder lookup (ADR 0047 MB-PAYOS-PAYOUT-002): no such account returns 400 PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND, a holder the bank does not hold returns 400 PAYOUT_DESTINATION_HOLDER_MISMATCH, a bank holder that is not the specialist profile name returns 400 PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST, an unavailable lookup returns 503 PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE and stores nothing, and a bank holder equal to the specialist profile name returns VERIFIED. New PAYOS saves never wait for an ADMIN check (2026-12-04); the payout bank list holds only banks with both fast transfer and holder lookup. Broad projections remain masked; no previous confirmation is inherited."
       security:
         -
           bearerAuth: []
@@ -1825,6 +1904,30 @@ paths:
                     status: 400
                     code: "PAYOUT_DESTINATION_INVALID"
                     correlationId: "78700000-0000-4000-8000-000000000006"
+                accountNotFound:
+                  summary: "Bank lookup found no such account"
+                  value:
+                    type: "about:blank"
+                    title: "Invalid payout request"
+                    status: 400
+                    code: "PAYOUT_DESTINATION_ACCOUNT_NOT_FOUND"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                holderMismatch:
+                  summary: "Bank holder differs from the entered holder"
+                  value:
+                    type: "about:blank"
+                    title: "Invalid payout request"
+                    status: 400
+                    code: "PAYOUT_DESTINATION_HOLDER_MISMATCH"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                holderNotSpecialist:
+                  summary: "Bank holder is not the specialist profile name"
+                  value:
+                    type: "about:blank"
+                    title: "Invalid payout request"
+                    status: 400
+                    code: "PAYOUT_DESTINATION_HOLDER_NOT_SPECIALIST"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
         "401":
           description: "Safe Problem Details; no raw provider or bank data."
           content:
@@ -1870,6 +1973,14 @@ paths:
                     status: 503
                     code: "REAL_PAYOUT_DISABLED"
                     correlationId: "78700000-0000-4000-8000-000000000006"
+                lookupUnavailable:
+                  summary: "Bank account-holder lookup unavailable; nothing stored"
+                  value:
+                    type: "about:blank"
+                    title: "Payout unavailable"
+                    status: 503
+                    code: "PAYOUT_DESTINATION_LOOKUP_UNAVAILABLE"
+                    correlationId: "78700000-0000-4000-8000-000000000006"
                 outage:
                   summary: "Synthetic MB-787 outage"
                   value:
@@ -1898,7 +2009,7 @@ paths:
     x-mentalbridge-status: implemented
     post:
       operationId: "requestSpecialistPayout"
-      description: "SPECIALIST-only idempotent request attaching all eligible unlinked earnings, at most one logical request per server day. Amount is server-derived. Missing/foreign resources are indistinguishable 404. Requires the exact confirmed compatible destination and readiness before dispatch; confirmation/provider/minimum/day/synthetic conflicts return 409. Same key/body replay only observes the prior outcome, including FAILED, without another attempt; changed body conflicts. Known attempt failures are returned in history. Uncertain acceptance remains reserved and polled, never resubmitted."
+      description: "SPECIALIST-only idempotent request allocating oldest eligible earning remainders first. Optional amountVnd selects an exact amount; omitted means the entire available balance. There is no daily cap; PENDING, PROCESSING or UNKNOWN payouts block a new request with PAYOUT_IN_PROGRESS. Missing/foreign resources are indistinguishable 404. Requires the exact confirmed compatible destination and readiness before dispatch; confirmation/provider/minimum/amount/in-progress/synthetic conflicts return 409. Same key/body replay only observes the prior outcome, including FAILED, without another attempt; changed body conflicts. Known attempt failures are returned in history. Uncertain acceptance remains reserved and polled, never resubmitted."
       security:
         -
           bearerAuth: []
@@ -1919,6 +2030,11 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateSpecialistPayout"
             examples:
+              partialAmount:
+                summary: Exact partial withdrawal at the configured staging minimum
+                value:
+                  destinationId: "78700000-0000-4000-8000-000000000001"
+                  amountVnd: 2000
               confirmedDestination:
                 summary: "Synthetic MB-787 confirmedDestination"
                 value:
@@ -2265,6 +2381,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
               examples:
+                invalidAmountType:
+                  summary: Negative or non-integer amount input
+                  value:
+                    type: /problems/validation-failed
+                    title: Request validation failed
+                    status: 400
+                    code: VALIDATION_FAILED
+                    correlationId: "78700000-0000-4000-8000-000000000006"
                 validation:
                   summary: "Synthetic MB-787 validation"
                   value:
@@ -2325,6 +2449,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
               examples:
+                inProgress:
+                  summary: Existing unfinished payout blocks a new request
+                  value:
+                    type: /problems/payout-in-progress
+                    title: Payout command cannot be applied
+                    status: 409
+                    code: PAYOUT_IN_PROGRESS
+                    correlationId: "78700000-0000-4000-8000-000000000006"
+                amountInvalid:
+                  summary: Explicit amount is outside the current minimum and available balance
+                  value:
+                    type: /problems/payout-amount-invalid
+                    title: Payout command cannot be applied
+                    status: 409
+                    code: PAYOUT_AMOUNT_INVALID
+                    correlationId: "78700000-0000-4000-8000-000000000006"
                 confirmationRequired:
                   summary: "Synthetic MB-787 confirmationRequired"
                   value:
@@ -3016,7 +3156,7 @@ paths:
     x-mentalbridge-status: implemented
     post:
       operationId: closeFailedAdminPayout
-      description: "ADMIN-only closure of the latest definitely FAILED/COMPLETE payout with an unusable destination. Makes no provider call. Retains immutable destination, amount and allocation history, releases active earning ownership for a later normally eligible withdrawal, and forbids retry. Daily cap, minimum, hold, dispute, synthetic and confirmation gates still apply. Same key/body observes the closed payout; conflicting reuse returns 409."
+      description: "ADMIN-only closure of the latest definitely FAILED/COMPLETE payout with an unusable destination. Makes no provider call. Retains immutable destination, amount and allocation history, releases active earning ownership for a later normally eligible withdrawal, and forbids retry. Unfinished-payout, minimum, hold, dispute, synthetic and confirmation gates still apply. Same key/body observes the closed payout; conflicting reuse returns 409."
       security:
         - bearerAuth: []
       parameters:
@@ -4222,7 +4362,7 @@ paths:
       - $ref: '#/components/parameters/AppointmentId'
     get:
       operationId: getAssignedAppointmentDispute
-      description: Returns the one dispute only when the authenticated specialist is assigned to the appointment.
+      description: Returns the one dispute only when the authenticated specialist is assigned to the appointment. Evidence images are never returned to the specialist (evidenceImages is empty).
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -4257,7 +4397,7 @@ paths:
     x-mentalbridge-status: implemented
     get:
       operationId: listAppointmentDisputesForAdmin
-      description: Lists a bounded operational dispute queue without participant identity, raw session content, or private evidence.
+      description: Lists a bounded operational dispute queue without participant identity or raw session content. User-attached evidence images are listed with five-minute signed links; never cache or log the links.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [OPEN, RESOLVED], default: OPEN } }
@@ -5265,6 +5405,9 @@ components:
         modality: { $ref: '#/components/schemas/AvailabilityModality' }
         status: { $ref: '#/components/schemas/AvailabilitySlotStatus' }
         readiness: { $ref: '#/components/schemas/AvailabilityReadiness' }
+        booked:
+          type: boolean
+          description: True when an appointment on this slot is REQUESTED, CONFIRMED, IN_PROGRESS, SESSION_ENDED or COMPLETED. Optional for compatibility with older providers; the current provider includes it on list, publish and withdraw responses.
         withdrawnAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -5785,7 +5928,7 @@ components:
         bankName: { type: [string, 'null'], maxLength: 255 }
         version: { type: integer, format: int64, minimum: 0 }
         updatedAt: { type: string, format: date-time }
-        usableForPayout: { type: boolean, description: True only for the exact current confirmed revision compatible with the configured provider. }
+        usableForPayout: { type: boolean, description: True only for the exact current confirmed revision compatible with the configured provider and readable with the configured encryption key. Earnings reads retain masked destination metadata when decryption is unavailable with null bank details and usableForPayout false. }
     SavePayoutDestination:
       type: object
       additionalProperties: false
@@ -5807,6 +5950,7 @@ components:
       required: [destinationId]
       properties:
         destinationId: { type: string, format: uuid }
+        amountVnd: { type: integer, format: int64, minimum: 0, description: Optional exact whole-VND withdrawal. Omitted means all available VND. Must meet the configured minimum and not exceed the available balance (409 PAYOUT_AMOUNT_INVALID). Negative or non-integer values return 400 VALIDATION_FAILED. Idempotent replay requires the same destination and optional amount, including whether it was omitted. }
     SpecialistEarningBalance:
       type: object
       additionalProperties: false
@@ -5820,8 +5964,8 @@ components:
           paidVnd: 0
       properties:
         pendingSettlementVnd: { type: integer, format: int64, minimum: 0 }
-        availableVnd: { type: integer, format: int64, minimum: 0, description: Only eligible AVAILABLE earnings not linked to any prior logical payout. }
-        retryPendingVnd: { type: integer, format: int64, minimum: 0, description: Linked AVAILABLE earnings awaiting explicit retry of their original failed payout. }
+        availableVnd: { type: integer, format: int64, minimum: 0, description: Free eligible earning remainders after subtracting unreleased payout-item amounts. }
+        retryPendingVnd: { type: integer, format: int64, minimum: 0, description: Exact unreleased item amounts awaiting explicit retry of their original failed payout; closure returns only those amounts to available balance. }
         processingVnd: { type: integer, format: int64, minimum: 0 }
         paidVnd: { type: integer, format: int64, minimum: 0 }
     SpecialistEarning:
@@ -7166,8 +7310,9 @@ components:
         explanation: { $ref: '#/components/schemas/DiscoveryExplanation' }
         selectableSlots:
           type: array
-          minItems: 1
+          minItems: 0
           maxItems: 20
+          description: Currently selectable slots; empty when the approved specialist has not published a selectable schedule. The public profile remains browsable.
           items: { $ref: '#/components/schemas/DiscoverySlot' }
     SpecialistDiscoveryPage:
       type: object
@@ -7270,7 +7415,7 @@ components:
       properties:
         reasonCode:
           type: string
-          enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE]
+          enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE, SPECIALIST_CONDUCT]
         evidenceType:
           type: [string, 'null']
           enum: [ACCESS_LOG, CONNECTION_INCIDENT, PROVIDER_INCIDENT, null]
@@ -7287,14 +7432,14 @@ components:
     AppointmentDispute:
       type: object
       additionalProperties: false
-      required: [id, appointmentId, appointmentVersion, status, openedByRole, reasonCode, evidenceType, evidenceOccurredAt, openedAt, eligibleUntil, settlementGated, resolutionOutcome, resolutionReason, resolvedAt, priorAppointmentStatus, priorSessionOutcome, resultingAppointmentStatus, resultingSessionOutcome, creditAction, version]
+      required: [id, appointmentId, appointmentVersion, status, openedByRole, reasonCode, evidenceType, evidenceOccurredAt, openedAt, eligibleUntil, settlementGated, resolutionOutcome, resolutionReason, resolvedAt, priorAppointmentStatus, priorSessionOutcome, resultingAppointmentStatus, resultingSessionOutcome, creditAction, version, evidenceImages]
       properties:
         id: { type: string, format: uuid }
         appointmentId: { type: string, format: uuid }
         appointmentVersion: { type: integer, format: int64, minimum: 0 }
         status: { type: string, enum: [OPEN, RESOLVED] }
         openedByRole: { type: string, enum: [USER, SPECIALIST] }
-        reasonCode: { type: string, enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE] }
+        reasonCode: { type: string, enum: [OUTCOME_INCORRECT, PARTICIPATION_EVIDENCE_INCORRECT, SESSION_DELIVERY_NOT_RECOGNIZED, TECHNICAL_FAILURE, SPECIALIST_CONDUCT] }
         evidenceType: { type: [string, 'null'], enum: [ACCESS_LOG, CONNECTION_INCIDENT, PROVIDER_INCIDENT, null] }
         evidenceOccurredAt: { type: [string, 'null'], format: date-time }
         openedAt: { type: string, format: date-time }
@@ -7309,6 +7454,22 @@ components:
         resultingSessionOutcome: { type: [string, 'null'] }
         creditAction: { type: [string, 'null'], enum: [NONE, ALREADY_AVAILABLE, ADJUSTED_RELEASED, null] }
         version: { type: integer, format: int64, minimum: 0 }
+        evidenceImages:
+          type: array
+          maxItems: 3
+          description: User-attached images; returned to the submitting user and ADMIN only, empty for the specialist.
+          items: { $ref: '#/components/schemas/AppointmentDisputeEvidenceImage' }
+    AppointmentDisputeEvidenceImage:
+      type: object
+      additionalProperties: false
+      required: [id, mediaType, fileBytes, createdAt, url, urlExpiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        mediaType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        fileBytes: { type: integer, format: int64, minimum: 1, maximum: 5242880 }
+        createdAt: { type: string, format: date-time }
+        url: { type: [string, 'null'], format: uri, description: "Five-minute signed link; null while private storage is unavailable. Never cache or log it." }
+        urlExpiresAt: { type: [string, 'null'], format: date-time }
     AppointmentDisputeList:
       type: object
       additionalProperties: false
@@ -7377,7 +7538,7 @@ components:
         title: { type: string }
         status: { type: integer, minimum: 400, maximum: 599 }
         detail: { type: string }
-        code: { type: string, pattern: '^[A-Z0-9_]+$', description: "Stable payout codes: 400 PAYOUT_DESTINATION_INVALID; 409 PAYOUT_DESTINATION_CONFIRMATION_REQUIRED, PAYOUT_DESTINATION_PROVIDER_MISMATCH, PAYOUT_DESTINATION_VERSION_CONFLICT, PAYOUT_RETRY_NOT_AVAILABLE, PAYOUT_CLOSE_NOT_AVAILABLE, IDEMPOTENCY_KEY_CONFLICT, PAYOUT_MINIMUM_NOT_REACHED, PAYOUT_DAILY_LIMIT_REACHED, SANDBOX_EARNINGS_REAL_PAYOUT_DISABLED; 503 REAL_PAYOUT_DISABLED, PAYOUT_PROVIDER_UNAVAILABLE, PAYOUT_BANK_LIST_UNAVAILABLE, PAYOUT_CONFIGURATION_UNAVAILABLE. Outage before possible acceptance is unavailable; after possible acceptance it remains UNKNOWN/POLLING in payout history." }
+        code: { type: string, pattern: '^[A-Z0-9_]+$', description: "Stable payout codes: 400 PAYOUT_DESTINATION_INVALID, VALIDATION_FAILED; 409 PAYOUT_DESTINATION_CONFIRMATION_REQUIRED, PAYOUT_DESTINATION_PROVIDER_MISMATCH, PAYOUT_DESTINATION_VERSION_CONFLICT, PAYOUT_RETRY_NOT_AVAILABLE, PAYOUT_CLOSE_NOT_AVAILABLE, IDEMPOTENCY_KEY_CONFLICT, PAYOUT_MINIMUM_NOT_REACHED, PAYOUT_IN_PROGRESS, PAYOUT_AMOUNT_INVALID, SANDBOX_EARNINGS_REAL_PAYOUT_DISABLED; 503 REAL_PAYOUT_DISABLED, PAYOUT_PROVIDER_UNAVAILABLE, PAYOUT_BANK_LIST_UNAVAILABLE, PAYOUT_CONFIGURATION_UNAVAILABLE. Outage before possible acceptance is unavailable; after possible acceptance it remains UNKNOWN/POLLING in payout history." }
         correlationId: { type: string, format: uuid }
         violations:
           type: array
@@ -7524,7 +7685,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     AvailabilityConflictProblem:
-      description: Slot overlaps active availability, is stale/withdrawn, reuses a key for another command, belongs to an unapproved specialist, or requests disabled video.
+      description: Slot overlaps active availability, is stale/withdrawn, holds a blocking appointment (AVAILABILITY_SLOT_BOOKED on withdrawal), reuses a key for another command, belongs to an unapproved specialist, or requests disabled video.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

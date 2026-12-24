@@ -100,9 +100,6 @@ public class SupportPlanScheduleService {
 				? schedules.findBySupportPlanIdAndSourceSlotKeyForUpdate(plan.id(), target.slot().slotKey())
 				: schedules.findBySourceActionIdAndUserIdForUpdate(target.action().id(), userId);
 		var current = history.stream().filter(value -> !"ENDED".equals(value.status())).findFirst().orElse(null);
-		int nextScheduleVersion = history.stream().map(SupportPlanActivityScheduleEntity::scheduleVersion)
-				.max(Comparator.naturalOrder()).orElse(0) + 1;
-
 		NormalizedSchedule desired = command.schedule() == null ? null
 				: normalize(command.schedule(), plan.status(), target.actionType(), now);
 		if (desired == null && current == null) {
@@ -117,20 +114,29 @@ public class SupportPlanScheduleService {
 					current.scheduleVersion(), false);
 		}
 
+		plan.actionChanged(now);
+		plans.saveAndFlush(plan);
+		var resultSchedule = replaceRevision(plan, target, history, desired, now);
+		if (resultSchedule != null && "ACTIVE".equals(plan.status())) occurrences.generateRollingHorizon(plan.id(), now);
+
+		recordCommand(userId, idempotencyKey, requestHash, plan, actionId,
+				expectedPlanVersion, resultSchedule, now);
+		return new ScheduleUpdateResult(plan.id(), plan.version(),
+				resultSchedule == null ? null : resultSchedule.id(),
+				resultSchedule == null ? null : resultSchedule.scheduleVersion(), false);
+	}
+
+	private SupportPlanActivityScheduleEntity replaceRevision(SupportPlanEntity plan, ActionTarget target,
+			List<SupportPlanActivityScheduleEntity> history, NormalizedSchedule desired, Instant now) {
+		var current = history.stream().filter(value -> !"ENDED".equals(value.status())).findFirst().orElse(null);
+		int nextScheduleVersion = history.stream().map(SupportPlanActivityScheduleEntity::scheduleVersion)
+				.max(Comparator.naturalOrder()).orElse(0) + 1;
 		if (current != null) {
 			LocalDate cutoverDate = desired == null
 					? now.atZone(zone(current.timezone())).toLocalDate().plusDays("ACTIVE".equals(plan.status()) ? 1 : 0)
 					: desired.effectiveFrom();
-			Instant cutover = occurrences.resolve(cutoverDate, LocalTime.MIDNIGHT, current.timezone());
-			current.end(cutoverDate.minusDays(1), now);
-			schedules.flush();
-			if ("ACTIVE".equals(plan.status())) {
-				occurrences.scheduleChanged(current.id(), cutover, now);
-			}
+			endRevision(plan, current, cutoverDate, current.timezone(), now);
 		}
-
-		plan.actionChanged(now);
-		plans.saveAndFlush(plan);
 
 		SupportPlanActivityScheduleEntity resultSchedule = null;
 		if (desired != null) {
@@ -154,16 +160,36 @@ public class SupportPlanScheduleService {
 						status, now);
 			}
 			schedules.saveAndFlush(resultSchedule);
-			if ("ACTIVE".equals(plan.status())) {
-				occurrences.generateRollingHorizon(plan.id(), now);
-			}
 		}
 
-		recordCommand(userId, idempotencyKey, requestHash, plan, actionId,
-				expectedPlanVersion, resultSchedule, now);
-		return new ScheduleUpdateResult(plan.id(), plan.version(),
-				resultSchedule == null ? null : resultSchedule.id(),
-				resultSchedule == null ? null : resultSchedule.scheduleVersion(), false);
+		return resultSchedule;
+	}
+
+	private void endRevision(SupportPlanEntity plan, SupportPlanActivityScheduleEntity current,
+			LocalDate cutoverDate, String timezone, Instant now) {
+		Instant cutover = occurrences.resolve(cutoverDate, LocalTime.MIDNIGHT, timezone);
+		current.endGeneration(cutoverDate.minusDays(1), now);
+		schedules.flush();
+		if ("ACTIVE".equals(plan.status())) occurrences.scheduleChanged(current.id(), cutover, now);
+	}
+
+	void endForPreferenceRefresh(SupportPlanEntity plan, PlanActionEntity action, LocalDate effectiveFrom, Instant now) {
+		for (var schedule : schedules.findBySourceActionIdAndUserIdForUpdate(action.id(), plan.userId())) {
+			endRevision(plan, schedule, effectiveFrom, plan.cycleTimezone(), now);
+		}
+	}
+
+	void refreshActionSchedule(SupportPlanEntity plan, PlanActionEntity action,
+			SupportPlanActivityScheduleEntity desired, LocalDate effectiveFrom, Instant now) {
+		var history = schedules.findBySourceActionIdAndUserIdForUpdate(action.id(), plan.userId());
+		var current = history.stream().filter(value -> !"ENDED".equals(value.status())).findFirst().orElse(null);
+		var normalized = desired == null ? null : new NormalizedSchedule(desired.recurrenceType(),
+				desired.recurrenceDaysMask(), desired.preferredDaypart(), desired.localTime(),
+				desired.estimatedDurationMinutes(), desired.timezone(), effectiveFrom,
+				current == null ? desired.effectiveUntil() : current.effectiveUntil(),
+				current == null ? desired.reminderEnabled() : current.reminderEnabled());
+		endForPreferenceRefresh(plan, action, effectiveFrom, now);
+		replaceRevision(plan, new ActionTarget(null, action, action.actionType()), history, normalized, now);
 	}
 
 	private void recordCommand(UUID userId, String idempotencyKey, String requestHash,

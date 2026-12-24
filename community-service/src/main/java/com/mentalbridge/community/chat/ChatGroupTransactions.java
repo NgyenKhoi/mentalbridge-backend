@@ -96,6 +96,9 @@ class ChatGroupTransactions {
         var membership = members.save(new ChatMembershipEntity(context.group(), context.actor().id(), "MEMBER", clock.instant()));
         invite.acceptedMembershipId = membership.id; invite.finish("ACCEPTED", clock.instant());
         changed(context, correlation);
+        var inviter = context.eligible().get(invite.inviterProfileId);
+        if (inviter != null)
+            facts.publish(context.group(), "GROUP_INVITATION_ACCEPTED", invite.id, context.actor().id(), inviter.subject(), correlation, null);
         return access.group(context.group());
     }
     @Transactional
@@ -145,7 +148,7 @@ class ChatGroupTransactions {
     ChatGroupModels.Invitation invitation(ChatInvitationEntity invite, ChatGroupAccess.Context context) {
         var inviter = context.eligible().get(invite.inviterProfileId);
         return new ChatGroupModels.Invitation(invite.id, invite.conversationId, access.name(context.group()),
-                new ChatModels.Peer("AVAILABLE", inviter.id(), inviter.displayName()), invite.state, invite.expiresAt, Long.toString(invite.version));
+                ChatModels.Peer.available(inviter), invite.state, invite.expiresAt, Long.toString(invite.version));
     }
     private void revokeInviter(UUID membership) {
         var member = members.findById(membership).orElseThrow();

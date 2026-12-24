@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Care API
-  version: 1.12.0
+  version: 1.17.0
   description: |
     V1 contracts for the Care-owned profile, platform consent, and PHQ-9 foundation.
     Profile, consent, questionnaire, and assessment paths are implemented. Assessment
@@ -17,7 +17,8 @@ info:
 
     Fields not marked nullable reject null. Omitted optional profile fields leave
     no stored value. Anonymous session credentials are bearer secrets returned
-    once, stored only as hashes, and never attach an anonymous result to an account.
+    once, stored only as hashes, and never attach an anonymous result to an account
+    silently: only the explicit, user-initiated anonymous-session claim saves a copy.
 servers:
   - url: /
 tags:
@@ -45,7 +46,7 @@ paths:
     "get":
       "operationId": "getVoiceDisclosure"
       "summary": "getVoiceDisclosure"
-      "description": "Care publishes the exact immutable Vietnamese ai-voice-processing-capstone-v2 title and content, including optional explicit bounded Text-to-Voice continuation. Existing v1 Voice users must accept v2 before further Voice access; AI_PROCESSING and Text consent are unchanged. Requires authenticated USER; no microphone or provider call."
+      "description": "Care publishes the exact immutable Vietnamese ai-voice-processing-capstone-v3 title and content, including optional explicit continuation with at most four Text pairs / 4,000 UTF-8 bytes. Existing v1/v2 Voice users must accept v3 before further Voice access; AI_PROCESSING and Text consent are unchanged. Requires authenticated USER; no microphone or provider call."
       "security":
         -
           "bearerAuth": []
@@ -73,7 +74,7 @@ paths:
     "get":
       "operationId": "getCurrentVoiceConsent"
       "summary": "getCurrentVoiceConsent"
-      "description": "Read only the authenticated owner current v2 voice decision. Missing/outdated v1 decision returns v2 with current=false and granted=false. current indicates policy-version freshness; an old POST replay never restores authority or enables context attachment."
+      "description": "Read only the authenticated owner current v3 voice decision. Missing/outdated v1/v2 decision returns v3 with current=false and granted=false. current indicates policy-version freshness; an old POST replay never restores authority or enables context attachment."
       "security":
         -
           "bearerAuth": []
@@ -98,7 +99,7 @@ paths:
     "post":
       "operationId": "recordVoiceConsentDecision"
       "summary": "recordVoiceConsentDecision"
-      "description": "Append a separate current v2 AI_VOICE_PROCESSING decision for the authenticated owner with an existing Care profile; no paid plan or text grant is required. A new v1 command is rejected with INVALID_REQUEST (422); an exact historical v1 UUID replay may return its original v1 decision with current=false, never a v2 grant. Changed intent/version under the same key returns IDEMPOTENCY_CONFLICT (409). Store only purpose/owner-scoped HMAC of the key and safe intent digest. Withdrawal preserves historical decisions. Context attachment additionally requires explicit per-call selection and Journal owner/session authorization. Unknown/invalid fields return INVALID_REQUEST (422)."
+      "description": "Append a separate current v3 AI_VOICE_PROCESSING decision for the authenticated owner with an existing Care profile; no paid plan or text grant is required. A new v1/v2 command is rejected with INVALID_REQUEST (422); an exact historical v1/v2 UUID replay may return its original version with current=false, never a v3 grant. Changed intent/version under the same key returns IDEMPOTENCY_CONFLICT (409). Store only purpose/owner-scoped HMAC of the key and safe intent digest. Withdrawal preserves historical decisions. Context attachment additionally requires explicit per-call selection and Journal owner/session authorization. Unknown/invalid fields return INVALID_REQUEST (422)."
       "security":
         -
           "bearerAuth": []
@@ -644,6 +645,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Assessment" }
+        "400": { $ref: "#/components/responses/ValidationProblem" }
         "401": { $ref: "#/components/responses/UnauthorizedProblem" }
         "403": { $ref: "#/components/responses/ForbiddenProblem" }
         "404": { $ref: "#/components/responses/NotFoundProblem" }
@@ -918,6 +920,49 @@ paths:
         "403": { $ref: "#/components/responses/ForbiddenProblem" }
         "404": { $ref: "#/components/responses/NotFoundProblem" }
         "409": { $ref: "#/components/responses/ConflictProblem" }
+  /api/v1/screening-episodes/anonymous-session-claims:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Assessment, Anonymous assessment]
+      operationId: claimAnonymousAssessmentSession
+      summary: Save an unexpired anonymous session's completed assessments to the signed-in user's Care record
+      description: |
+        Runs only when the signed-in USER explicitly asks to save the anonymous result; Care never
+        attaches anonymous results silently. The caller proves both the account (bearer) and the
+        session (X-Anonymous-Session-Token). For each instrument the latest non-voided anonymous
+        PHQ-9 and/or GAD-7 is submitted again through the authenticated assessment path (same
+        definition, answers, scoring, consent and disclosure checks) and attached to the user's
+        open empty INITIAL_CHECK episode, or a new one. A claimed GAD-7 may precede PHQ-9 in that
+        episode. When both are attached Care completes the episode through the normal support
+        evaluation, creating the SupportEvaluation pair. The anonymous rows are not moved; the
+        session is closed and records the claim. Without a Care profile nothing is saved and the
+        response says PROFILE_REQUIRED, so the client can complete the profile and claim again
+        before the session expires. The session is the idempotency identity: the same user
+        retrying a claimed session receives the current outcome; another account gets 409
+        ANONYMOUS_SESSION_ALREADY_CLAIMED. An expired session returns 410 and saves nothing.
+        Other 409 codes: ANONYMOUS_SESSION_EMPTY, SCREENING_EPISODE_IN_PROGRESS (an open episode
+        already holds evidence), PRIVACY_DISCLOSURE_REQUIRED, QUESTIONNAIRE_VERSION_UNAVAILABLE.
+      security:
+        - bearerAuth: []
+          anonymousSessionToken: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnonymousSessionClaimRequest" }
+      responses:
+        "200":
+          description: Claim outcome and what the user's Care record now holds
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnonymousSessionClaim" }
+        "400": { $ref: "#/components/responses/ValidationProblem" }
+        "401": { $ref: "#/components/responses/InvalidAnonymousSessionProblem" }
+        "403": { $ref: "#/components/responses/ForbiddenProblem" }
+        "409": { $ref: "#/components/responses/ConflictProblem" }
+        "410": { $ref: "#/components/responses/ExpiredAnonymousSessionProblem" }
   /api/v1/screening-episodes/{episodeId}/support-evaluation:
     x-mentalbridge-status: implemented
     post:
@@ -2392,6 +2437,103 @@ paths:
         '404': { $ref: '#/components/responses/NotFoundProblem' }
         '409': { $ref: '#/components/responses/SupportPlanLifecycleConflictProblem' }
         '412': { $ref: '#/components/responses/SupportPlanVersionProblem' }
+  /api/v2/support-plans/{supportPlanId}/preference-refresh-review:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [SupportPlan v3]
+      operationId: reviewOwnSupportPlanPreferenceRefresh
+      summary: Review current preferences for the active native plan
+      description: |
+        Requires an ACTIVE native proposal plan, its strong ETag and the current
+        personalization revision. Rechecks paid entitlement, current evaluation,
+        safety, professional-support precedence and exact source eligibility.
+        REVIEW_DUE requires the reassessment and cycle-continuation path.
+        Saving preferences alone never changes a plan. Read-only diff: no plan,
+        schedule or occurrence is written. Added actions have a null actionId
+        until accepted.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SupportPlanId'
+        - $ref: '#/components/parameters/RequiredIfMatch'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshRequest' }
+      responses:
+        '200':
+          description: Current preference diff without mutation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshReview' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '412': { $ref: '#/components/responses/SupportPlanVersionProblem' }
+        '503': { $ref: '#/components/responses/SupportPlanDependencyProblem' }
+        '402':
+          description: Paid entitlement required under the current entitlement policy
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: SUPPORT_PLAN_NOT_ACTIVE, SUPPORT_PLAN_PREFERENCES_STALE, SUPPORT_PLAN_REASSESSMENT_REQUIRED, SUPPORT_PLAN_MODEL_VERSION_UNSUPPORTED or current admission conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v2/support-plans/{supportPlanId}/preference-refresh:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [SupportPlan v3]
+      operationId: applyOwnSupportPlanPreferenceRefresh
+      summary: Apply current preferences for the active native plan
+      description: |
+        Requires an ACTIVE native proposal plan, its strong ETag and the current
+        personalization revision. Rechecks paid entitlement, current evaluation,
+        safety, professional-support precedence and exact source eligibility.
+        REVIEW_DUE requires the reassessment and cycle-continuation path.
+        Saving preferences alone never changes a plan. Explicit acceptance
+        advances the same plan once, recording the applied preference revision.
+        Action and schedule changes begin tomorrow in the plan timezone. Today,
+        terminal occurrence history and cycle fields are preserved. Exact retries
+        use the existing schedule command ledger.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SupportPlanId'
+        - $ref: '#/components/parameters/RequiredIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshRequest' }
+      responses:
+        '200':
+          description: Updated plan or identical command replay
+          headers:
+            ETag: { $ref: '#/components/headers/SupportPlanETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportPlanV3' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/UnauthorizedProblem' }
+        '403': { $ref: '#/components/responses/ForbiddenProblem' }
+        '404': { $ref: '#/components/responses/NotFoundProblem' }
+        '412': { $ref: '#/components/responses/SupportPlanVersionProblem' }
+        '503': { $ref: '#/components/responses/SupportPlanDependencyProblem' }
+        '402':
+          description: Paid entitlement required under the current entitlement policy
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: SUPPORT_PLAN_NOT_ACTIVE, SUPPORT_PLAN_PREFERENCES_STALE, SUPPORT_PLAN_REASSESSMENT_REQUIRED, SUPPORT_PLAN_MODEL_VERSION_UNSUPPORTED or current admission conflict, SUPPORT_PLAN_REFRESH_UNCHANGED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/v2/support-plans/{supportPlanId}/replacement-review:
     x-mentalbridge-status: implemented
     post:
@@ -2999,6 +3141,8 @@ paths:
         optional fields explicitly record SKIPPED. Saving preferences never
         mutates an active or paused plan; planReview identifies the explicit
         review path when the current plan used another preference revision.
+        Only the separate preference-refresh command can explicitly apply the
+        current revision mid-cycle to an ACTIVE plan, starting tomorrow.
       security:
         - bearerAuth: []
       parameters:
@@ -3054,9 +3198,9 @@ paths:
       summary: Submit and score a complete published assessment inside one anonymous session
       description: |
         Session ownership is proven by the anonymous token, never by the path UUID
-        alone. The result expires with the session and cannot be claimed by a later
-        authenticated account. Scoring and atomic persistence are identical to the
-        authenticated flow.
+        alone. The result expires with the session; a signed-in user may save it only
+        through the explicit anonymous-session claim before expiry. Scoring and atomic
+        persistence are identical to the authenticated flow.
       security:
         - anonymousSessionToken: []
       parameters:
@@ -3104,18 +3248,62 @@ paths:
         "404": { $ref: "#/components/responses/NotFoundProblem" }
         "410": { $ref: "#/components/responses/ExpiredAnonymousSessionProblem" }
         "429": { $ref: "#/components/responses/RateLimitProblem" }
+  /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning:
+    x-mentalbridge-status: implemented
+    get:
+      tags: [Anonymous assessment]
+      operationId: getAnonymousCombinedScreeningMeaning
+      summary: Read the combined meaning of one PHQ-9/GAD-7 pair taken in the same anonymous session
+      description: |
+        Both assessments must belong to this unexpired session. Care applies the current
+        support routing policy and the same draft meaning catalogue as the signed-in
+        combined meaning to this exact pair. Nothing is saved: no SupportEvaluation,
+        Guide, plan, history or event is created, and no account is involved. A positive
+        independent PHQ-9 safety result takes presentation precedence while both
+        instrument levels remain unchanged. Incompatible or ineligible evidence returns 503.
+      security:
+        - anonymousSessionToken: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - name: phq9AssessmentId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: gad7AssessmentId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Draft combined meaning for the session's own pair
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnonymousCombinedScreeningMeaning" }
+        "400": { $ref: "#/components/responses/ValidationProblem" }
+        "401": { $ref: "#/components/responses/InvalidAnonymousSessionProblem" }
+        "404": { $ref: "#/components/responses/NotFoundProblem" }
+        "410": { $ref: "#/components/responses/ExpiredAnonymousSessionProblem" }
+        "429": { $ref: "#/components/responses/RateLimitProblem" }
+        "503": { $ref: "#/components/responses/CombinedScreeningMeaningUnavailableProblem" }
   /api/v1/safety-directory-lookups:
     x-mentalbridge-status: implemented
     post:
       tags: [Safety directory]
       operationId: lookupReviewedSafetyDirectory
-      summary: Return Care-owned safety fallback with optional current area-directory results
+      summary: Return Care-owned safety fallback with optional CURRENT area or nearby facilities
       description: |
         Positive PHQ-9 item 9 and the explicit help-now action enter this same
         flow. Calling this public endpoint is itself an explicit help-now action;
         the trigger value is presentation provenance and never a risk label.
         Care always returns local reviewed fallback even when Content is empty,
         malformed, timed out, circuit-open, or unavailable.
+        Exactly one of provinceCode, manualLocation or nearLocation is accepted.
+        nearLocation is validated and rounded to two decimals before forwarding;
+        user coordinates are never logged, persisted or returned.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -3848,7 +4036,7 @@ components:
         "consentType":
           "const": "AI_VOICE_PROCESSING"
         "consentVersion":
-          "const": "ai-voice-processing-capstone-v2"
+          "const": "ai-voice-processing-capstone-v3"
         "language":
           "const": "vi-VN"
         "disclosureText":
@@ -4139,8 +4327,8 @@ components:
           "const": "AI_VOICE_PROCESSING"
         "consentVersion":
           "type": "string"
-          "enum": ["ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2"]
-          "description": "v2 for current reads/new decisions; v1 only for an exact immutable historical POST replay, always current=false."
+          "enum": ["ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2", "ai-voice-processing-capstone-v3"]
+          "description": "v3 for current reads/new decisions; v1/v2 only for an exact immutable historical POST replay, always current=false."
         "current":
           "type": "boolean"
         "granted":
@@ -4192,8 +4380,8 @@ components:
       "properties":
         "consentVersion":
           "type": "string"
-          "enum": ["ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2"]
-          "description": "New decisions require v2. v1 is accepted only when the owner-scoped idempotency key and exact historical intent already exist; it never appends/restores a grant."
+          "enum": ["ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2", "ai-voice-processing-capstone-v3"]
+          "description": "New decisions require v3. v1/v2 are accepted only when the owner-scoped idempotency key and exact historical intent already exist; they never append or restore a current grant."
         "granted":
           "type": "boolean"
     SupportPlanReminderEligibilityQuery:
@@ -4252,7 +4440,7 @@ components:
         "voiceProcessingGranted":
           "type": "boolean"
         "voiceConsentVersion":
-          "const": "ai-voice-processing-capstone-v2"
+          "const": "ai-voice-processing-capstone-v3"
         "authorized":
           "type": "boolean"
         "checkedAt":
@@ -4871,18 +5059,31 @@ components:
       type: string
       description: Presentation provenance only; never a suicide-risk classification
       enum: [POSITIVE_ITEM_9, HELP_NOW]
+    CareSafetyDirectoryLocation:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
     CareSafetyDirectoryLookupRequest:
       type: object
       additionalProperties: false
+      description: Exactly one location input. nearLocation is rounded to two decimals for a single lookup; user coordinates never enter storage, logs, errors, analytics or events.
       required: [trigger]
       properties:
         trigger: { $ref: "#/components/schemas/SafetyDirectoryTrigger" }
         provinceCode: { type: string, minLength: 1, maxLength: 32 }
         districtCode: { type: string, minLength: 1, maxLength: 32 }
         manualLocation: { type: string, minLength: 1, maxLength: 120 }
+        nearLocation:
+          { $ref: "#/components/schemas/CareSafetyDirectoryLocation" }
       oneOf:
         - required: [trigger, provinceCode]
         - required: [trigger, manualLocation]
+        - required: [trigger, nearLocation]
+      dependentRequired:
+        districtCode: [provinceCode]
     CareSafetyDirectoryState:
       type: string
       enum: [RESULTS, EMPTY, INVALID_AREA, UNAVAILABLE]
@@ -4918,6 +5119,15 @@ components:
         sourceReference: { type: string }
         reviewedAt: { type: string, format: date-time }
         verifiedAt: { type: string, format: date-time }
+        distanceKm:
+          type: [number, "null"]
+          minimum: 0
+          description: Approximate great-circle kilometres for nearLocation results; null for area and nationwide entries.
+        location:
+          description: Reviewed facility coordinates relayed from Content for a map; null when the entry has none. Never the user's location.
+          oneOf:
+            - $ref: "#/components/schemas/CareSafetyDirectoryLocation"
+            - type: "null"
     CareSafetyDirectoryLookupResponse:
       type: object
       additionalProperties: false
@@ -4926,7 +5136,9 @@ components:
       properties:
         trigger: { $ref: "#/components/schemas/SafetyDirectoryTrigger" }
         state: { $ref: "#/components/schemas/CareSafetyDirectoryState" }
-        areaWording: { type: string, const: Cơ sở trong khu vực đã chọn }
+        areaWording:
+          type: string
+          enum: [Cơ sở trong khu vực đã chọn, Cơ sở gần vị trí bạn chia sẻ]
         safetyGuidance:
           type: string
           const: Nếu bạn cảm thấy mình không an toàn hoặc có nguy cơ gây hại cho bản thân, hãy chủ động liên hệ dịch vụ khẩn cấp hoặc cơ sở y tế phù hợp tại khu vực của bạn.
@@ -5384,6 +5596,31 @@ components:
       properties:
         supportPlanId: { type: string, format: uuid }
         completedAt: { type: string, format: date-time }
+    AnonymousSessionClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [sessionId]
+      properties:
+        sessionId: { type: string, format: uuid }
+    AnonymousSessionClaim:
+      type: object
+      additionalProperties: false
+      required: [status, profileExists, assessments]
+      description: >-
+        screeningEpisode is present only when CLAIMED. A COMPLETED episode carries presentationEvaluationId
+        (combined meaning) and supportEvaluationId; an IN_PROGRESS episode shows the instrument still missing.
+      properties:
+        status:
+          type: string
+          enum: [CLAIMED, PROFILE_REQUIRED]
+          description: PROFILE_REQUIRED saved nothing; create the Care profile, then claim again before expiry.
+        profileExists: { type: boolean }
+        assessments:
+          type: array
+          maxItems: 2
+          description: The user's saved PHQ9 then GAD7 assessments created by this claim; empty when PROFILE_REQUIRED.
+          items: { $ref: "#/components/schemas/Assessment" }
+        screeningEpisode: { $ref: "#/components/schemas/ScreeningEpisode" }
     ScreeningEpisodeEvaluationOutcome:
       type: object
       additionalProperties: false
@@ -5719,6 +5956,38 @@ components:
         disclaimer:
           type: string
           const: Đây là kết quả sàng lọc triệu chứng, không phải chẩn đoán y khoa. MentalBridge không cung cấp dịch vụ ứng cứu khẩn cấp, không giám sát con người 24/7 và không tự động liên hệ bên thứ ba.
+    AnonymousCombinedScreeningMeaning:
+      type: object
+      additionalProperties: false
+      description: Draft presentation for an anonymous session's own PHQ-9/GAD-7 pair; computed on read, never saved.
+      required: [sourcePolicyVersion, presentationPolicyVersion, contentVersion, referencePeriodDays, evidence, supportTier, baseMeaning, presentationPriority, nextStep, safetyGuidance, disclaimerCode, disclaimer]
+      properties:
+        sourcePolicyVersion: { type: string, const: mb-support-routing-capstone-v1 }
+        presentationPolicyVersion: { type: string, const: mb-combined-screening-meaning-v1 }
+        contentVersion: { type: string, const: mb-combined-screening-meaning-vi-vn-v1-draft.3 }
+        referencePeriodDays: { type: integer, const: 14 }
+        evidence:
+          type: array
+          minItems: 2
+          maxItems: 2
+          description: PHQ9 then GAD7, the exact pair named in the request.
+          items: { $ref: '#/components/schemas/CombinedScreeningMeaningEvidence' }
+        supportTier: { $ref: '#/components/schemas/SupportTier' }
+        baseMeaning: { $ref: '#/components/schemas/CombinedScreeningBaseMeaning' }
+        presentationPriority:
+          type: string
+          description: Safety precedes ordinary meaning and CTA; this never changes an instrument level.
+          enum: [SAFETY, PROFESSIONAL_SUPPORT, SELF_GUIDED]
+        nextStep: { $ref: '#/components/schemas/SupportNextStep' }
+        safetyGuidance:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 1000
+          description: Reviewed safety guidance when PHQ-9 item 9 is positive; null otherwise.
+        disclaimerCode: { type: string, const: SCREENING_NOT_DIAGNOSIS }
+        disclaimer:
+          type: string
+          const: Đây là kết quả sàng lọc triệu chứng, không phải chẩn đoán y khoa. MentalBridge không cung cấp dịch vụ ứng cứu khẩn cấp, không giám sát con người 24/7 và không tự động liên hệ bên thứ ba.
     CombinedScreeningMeaningEvidence:
       type: object
       additionalProperties: false
@@ -5731,6 +6000,31 @@ components:
         totalScore: { type: integer, minimum: 0, maximum: 27 }
         screeningLevel: { $ref: '#/components/schemas/ScreeningLevel' }
         safetyStatus: { $ref: '#/components/schemas/SafetyStatus' }
+        bandExplanation:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Care-owned draft Vietnamese explanation for this instrument and saved level over the last two weeks. Web displays it verbatim without diagnosis, advice or a combined severity. Optional for historical payload compatibility.
+        bandExplanationContentVersion:
+          type: string
+          pattern: "^mb-screening-band-explanation-vi-vn-v1-draft\\.[0-9]+$"
+          description: Version of the Care-owned explanation catalogue; each copy change gets a new draft number.
+        answerHighlights:
+          $ref: '#/components/schemas/ScreeningAnswerHighlights'
+    ScreeningAnswerHighlights:
+      type: object
+      additionalProperties: false
+      required: [frequent, fine]
+      description: Short Care-owned item labels from this exact assessment's saved answers, in questionnaire order. Frequent means answer 2 or 3; fine means answer 0; answer 1 is omitted. PHQ-9 item 9 is always excluded. These are reported symptom labels, not a functional assessment or advice. Empty lists are allowed.
+      properties:
+        frequent:
+          type: array
+          maxItems: 4
+          items: { type: string, minLength: 1, maxLength: 200 }
+        fine:
+          type: array
+          maxItems: 4
+          items: { type: string, minLength: 1, maxLength: 200 }
     CombinedScreeningBaseMeaning:
       type: object
       additionalProperties: false
@@ -6596,6 +6890,44 @@ components:
         effectiveFrom: { type: string, format: date }
         effectiveUntil: { type: [string, 'null'], format: date }
         reminderEnabled: { type: boolean }
+    SupportPlanPreferenceRefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [personalizationRevision]
+      properties:
+        personalizationRevision: { type: integer, format: int64, minimum: 0 }
+    SupportPlanPreferenceRefreshAction:
+      type: object
+      additionalProperties: false
+      required: [actionId, actionType, title, focusId]
+      properties:
+        actionId: { type: [string, 'null'], format: uuid }
+        actionType:
+          type: string
+          enum: [RESOURCE, JOURNAL, EMOTION_CHECK_IN, ROUTINE_SELF_MANAGEMENT,
+            PROFESSIONAL_SUPPORT, REASSESSMENT_SCREENING, SELF_REPORT_REVIEW]
+        title: { type: string }
+        focusId: { type: string, format: uuid }
+    SupportPlanPreferenceRefreshReview:
+      type: object
+      additionalProperties: false
+      required: [outcome, effectiveFrom, timeZone, endedActions, addedActions, rescheduledActions, keptActions]
+      properties:
+        outcome: { type: string, enum: [CHANGES_AVAILABLE, UNCHANGED] }
+        effectiveFrom: { type: string, format: date }
+        timeZone: { type: string }
+        endedActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
+        addedActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
+        rescheduledActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
+        keptActions:
+          type: array
+          items: { $ref: '#/components/schemas/SupportPlanPreferenceRefreshAction' }
     NativeSupportPlanReplacementReview:
       type: object
       additionalProperties: false
@@ -6916,7 +7248,12 @@ components:
         activatedAt:
           type: string
           format: date-time
-          description: Start of the current plan period. For support-plan-cycle-v1 plans this is the start of the current cycle's first local day (activation or explicit continuation); otherwise the activation instant. Content counts journey days 1-14 from it.
+          description: Start of the current plan period. For support-plan-cycle-v1 plans this is the start of the current cycle's first local day (activation or explicit continuation); otherwise the activation instant. Legacy consumers count journey days 1-14 from it when currentDay is absent.
+        currentDay:
+          type: integer
+          minimum: 1
+          maximum: 14
+          description: Care-authoritative current cycle day at response time under support-plan-cycle-v1, excluding paused days and clamped at day 14 while review is due. Omitted for plans without a cycle. Forward to Content supportPlan.currentDay for the current journey.
         localDate: { type: string, format: date }
         actions:
           type: array

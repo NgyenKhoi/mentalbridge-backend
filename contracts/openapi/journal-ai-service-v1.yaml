@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: MentalBridge Journal AI Service API
-  version: 1.22.0
-  description: Private journal CRUD, daily self-reported emotion check-ins with optional encrypted context and factual progress, a service-authorized content-free notification activity projection, consent-gated analysis, bounded Support Guide phrasing, bounded SupportPlan Companion orchestration, and quota-governed AI Companion conversations.
+  version: 1.24.0
+  description: Private journal CRUD, daily self-reported emotion check-ins with optional encrypted context and factual progress, a service-authorized content-free notification activity projection, consent-gated analysis, bounded Support Guide phrasing, bounded SupportPlan Companion orchestration, quota-governed AI Companion conversations, and the owner-scoped encrypted Mầm companion state (focus, chặng answers, commitments, guide UI).
 servers:
   - url: http://localhost:3000
 security:
@@ -24,6 +24,8 @@ tags:
     description: Consent-gated rephrasing of exact Care-approved Support Guide copy without decision authority.
   - name: SupportPlan Companion
     description: User-initiated phrasing for one deterministic intent and one exact minimized Care-approved context, with local fallback and no mutation authority.
+  - name: Companion state
+    description: Owner-scoped encrypted Mầm companion state of self-reported enums and client UI keys; no AI processing.
   - name: Operations
     description: Service health and metrics endpoints.
 paths:
@@ -238,10 +240,11 @@ paths:
       summary: generateAuthorizedVoiceTurn
       description: >-
         Ephemeral final vi-VN STT only; validate trimmed nonempty text, language, finality, order, attempt/lease
-        and unique turn. Freshly verify effective L1 AI_PROCESSING and separate Voice v2 consent, Consultation entitlement, remaining independent
+        and unique turn. Freshly verify effective L1 AI_PROCESSING and separate Voice v3 consent, Consultation entitlement, remaining independent
         voice usage and current approved pinned Bedrock route BEFORE EVERY generation and before publication. Do
         not call persisted text send or consume text answers. Dedicated service identity; no client/worker user
-        selection. RAM-only recent4turnpairs/2000tokens; transcript2000chars/reply1000chars; no
+        selection. RAM-only shared context of eight selected-Text/current-call pairs and 6000 UTF-8 bytes;
+        model input-token authorization remains authoritative; transcript2000chars/reply1000chars; no
         transcript/prompt/provider output in idempotency snapshots/logs/traces. In-memory replay returns exact
         reply only during live lease; after context loss, fail stale rather than regenerate/charge again.
         Cancel/discard late responses after stop/withdrawal/lease expiry. No provider fallback, no
@@ -320,13 +323,15 @@ paths:
       operationId: prepareVoiceContextHandoff
       summary: Prepare an explicitly selected owner Text conversation for Voice.
       description: >-
-        Disabled by default. Requires effective L1 AI_PROCESSING, Voice disclosure v2 and PLUS/PREMIUM.
+        Disabled by default. Requires effective L1 AI_PROCESSING, Voice disclosure v3 and PLUS/PREMIUM.
         Return a content-free signed ticket expiring in 120 seconds; no admission, provider or microphone.
-        Only the last two complete adjacent pairs with empty contextKinds and at most 1200 UTF-8 bytes
+        Only the last four complete adjacent pairs with empty contextKinds and at most 4000 UTF-8 bytes
         are eligible; stop at an ineligible/oversized pair rather than silently cross a private-context gap.
         START rechecks owner, current authority and exact unexpired snapshot. A ticket is bound once to one
         session through the admission transaction. Wrong/missing/deleted/expired conversation returns404;
         no eligible pair returns422. Errors never contain Text, ticket or owner identifiers. No automatic fallback.
+        When the bound Voice session ends, the pairs spoken in it (not the handed-off pairs) are appended once,
+        in order, to this conversation as messages with channel VOICE, within the 400-message bound.
       security:
         - bearerAuth: []
       requestBody:
@@ -367,12 +372,12 @@ paths:
       operationId: startVoiceSession
       summary: startVoiceSession
       description: >-
-        USER only. Resolve current subject, effective L1 plus Voice v2 and entitlement before atomic Mongo admission. Reserve
+        USER only. Resolve current subject, effective L1 plus Voice v3 and entitlement before atomic Mongo admission. Reserve
         user1/global2 and finite session+seconds before any room/dispatch effect. Existing attempt conflict
         SESSION_LIMIT; duplicate same key reuses logical session. Snapshot day/route/deadline; no text quota or
         financial writes. Optional handoffToken is an explicit Text-context opt-in; absence means zero
         Text context. Same key with changed intent returns409; consumed handoff cannot be reused with another key.
-        Attached content exists only in RAM and shares the existing four-pair/2000-byte context and token caps.
+        Attached content exists only in RAM and shares eight pairs / 6000 UTF-8 bytes with current-call turns, including JSON framing, current input and the existing 128-byte reserve. Oldest selected Text is trimmed first. Existing input-token authorization remains independently authoritative.
       security:
         - bearerAuth: []
       parameters:
@@ -469,7 +474,7 @@ paths:
       operationId: authorizeVoiceConnection
       summary: authorizeVoiceConnection
       description: >-
-        Freshly check effective L1 plus Voice v2/current entitlement/voice budget/active attempt before every initial token
+        Freshly check effective L1 plus Voice v3/current entitlement/voice budget/active attempt before every initial token
         or reconnect. Mint room+participant-scoped audio-only token for at most60seconds and never beyond
         hardStopAt; grant no camera/data/admin/egress. New token cannot extend session. LiveKit token expiry
         alone cannot stop a connected participant; owner revokes/removes/tears down explicitly.
@@ -716,7 +721,7 @@ paths:
       operationId: getVoiceEligibility
       summary: getVoiceEligibility
       description: >-
-        Current owner-sourced capability, not authority to connect. Resolve effective L1 plus separate Voice v2 Care consent, Consultation
+        Current owner-sourced capability, not authority to connect. Resolve effective L1 plus separate Voice v3 Care consent, Consultation
         current entitlement, independent voice quota and provider readiness. Uncertainty never maps to ELIGIBLE.
         No client package/policy/clock authority. MB-756 uses a fresh server-generated check UUID for this read;
         it creates no Voice Session or quota reservation. Live readiness remains unavailable until
@@ -990,6 +995,204 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state:
+    x-mentalbridge-status: implemented
+    get:
+      tags: [Companion state]
+      summary: Read the authenticated owner's Mầm companion state.
+      description: Returns defaults (focus null, empty lists, ui guide null and seen empty) with revision 0 when nothing was stored. Self-reported enums and client UI state only; no AI processing reads it.
+      operationId: getCompanionState
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The owner's current state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionState"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+    patch:
+      tags: [Companion state]
+      summary: Merge focus, one chapter, the guide state or seen keys into the owner's state.
+      description: |
+        Every section is optional but at least one is required. `focus` replaces
+        the focus (null clears it). `chapter` upserts by `kind` plus
+        `startedOn` (an absent kind is PLAN, so a plan chặng and a stress
+        chặng may share a start date) and merges the supplied fields; only the
+        12 most recent chapters are kept.
+        `guide` replaces the opaque client guide state. `seenAdd` adds keys with
+        set semantics; only the 300 most recently added keys are kept. The
+        server retries once on a concurrent write, then returns 409 CONFLICT.
+      operationId: updateCompanionState
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCompanionStateRequest"
+      responses:
+        "200":
+          description: The merged state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionState"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "CONFLICT: a concurrent write won twice; reload and retry."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state/commitments:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Companion state]
+      summary: Make one small commitment with Mầm ("lời hẹn").
+      description: |
+        Creates an OPEN commitment. `dueOn` must lie between two days before and
+        eight days after the server's current UTC date. At most three
+        commitments may be OPEN. Only the 30 most recent commitments are kept;
+        the oldest resolved one is dropped first.
+      operationId: createCompanionCommitment
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCompanionCommitmentRequest"
+      responses:
+        "201":
+          description: The new OPEN commitment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionCommitment"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "COMMITMENT_LIMIT: three commitments are already OPEN. CONFLICT: a concurrent write won twice."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state/commitments/{commitmentId}:
+    x-mentalbridge-status: implemented
+    patch:
+      tags: [Companion state]
+      summary: Resolve one OPEN commitment.
+      description: Allowed transitions are OPEN to DONE, NOT_YET or SWAPPED. A missing or foreign ID is 404.
+      operationId: resolveCompanionCommitment
+      parameters:
+        - name: commitmentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveCompanionCommitmentRequest"
+      responses:
+        "200":
+          description: The resolved commitment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionCommitment"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "COMMITMENT_RESOLVED: the commitment is no longer OPEN. CONFLICT: a concurrent write won twice."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state/sessions:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [Companion state]
+      summary: Start one stress-relief session with its before level.
+      description: |
+        Records a self-reported stress level (0-10), up to three influence
+        factors and the optional calming tool. The vented text of the session
+        never leaves the client and has no field here. `localDate` must lie
+        within two days of the server's current UTC date. Only the 60 most
+        recent sessions are kept. Open to every plan.
+      operationId: createCompanionStressSession
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCompanionStressSessionRequest"
+      responses:
+        "201":
+          description: The new session with after null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionStressSession"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "CONFLICT: a concurrent write won twice; reload and retry."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+  /api/v1/companion-state/sessions/{sessionId}:
+    x-mentalbridge-status: implemented
+    patch:
+      tags: [Companion state]
+      summary: Record the after level or the calming tool of one session.
+      description: A missing or foreign ID is 404.
+      operationId: updateCompanionStressSession
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCompanionStressSessionRequest"
+      responses:
+        "200":
+          description: The updated session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionStressSession"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "CONFLICT: a concurrent write won twice; reload and retry."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
   /api/v1/notification-activity:
     x-mentalbridge-status: implemented
     get:
@@ -1021,9 +1224,19 @@ paths:
       security:
         - reminderServiceToken: []
       summary: Resolve one owner's minimized activity for the Content reminder scheduler.
-      description: Requires the configured Content/Notification service credential. The response excludes optional factors and notes and reuses the authoritative emotion progress calculation.
+      description: Requires the configured Content/Notification service credential. The response excludes optional factors and notes and reuses the authoritative emotion progress calculation. With include=companion it also returns only the instant of the owner's first retained AI Companion text message, never message content.
       operationId: resolveNotificationActivityForScheduler
       parameters:
+        - name: include
+          in: query
+          required: false
+          description: Opt-in for achievementFacts.companion. When omitted, the response shape is unchanged for older consumers.
+          schema: { type: string, enum: [companion] }
+        - in: query
+          name: garden
+          required: false
+          description: Opt-in for aggregate distinctDayMilestones at 3, 7 and 14 days. Omit to retain the legacy response shape.
+          schema: { type: string, enum: ["true"] }
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
         required: true
@@ -1271,6 +1484,38 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/ai-companion/journal-replies:
+    x-mentalbridge-status: implemented
+    post:
+      tags: [AI Companion]
+      operationId: createJournalReply
+      summary: Request Mầm's ephemeral reply to one owned low-mood journal entry.
+      description: |
+        USER bearer required. Missing, deleted and foreign entries all return 404.
+        Only LOW and VERY_LOW moods qualify. Effective L2 consent is checked before
+        reading entry text and again before dispatch. Crisis cues return SAFETY
+        without a provider call; the client shows crisis support instead of comfort.
+        At most 1500 entry characters are sent as untrusted data to the approved
+        companion FREE_PLUS_ROUTE, with one call and an eight-second deadline.
+        No conversation, reply persistence, plan gating or quota is added.
+        TEMPLATE contains only a reason; the client supplies its own fallback copy.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JournalReplyRequest" }
+      responses:
+        "200":
+          description: Validated reply or a deterministic fallback reason.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JournalReplyResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/ai-companion/conversations:
     x-mentalbridge-status: implemented
     post:
@@ -1284,9 +1529,16 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CreateAiConversationRequest" }
+            examples:
+              fromJournal:
+                summary: Open after a journal entry, using latest diary context only with effective L2 consent.
+                value: { opening: FROM_JOURNAL }
+              fromResult:
+                summary: Open after a mild screening result, using screening context only with effective L2 consent.
+                value: { opening: FROM_RESULT }
       responses:
         "201":
-          description: Conversation created.
+          description: Conversation created. A requested opener may add one ASSISTANT message; authorization, quota or provider failure leaves messages empty.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AiConversation" }
@@ -2450,11 +2702,11 @@ components:
         admittedSeconds:
           type: integer
           minimum: 1
-          maximum: 600
+          maximum: 1800
         chargedSeconds:
           type: integer
           minimum: 0
-          maximum: 600
+          maximum: 1800
         deliveredSession:
           type: boolean
         terminalReason:
@@ -2535,7 +2787,7 @@ components:
           maxLength: 4096
           description: Opaque one-session capability; no Text content; keep in RAM and never log or cache.
         expiresAt: { type: string, format: date-time }
-        selectedPairs: { type: integer, minimum: 1, maximum: 2 }
+        selectedPairs: { type: integer, minimum: 1, maximum: 4 }
         policyVersion: { const: text-voice-handoff-v1 }
     VoiceStartCommand:
       type: object
@@ -2946,7 +3198,7 @@ components:
                     admittedSeconds:
                       type: integer
                       minimum: 1
-                      maximum: 600
+                      maximum: 1800
         - type: object
           additionalProperties: false
           required:
@@ -3058,7 +3310,7 @@ components:
           type: string
           format: date-time
         voiceConsentVersion:
-          const: ai-voice-processing-capstone-v2
+          const: ai-voice-processing-capstone-v3
         textContextHandoffEnabled:
           type: boolean
           description: Optional capability hint; absent or false means handoff is disabled, not an authorization grant.
@@ -3066,13 +3318,13 @@ components:
           type: integer
           enum:
             - 0
-            - 300
             - 600
+            - 1800
           description: Current package policy ceiling in seconds. Not an admission or reservation.
         availableSessionSeconds:
           type: integer
           minimum: 0
-          maximum: 600
+          maximum: 1800
           description: Display-only server-derived duration when ELIGIBLE, positive and at most min(maxSessionSeconds, unreserved daily remainingSeconds); additional operational caps or a remaining operational window may reduce it further. Zero otherwise. Reauthorize and admit atomically on POST; never derive a deadline from this snapshot.
       allOf:
         - if:
@@ -3121,10 +3373,10 @@ components:
           then:
             properties:
               maxSessionSeconds:
-                const: 300
+                const: 600
               availableSessionSeconds:
                 type: integer
-                maximum: 300
+                maximum: 600
         - if:
             properties:
               packageCode:
@@ -3134,10 +3386,10 @@ components:
           then:
             properties:
               maxSessionSeconds:
-                const: 600
+                const: 1800
               availableSessionSeconds:
                 type: integer
-                maximum: 600
+                maximum: 1800
     VoiceQuota:
       type: object
       additionalProperties: false
@@ -3164,7 +3416,7 @@ components:
         remainingSessions:
           type: integer
           minimum: 0
-          maximum: 3
+          maximum: 10
         remainingSeconds:
           type: integer
           minimum: 0
@@ -3176,7 +3428,7 @@ components:
         reservedSeconds:
           type: integer
           minimum: 0
-          maximum: 600
+          maximum: 1800
     VoiceProblem:
       type: object
       additionalProperties: false
@@ -3537,10 +3789,40 @@ components:
         fallbackReason:
           type: [string, "null"]
           enum: [CONSENT_REQUIRED, CONSENT_UNAVAILABLE, PROVIDER_DISABLED, PROVIDER_TIMEOUT, PROVIDER_QUOTA_LIMITED, PROVIDER_UNAVAILABLE, MALFORMED_OUTPUT, POLICY_REJECTED, null]
+    JournalReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [journalId]
+      properties:
+        journalId: { type: string, format: uuid }
+    JournalReplyResponse:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [delivery, text]
+          properties:
+            delivery: { type: string, const: GENERATED }
+            text:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: Trimmed plain text, up to two sentences; a third is allowed only with a first lead-in of at most 20 characters. No newline, markup, links, control characters or prohibited wording.
+        - type: object
+          additionalProperties: false
+          required: [delivery, reason]
+          properties:
+            delivery: { type: string, const: TEMPLATE }
+            reason:
+              type: string
+              enum: [CONSENT_REQUIRED, CONSENT_UNAVAILABLE, NOT_LOW, SAFETY, PROVIDER_TIMEOUT, PROVIDER_QUOTA_LIMITED, PROVIDER_UNAVAILABLE, MALFORMED_OUTPUT]
     CreateAiConversationRequest:
       type: object
       additionalProperties: false
       properties:
+        opening:
+          type: string
+          enum: [FROM_JOURNAL, FROM_RESULT]
+          description: Optional first assistant opener. FROM_JOURNAL selects latest diary entries and FROM_RESULT selects screening only with effective L2 AI context consent; no personal source is selected otherwise. Opener generation uses ordinary chat consent, entitlement and quota checks, and failure never prevents conversation creation.
         title:
           type: string
           minLength: 1
@@ -3640,6 +3922,19 @@ components:
           uniqueItems: true
           items: { $ref: "#/components/schemas/AiContextKind" }
         suggestion: { $ref: "#/components/schemas/AiCompanionSuggestion" }
+        channel:
+          type: string
+          enum: [VOICE]
+          description: >-
+            Present only on a message spoken in a Voice call that continued this conversation through a Text
+            handoff and was written back when the call ended. Absent means a Text message.
+        safetyReply:
+          type: boolean
+          const: true
+          description: >-
+            Present (true) only on an assistant reply to a TEXT turn the server classified as a self-harm,
+            suicide or immediate-danger cue (response mode SAFETY). Clients show their help-now action under
+            it. It is a delivery marker, not a safety decision or risk assessment; absent means an ordinary reply.
     AiConversation:
       type: object
       additionalProperties: false
@@ -3707,6 +4002,10 @@ components:
           items: { $ref: "#/components/schemas/AiContextKind" }
         quota: { $ref: "#/components/schemas/AiQuota" }
         suggestion: { $ref: "#/components/schemas/AiCompanionSuggestion" }
+        safetyReply:
+          type: boolean
+          const: true
+          description: Same marker as AiMessage.safetyReply for the assistant reply; replays keep it.
     Emotion:
       type: string
       description: Self-selected, non-clinical label shared with Journal authoring.
@@ -3967,6 +4266,21 @@ components:
       required: [distinctDays, longestStreak, firstOccurredAt, streakMilestones]
       properties:
         distinctDays: { type: integer, minimum: 0 }
+        distinctDayMilestones:
+          type: array
+          description: Present only for the authenticated internal caller with garden=true; exact owner source instants for distinct local days, never a current streak.
+          minItems: 3
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [days, reachedAt]
+            properties:
+              days: { type: integer, enum: [3, 7, 14] }
+              reachedAt:
+                oneOf:
+                  - { type: string, format: date-time }
+                  - { type: "null" }
         longestStreak: { type: integer, minimum: 0 }
         firstOccurredAt:
           oneOf:
@@ -3988,6 +4302,19 @@ components:
           $ref: "#/components/schemas/NotificationActivityAchievementFact"
         emotionCheckIn:
           $ref: "#/components/schemas/NotificationActivityAchievementFact"
+        companion:
+          $ref: "#/components/schemas/NotificationActivityCompanionFact"
+    NotificationActivityCompanionFact:
+      type: object
+      description: Present only when the internal caller requests include=companion.
+      additionalProperties: false
+      required: [firstMessageAt]
+      properties:
+        firstMessageAt:
+          description: Creation instant of the owner's earliest retained USER message in an AI Companion conversation, or null.
+          oneOf:
+            - { type: string, format: date-time }
+            - { type: "null" }
     NotificationActivity:
       type: object
       additionalProperties: false
@@ -4050,6 +4377,246 @@ components:
           type: array
           maxItems: 30
           items: { $ref: "#/components/schemas/EmotionCheckInConsumerItem" }
+    CompanionFocusGoal:
+      type: string
+      description: The user's self-chosen 14-day focus; not a diagnosis.
+      enum:
+        [
+          SLEEP,
+          STUDY_WORK_PRESSURE,
+          LONELINESS,
+          FAMILY,
+          RELATIONSHIPS,
+          SELF_WORTH,
+          NOT_SURE,
+        ]
+    CompanionFocus:
+      type: object
+      additionalProperties: false
+      required: [goal, chosenOn]
+      properties:
+        goal: { $ref: "#/components/schemas/CompanionFocusGoal" }
+        chosenOn:
+          type: string
+          format: date
+          description: The user's local date when the focus was chosen; on write it must lie between 400 days before and 2 days after the server's current UTC date (otherwise 400 VALIDATION_FAILED).
+    CompanionChapterRating:
+      type: string
+      description: Self-reported answer to "Điều đó nhẹ đi chưa?"; not a recovery score.
+      enum: [LIGHTER, SAME, HEAVIER, UNSURE]
+    CompanionChapterObstacle:
+      type: string
+      enum: [BUSY, FORGOT, LOW_ENERGY, NOT_A_FIT, OTHER]
+    CompanionChapterConnected:
+      type: string
+      enum: [YES, NOT_YET, PREFER_NOT_SAY]
+    CompanionChapterChange:
+      type: string
+      description: One thing the user says changed over the chặng ("Điều gì đã khác đi?"); self-reported, never summed into a score.
+      enum: [UNDERSTAND_SELF, CALM_FASTER, DAILY_EASIER, LESS_SELF_BLAME, KNOW_NEXT_STEP, NOTHING_YET]
+    CompanionChapterChanges:
+      type: array
+      description: At most two distinct changes; NOTHING_YET stands alone (400 VALIDATION_FAILED otherwise). Sending it replaces the stored list; an empty list clears it.
+      maxItems: 2
+      uniqueItems: true
+      items: { $ref: "#/components/schemas/CompanionChapterChange" }
+    CompanionChapterInput:
+      type: object
+      additionalProperties: false
+      required: [startedOn]
+      properties:
+        startedOn:
+          type: string
+          format: date
+          description: Local start date of the 14-day chặng; the chapter key. It must lie between 400 days before and 2 days after the server's current UTC date (otherwise 400 VALIDATION_FAILED).
+        goal: { $ref: "#/components/schemas/CompanionFocusGoal" }
+        rating: { $ref: "#/components/schemas/CompanionChapterRating" }
+        obstacle: { $ref: "#/components/schemas/CompanionChapterObstacle" }
+        connected: { $ref: "#/components/schemas/CompanionChapterConnected" }
+        changes: { $ref: "#/components/schemas/CompanionChapterChanges" }
+        kind: { $ref: "#/components/schemas/CompanionChapterKind" }
+        who5Start: { $ref: "#/components/schemas/CompanionWho5" }
+        who5End: { $ref: "#/components/schemas/CompanionWho5" }
+    CompanionChapterKind:
+      type: string
+      enum: [PLAN, STRESS]
+      description: PLAN (absent means PLAN) is the 14-day SupportPlan chặng; STRESS is the 7-day stress-relief chặng anyone may start.
+    CompanionWho5:
+      type: array
+      minItems: 5
+      maxItems: 5
+      description: WHO-5 Well-Being Index item answers in item order, each 0 (at no time) to 5 (all of the time).
+      items: { type: integer, minimum: 0, maximum: 5 }
+    CompanionStressLevel:
+      type: integer
+      minimum: 0
+      maximum: 10
+    CompanionStressTool:
+      type: [string, "null"]
+      enum: [BREATHE, STRETCH, WRITE_OFF, NONE, null]
+    CompanionStressFactors:
+      type: array
+      maxItems: 3
+      items:
+        type: string
+        enum: [sleep, work, study, family, friends, health, other]
+    CompanionStressSession:
+      type: object
+      additionalProperties: false
+      required: [id, localDate, before, after, factors, tool, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        localDate: { type: string, format: date }
+        before: { $ref: "#/components/schemas/CompanionStressLevel" }
+        after:
+          oneOf:
+            - $ref: "#/components/schemas/CompanionStressLevel"
+            - type: "null"
+        factors: { $ref: "#/components/schemas/CompanionStressFactors" }
+        tool: { $ref: "#/components/schemas/CompanionStressTool" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateCompanionStressSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [localDate, before, factors]
+      properties:
+        localDate: { type: string, format: date }
+        before: { $ref: "#/components/schemas/CompanionStressLevel" }
+        factors: { $ref: "#/components/schemas/CompanionStressFactors" }
+        tool: { $ref: "#/components/schemas/CompanionStressTool" }
+    UpdateCompanionStressSessionRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        after: { $ref: "#/components/schemas/CompanionStressLevel" }
+        tool: { $ref: "#/components/schemas/CompanionStressTool" }
+    CompanionChapter:
+      type: object
+      additionalProperties: false
+      required: [startedOn, updatedAt]
+      properties:
+        startedOn: { type: string, format: date }
+        goal: { $ref: "#/components/schemas/CompanionFocusGoal" }
+        rating: { $ref: "#/components/schemas/CompanionChapterRating" }
+        obstacle: { $ref: "#/components/schemas/CompanionChapterObstacle" }
+        connected: { $ref: "#/components/schemas/CompanionChapterConnected" }
+        changes: { $ref: "#/components/schemas/CompanionChapterChanges" }
+        kind: { $ref: "#/components/schemas/CompanionChapterKind" }
+        who5Start: { $ref: "#/components/schemas/CompanionWho5" }
+        who5End: { $ref: "#/components/schemas/CompanionWho5" }
+        updatedAt: { type: string, format: date-time }
+    CompanionCommitmentKind:
+      type: string
+      enum:
+        [
+          STUDY_WORK_STEP,
+          REST,
+          MOVE,
+          CONNECT_PERSON,
+          JOURNAL,
+          RELAX,
+          PLAN_ACTIVITY,
+          SPECIALIST_STEP,
+        ]
+    CompanionCommitmentMinutes:
+      type: [integer, "null"]
+      enum: [5, 10, 15, 25, 30, null]
+    CompanionCommitmentSource:
+      type: string
+      enum: [CHAT, PLAN_SKIP, SESSION, LOOK_BACK, GUIDE, HOME]
+    CompanionCommitmentStatus:
+      type: string
+      enum: [OPEN, DONE, NOT_YET, SWAPPED]
+    CompanionCommitment:
+      type: object
+      additionalProperties: false
+      required:
+        [id, kind, minutes, dueOn, source, status, createdAt, resolvedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/CompanionCommitmentKind" }
+        minutes: { $ref: "#/components/schemas/CompanionCommitmentMinutes" }
+        dueOn: { type: string, format: date }
+        source: { $ref: "#/components/schemas/CompanionCommitmentSource" }
+        status: { $ref: "#/components/schemas/CompanionCommitmentStatus" }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
+    CompanionSeenKey:
+      type: string
+      pattern: "^[a-z0-9:_-]{1,80}$"
+    CompanionState:
+      type: object
+      additionalProperties: false
+      required: [focus, chapters, commitments, sessions, ui, revision]
+      properties:
+        focus:
+          oneOf:
+            - $ref: "#/components/schemas/CompanionFocus"
+            - type: "null"
+        chapters:
+          type: array
+          maxItems: 12
+          items: { $ref: "#/components/schemas/CompanionChapter" }
+        commitments:
+          type: array
+          maxItems: 30
+          items: { $ref: "#/components/schemas/CompanionCommitment" }
+        sessions:
+          type: array
+          maxItems: 60
+          description: Stress-relief sessions, oldest first; only the 60 most recent are kept.
+          items: { $ref: "#/components/schemas/CompanionStressSession" }
+        ui:
+          type: object
+          additionalProperties: false
+          required: [guide, seen]
+          properties:
+            guide:
+              type: [string, "null"]
+              maxLength: 6144
+              description: Client-serialized guide state; opaque to the server.
+            seen:
+              type: array
+              maxItems: 300
+              uniqueItems: true
+              items: { $ref: "#/components/schemas/CompanionSeenKey" }
+        revision:
+          type: integer
+          minimum: 0
+          description: Server write counter; 0 means nothing is stored yet.
+    UpdateCompanionStateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        focus:
+          oneOf:
+            - $ref: "#/components/schemas/CompanionFocus"
+            - type: "null"
+        chapter: { $ref: "#/components/schemas/CompanionChapterInput" }
+        guide: { type: [string, "null"], maxLength: 6144 }
+        seenAdd:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/CompanionSeenKey" }
+    CreateCompanionCommitmentRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, minutes, dueOn, source]
+      properties:
+        kind: { $ref: "#/components/schemas/CompanionCommitmentKind" }
+        minutes: { $ref: "#/components/schemas/CompanionCommitmentMinutes" }
+        dueOn: { type: string, format: date }
+        source: { $ref: "#/components/schemas/CompanionCommitmentSource" }
+    ResolveCompanionCommitmentRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [DONE, NOT_YET, SWAPPED] }
     HealthResponse:
       type: object
       additionalProperties: false

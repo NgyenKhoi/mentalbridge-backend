@@ -169,19 +169,30 @@ class CommunityAvatarIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
-	void requiresUserAuthorizationVersionAndAnExactMediaIdOnlyBody() throws Exception {
+	void requiresUserOrSpecialistAuthorizationVersionAndAnExactMediaIdOnlyBody() throws Exception {
 		mvc.perform(put("/api/v1/community/profile/avatar").contentType(MediaType.APPLICATION_JSON).content("{\"mediaId\":null}"))
 				.andExpect(status().isUnauthorized());
 		mvc.perform(put("/api/v1/community/profile/avatar").with(jwt().jwt(token -> token.subject(subject.toString()))
-				.authorities(new SimpleGrantedAuthority("ROLE_SPECIALIST")))
+				.authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
 				.contentType(MediaType.APPLICATION_JSON).content("{\"mediaId\":null}"))
 				.andExpect(status().isForbidden());
+		// A specialist sets the same account avatar: authorized, so only the missing version stops it.
+		mvc.perform(put("/api/v1/community/profile/avatar").with(jwt().jwt(token -> token.subject(subject.toString()))
+				.authorities(new SimpleGrantedAuthority("ROLE_SPECIALIST")))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"mediaId\":null}"))
+				.andExpect(status().isPreconditionFailed());
 		select(null, null).andExpect(status().isPreconditionFailed());
 		for (var body : java.util.List.of("{}", "[]", "{\"mediaId\":42}", "{\"mediaId\":\"\"}",
 				"{\"mediaId\":\"1-1-1-1-1\"}", "{\"mediaId\":null,\"url\":\"https://example.test\"}")) {
 			mvc.perform(put("/api/v1/community/profile/avatar").with(user(subject)).header("If-Match", "\"0\"")
 					.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
 		}
+	}
+
+	@Test
+	void avatarLookupFollowsTheMembersFeatureGate() throws Exception {
+		mvc.perform(get("/api/v1/community/avatars").param("accountIds", subject.toString()).with(user(subject)))
+				.andExpect(status().isServiceUnavailable());
 	}
 
 	private ResultActions select(UUID mediaId, String etag) throws Exception {

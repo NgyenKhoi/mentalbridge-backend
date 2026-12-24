@@ -4,6 +4,15 @@ This file is the **navigation and authority map** for current MentalBridge produ
 
 ## 1. Source-of-truth order
 
+The owner's [2026-12-07 payout amendment](adr/0032-payment-and-specialist-payout-baseline.md#bugs-r1-payout-amendment-2026-12-07)
+removes the daily cap, gates unfinished payouts and permits exact partial VND
+allocations with unchanged financial eligibility and frozen failure retry rules.
+
+The owner's 2026-11-28 [specialist discovery amendment](adr/0027-approved-online-specialist-discovery.md#owner-amendment-approved-profiles-remain-visible-2026-11-28)
+keeps approved specialist profiles and detail visible without available slots.
+The [Consultation policy](policies/consultation-specialist-policy-v2.md) retains
+exact-slot, entitlement and credit checks for booking.
+
 The owner additionally approved [private Community sharing groups](adr/0052-private-community-sharing-groups.md), invitation-only text feeds separate from chat groups.
 
 The owner's accepted [Community friendship amendment](adr/0051-community-friendships-and-member-pages.md)
@@ -17,8 +26,8 @@ are current for AI authorization. Existing current `AI_PROCESSING` v2 grants
 remain valid for L1 “AI trò chuyện” only. New `AI_CONTEXT_PROCESSING` v1 is L2
 “AI dùng bối cảnh”, requires effective L1 and is never backfilled. Personal
 sources, Journal analysis and accompaniment require L2; deterministic Care
-fallbacks stay available. Voice keeps L1 plus its separate unchanged Voice v2
-grant and bounded empty-kind Text handoff.
+fallbacks stay available. Voice keeps L1 plus its separate Voice v3
+grant under the [fixui-1218 amendment](adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18) and bounded empty-kind Text handoff.
 
 AI Voice Companion has an accepted prospective contract in
 [ADR 0046 / MB-AI-VOICE-COMPANION-001](adr/0046-ai-voice-companion-contract.md)
@@ -311,6 +320,10 @@ and only a verified, specialist-enabled badge may be public. The reviewed
 language list now includes `vi`, `en`, `zh`, and `fr`. Appointment duration and
 online-only modes are unchanged.
 
+The product serves Vietnamese users only ([ADR 0054](adr/0054-vietnam-only-locale.md),
+`MB-VN-LOCALE-001`): screens neither ask for nor show a timezone or language;
+writes carry `vi` and `Asia/Ho_Chi_Minh`, and every time is Vietnam time.
+
 ## 7. Service plans and consultation credits
 
 Current target entitlement for new `consultation-credit-v2` plan periods:
@@ -375,7 +388,10 @@ A `High` or `Severe` screening band alone is not a safety trigger.
 The global anonymous crisis-support panel exposes the reviewed national `112`
 and `115` contacts before any area selection. The user must deliberately select
 `Gọi`; MentalBridge never starts a call automatically. Area-specific results
-still require a manually chosen coarse area. MentalBridge does not infer precise
+use a manually chosen coarse area or opt-in foreground location under
+[ADR 0055](adr/0055-opt-in-location-nearest-safety-facilities.md), rounded to two
+decimals for an immediate nearest-facility lookup and never retained or logged.
+MentalBridge does not infer precise
 location, dispatch, contact a third party, auto-book a specialist, or send an
 automatic safety email.
 
@@ -426,3 +442,5 @@ the executable plan contract and must not be silently dual-written or migrated.
 Historical ADRs, SRS drafts, evidence files, and older policy versions remain for provenance. They must not be used to override a newer explicit amendment.
 
 When citing an ADR with a duplicated numeric prefix, use its filename and Decision ID rather than only the number. See [ADR register](adr/README.md).
+
+The owner-approved 2026-12-05 amendment to ADR 0038 adds the opt-in 21-definition achievement garden, using minimized aggregate distinct-day source instants. Existing 11-definition reads and rule semantics remain compatible; Journey stays deferred.

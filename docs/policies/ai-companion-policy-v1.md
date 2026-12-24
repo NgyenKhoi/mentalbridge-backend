@@ -5,7 +5,8 @@ Current AI authorization is prospectively amended by
 and [Care consent policy 1.2-capstone](care-consent-and-retention-policy.md).
 Existing current `AI_PROCESSING` v2 is L1 only; personal sources, analysis and
 accompaniment require the independent dependent `AI_CONTEXT_PROCESSING` v1 L2.
-Voice retains L1 plus unchanged Voice v2 and bounded empty-kind Text handoff.
+Voice retains L1 plus separate Voice v3 under the [fixui-1218 amendment](../adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18),
+with v1/v2 kept historical and a bounded empty-kind Text handoff.
 Historical policy snapshots and notices below remain unchanged.
 
 

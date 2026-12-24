@@ -20,6 +20,14 @@ All language-neutral integration contracts live under this directory. Service-lo
 
 ## OpenAPI lifecycle
 
+bugs-r1 (2026-12-07) adds optional Consultation payout request amountVnd and
+409 PAYOUT_IN_PROGRESS / PAYOUT_AMOUNT_INVALID (replacing the daily-cap code),
+Care PlanResourceActionsV1.currentDay, and Content journey supportPlan.currentDay.
+All three are additive fields; omission preserves full-balance/legacy-day behavior.
+Web story bugs-r1 must run contracts:sync from these story-worktree provider files
+before adapting BFF validation and forwarding Care's cycle day. No operations,
+authentication, event payloads or event-schema versions change.
+
 MB-800 extends Content OpenAPI to `1.12.0` with implemented
 `GET /internal/v1/notifications/{notificationId}/live-eligibility`. Realtime
 forwards the existing verified socket Identity bearer; Content admits only exact

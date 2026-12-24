@@ -97,6 +97,44 @@ void test("recomputes owner-isolated factual activity from real MongoDB", async 
       },
     ]);
 
+    const message = (role: string, createdAt: string) => ({
+      role,
+      createdAt: new Date(createdAt),
+      content: "must-not-be-returned",
+    });
+    await database.collection("ai_companion_conversations").insertMany([
+      { ownerAccountId: OWNER, messages: [] },
+      {
+        ownerAccountId: OWNER,
+        messages: [
+          message("USER", "2026-09-23T03:00:00.000Z"),
+          message("ASSISTANT", "2026-09-23T03:00:01.000Z"),
+        ],
+      },
+      {
+        ownerAccountId: OWNER,
+        messages: [
+          message("ASSISTANT", "2026-09-21T03:00:00.000Z"),
+          message("USER", "2026-09-22T03:00:00.000Z"),
+          message("USER", "2026-09-24T03:00:00.000Z"),
+        ],
+      },
+      {
+        ownerAccountId: OTHER_OWNER,
+        messages: [message("USER", "2026-09-01T03:00:00.000Z")],
+      },
+    ]);
+    assert.deepEqual(
+      await repository.firstCompanionMessageAt(OWNER),
+      new Date("2026-09-22T03:00:00.000Z"),
+    );
+    assert.equal(
+      await repository.firstCompanionMessageAt(
+        "5f0c1a52-0d1e-4c7c-9b77-2f1f2f0f3a11",
+      ),
+      null,
+    );
+
     const service = new NotificationActivityService(repository, {
       now: () => new Date("2026-09-24T12:00:00.000Z"),
     });
@@ -140,6 +178,21 @@ void test("recomputes owner-isolated factual activity from real MongoDB", async 
     });
     assert.equal(
       JSON.stringify(result).includes("must-not-be-returned"),
+      false,
+    );
+    const garden = await service.get(OWNER, "Asia/Ho_Chi_Minh", true, true);
+    assert.deepEqual(garden.achievementFacts.journal.distinctDayMilestones, [
+      { days: 3, reachedAt: "2026-09-22T18:00:00.000Z" },
+      { days: 7, reachedAt: null },
+      { days: 14, reachedAt: null },
+    ]);
+    assert.equal(
+      garden.achievementFacts.emotionCheckIn.distinctDayMilestones?.[0]
+        ?.reachedAt,
+      null,
+    );
+    assert.equal(
+      JSON.stringify(garden).includes("must-not-be-returned"),
       false,
     );
   } finally {

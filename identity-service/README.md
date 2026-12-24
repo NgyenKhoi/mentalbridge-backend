@@ -39,6 +39,16 @@ is never part of the projection.
 
 ## Configuration
 
+Google sign-in accepts an optional public `actorType` (`USER` or `SPECIALIST`). A new
+passwordless account uses that role, defaulting to `USER` when it is omitted.
+Generic login preserves the role of the existing Google-linked or email-matched
+account. An explicitly conflicting role returns `409 GOOGLE_ACCOUNT_ROLE_MISMATCH`
+without changing the existing account, linking Google or issuing a session.
+Specialists still complete the existing professional-profile review before they
+can provide consultations. The BFF carries the registration choice in the OAuth
+attempt cookie, together with state and PKCE; the callback uses Identity's current
+account to choose the workspace and does not default to USER if that lookup fails.
+
 | Variable | Required | Purpose | Safe local example |
 | --- | --- | --- | --- |
 | `EUREKA_DEFAULT_ZONE` | Production | Eureka registry endpoint shared by Spring services | `http://localhost:8761/eureka/` |
@@ -65,6 +75,8 @@ is never part of the projection.
 | `IDENTITY_BREVO_BASE_URL` | Yes | Brevo API base URL | `https://api.brevo.com` |
 | `IDENTITY_BREVO_API_KEY` | Yes | Brevo API credential | `replace-with-a-development-brevo-key` |
 | `IDENTITY_BREVO_SENDER_EMAIL` | Yes | Verified transactional sender | `no-reply@example.test` |
+| `GOOGLE_OAUTH_CLIENT_ID` | No | Google OAuth web client ID; empty disables Google sign-in (503) | empty |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | No | Google OAuth web client secret, Identity only | empty |
 | `IDENTITY_BREVO_SENDER_NAME` | Yes | Transactional sender display name | `MentalBridge` |
 | `IDENTITY_VERIFICATION_URL` | Yes | Frontend verification URL receiving the challenge query parameter | `http://localhost:3000/verify-email` |
 | `IDENTITY_PASSWORD_RECOVERY_URL` | Yes | Frontend reset-password URL receiving the one-time recovery challenge | `http://localhost:3000/reset-password` |

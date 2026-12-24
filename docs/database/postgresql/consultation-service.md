@@ -358,7 +358,7 @@ MB-619's one-per-appointment dispute aggregate. It stores only operational reaso
 | `id` / `appointment_id` | Stable dispute identity and unique contested appointment. |
 | `appointment_version` | Exact appointment version observed when the dispute opened. |
 | `opened_by_account_id` / `opened_by_role` | Server-authenticated participant provenance; role is `USER` or assigned `SPECIALIST`. |
-| `reason_code` | Stable bounded operational reason; never free-text session content. |
+| `reason_code` | Stable bounded operational reason; never free-text session content. `SPECIALIST_CONDUCT` is accepted only when `opened_by_role` is `USER` (changeset `20261217090000`). |
 | `evidence_type` / `evidence_occurred_at` | Optional minimized operational metadata identifying an access, connection, or provider fact and its occurrence time. |
 | `opened_at` / `eligible_until` | Server timestamps proving the command was accepted inside the 24-hour post-settlement window. |
 | `status` | `OPEN` gates future earning eligibility; `RESOLVED` is immutable. |
@@ -369,6 +369,20 @@ MB-619's one-per-appointment dispute aggregate. It stores only operational reaso
 | `credit_action` | Exact `NONE`, `ALREADY_AVAILABLE`, or `ADJUSTED_RELEASED` result. |
 | `open_idempotency_key` / `resolution_idempotency_key` | Stable command identities for replay-safe open and resolution. |
 | `created_at` / `updated_at` / `version` | UTC persistence timestamps and optimistic resolution version. |
+
+### `consultation.appointment_dispute_evidence_image`
+
+Up to three user-attached JPEG/PNG/WebP evidence images (at most 5 MiB each) for an `OPEN` dispute the user opened (changeset `20261217090000`). Originals live in authenticated private Cloudinary storage under `appointment-disputes/<disputeId>/<imageId>`; only the submitting user and ADMIN receive five-minute signed links, never the specialist. The service locks the dispute row before counting so concurrent uploads cannot exceed three.
+
+| Field | Purpose |
+| --- | --- |
+| `id` / `dispute_id` | Stable image identity and owning dispute. |
+| `uploaded_by_account_id` | Server-authenticated submitting user. |
+| `media_type` / `file_bytes` | Type detected from file content and stored size; checked `image/jpeg`, `image/png`, `image/webp`, 1..5242880 bytes. |
+| `content_sha256` | Content digest so an idempotent replay with a different file is rejected. |
+| `storage_key` / `storage_format` | Private provider object key (unique) and format used to sign view links; never returned or logged. |
+| `idempotency_key` | Upload command identity, unique per submitting user. |
+| `created_at` | UTC upload time. |
 
 ### `consultation.specialist_client_continuity_audit`
 
@@ -797,6 +811,11 @@ No raw receipt or bank information is copied into earnings.
 | `updated_at` | UTC instant of the latest settlement/payout/reversal state change. |
 | `version` | Optimistic-lock counter protecting settlement and payout races. |
 
+An eligible earning remains AVAILABLE while an unallocated remainder exists.
+Fully reserved money is tracked by payout items: PROCESSING means the earning is
+fully allocated and some item is unfinished; PAID requires successful item amounts
+to cover the whole earning. A partial success never marks the whole earning paid.
+
 ### `consultation.specialist_payout_destination`
 
 Immutable encrypted specialist-owned destination revision. Saving changed
@@ -816,10 +835,11 @@ never in events, logs, list responses or the specialist read model.
 | `encryption_key_version` | Key identifier needed for controlled rotation and decryption. |
 | `destination_fingerprint` | One-way fingerprint over provider/type/normalized BIN/account/holder for current-revision no-op detection. It is intentionally not owner-unique across history because reverting an account must create a pending revision. |
 | `display_hint` | Safe masked label, such as a last-four hint, for specialist confirmation. |
-| `status` | `PENDING_CONFIRMATION`, `VERIFIED` or `DISABLED`. PAYOS saves start pending; ADMIN confirms only the expected current pending revision. |
-| `verified_at` | UTC manual confirmation instant for PAYOS, or retained legacy verification instant; null for pending revisions and required for VERIFIED. |
+| `status` | `PENDING_CONFIRMATION`, `VERIFIED` or `DISABLED`. A PAYOS save is refused when the Casso bank lookup finds no account, a different holder, a holder that is not the specialist's profile name, or is unavailable; a stored PAYOS revision starts VERIFIED. Rows saved before 2026-12-04 may still be pending. ADMIN confirms only the expected current pending revision. |
+| `verified_at` | UTC manual or bank-lookup confirmation instant for PAYOS, or retained legacy verification instant; null for pending revisions and required for VERIFIED. |
 | `is_current` | Authoritative current revision flag; partial uniqueness permits one current row per specialist. Historical revisions remain immutable payout snapshots. |
-| `confirmed_by` | External Identity ADMIN account UUID who manually checked the holder; nullable for pending and legacy FAKE/MOMO rows, required for VERIFIED PAYOS rows. |
+| `confirmed_by` | External Identity ADMIN account UUID who manually checked the holder; nullable for pending, bank-lookup and legacy FAKE/MOMO rows. A VERIFIED PAYOS row needs it or `verified_by_bank_lookup`. |
+| `verified_by_bank_lookup` | True when a Casso PayKit lookup returned this account's holder and it equalled the specialist's profile name, so no ADMIN check was needed; false for pending and admin-confirmed rows. |
 | `created_at` | Immutable UTC insertion instant. |
 | `updated_at` | UTC instant of the latest verification or disablement change. |
 | `version` | Optimistic-lock counter protecting concurrent destination changes. |
@@ -843,7 +863,8 @@ the existing logical payout, including FAILED, without creating an attempt.
 | `payout_provider` | Immutable `FAKE`/`MOMO`/`PAYOS` namespace used for every attempt and reconciliation, independent of the mode selected for new payouts. |
 | `status` | `PENDING`, `PROCESSING`, `SUCCEEDED`, `FAILED`, or uncertainty-preserving `UNKNOWN`. |
 | `idempotency_key` | Specialist-scoped command key preventing duplicate logical payout creation. Provider attempts derive separate keys. |
-| `requested_on` | Server-local request date enforcing the planned maximum of one payout request per specialist per day. |
+| `requested_amount_minor` | Nullable exact whole-VND amount supplied by the specialist, equal to amount_minor when present. NULL records full-balance omission (including historical requests); retained for exact idempotency replay independently of later balance changes. |
+| `requested_on` | Server-local request date retained for audit/history; not unique and no longer a daily admission cap (bugs-r1, ADR 0032 amendment). |
 | `requested_at` | UTC instant MentalBridge created the payout request. |
 | `completed_at` | UTC instant a verified provider attempt proved the logical payout succeeded; required for `SUCCEEDED`. |
 | `last_failure_code` | Safe diagnostic from the latest definite failure; never contains destination/raw payload data. |
@@ -945,18 +966,23 @@ audit outbox record. Same key/body is a no-op; conflicting reuse is rejected.
 
 ### `consultation.specialist_payout_item`
 
-Immutable allocation history of earnings to payout requests. A partial unique
-index on earning_id where released_at is null permits at most one active payout
-owner. An ADMIN can close only a latest definitely FAILED/COMPLETE payout,
+Immutable allocation history of earning portions to payout requests. Multiple
+unreleased items may share an earning; a non-unique partial lookup index replaces
+the former unique-active-earning index. Under the specialist-profile and earning
+locks, cumulative unreleased item amounts cannot exceed the earning amount.
+Oldest earned_at/id is allocated first; only the last item may be partial.
+An ADMIN can close only a latest definitely FAILED/COMPLETE payout,
 atomically release its items and retain all historical amounts and links.
 New withdrawal eligibility still applies; closure does not bypass disputes,
-hold, fixture provenance, minimum, confirmation or the daily logical cap.
+hold, fixture provenance, minimum, confirmation or the unfinished-payout gate.
+PENDING/PROCESSING/UNKNOWN excludes another new request or retry under the
+specialist lock; multiple completed requests on the same date are allowed.
 
 | Field | Purpose |
 | --- | --- |
 | `payout_id` | Provider payout request containing the earning. |
-| `earning_id` | Earning attached to at most one active payout; closed failure links remain historical. |
-| `amount_minor` | Exact portion requested from this earning; it becomes paid only when the parent payout succeeds. Current flow uses the full available specialist amount. |
+| `earning_id` | Earning whose immutable amount may be shared across multiple payouts; closed failure links remain historical. |
+| `amount_minor` | Exact portion requested from this earning; it becomes paid only when the parent payout succeeds. May be less than the earning amount. Free balance subtracts all unreleased item amounts; paid/processing/retry-pending totals sum the corresponding exact items. Failure retains only its frozen amount for retry, and closure releases only that amount. |
 | `released_at` | Nullable UTC ADMIN closure instant releasing active ownership, never deleting or changing the historical allocation. Only definite failure closure writes it. |
 
 ### `consultation.specialist_payout_status_history`

@@ -105,6 +105,10 @@ The legacy headings below route directly to the corresponding owner sections. Re
 
 [Open field definitions](postgresql/identity-service.md#publicrefresh_session).
 
+### `public.federated_identity`
+
+[Open field definitions](postgresql/identity-service.md#publicfederated_identity).
+
 ### `public.one_time_token`
 
 [Open field definitions](postgresql/identity-service.md#publicone_time_token).
@@ -401,6 +405,10 @@ The legacy headings below route directly to the corresponding owner sections. Re
 
 [Open field definitions](postgresql/consultation-service.md#consultationappointment_dispute).
 
+### `consultation.appointment_dispute_evidence_image`
+
+[Open field definitions](postgresql/consultation-service.md#consultationappointment_dispute_evidence_image).
+
 ### `consultation.specialist_client_continuity_audit`
 
 [Open field definitions](postgresql/consultation-service.md#consultationspecialist_client_continuity_audit).
@@ -560,6 +568,10 @@ The legacy headings below route directly to the corresponding owner sections. Re
 ### `content.achievement_preference`
 
 [Open field definitions](postgresql/content-notification-service.md#contentachievement_preference).
+
+### `content.achievement_notice`
+
+[Open field definitions](postgresql/content-notification-service.md#contentachievement_notice).
 
 ### `content.resource_bookmark`
 

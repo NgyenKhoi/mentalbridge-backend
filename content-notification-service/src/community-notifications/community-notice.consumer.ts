@@ -63,6 +63,7 @@ export const CommunityChatFactSchema = z
       z.object({ kind: z.literal('MESSAGE_RECEIVED'), ...targeted }).strict(),
       z.object({ kind: z.literal('DIRECT_REQUESTED'), ...targeted }).strict(),
       z.object({ kind: z.literal('GROUP_INVITED'), ...targeted }).strict(),
+      z.object({ kind: z.literal('GROUP_INVITATION_ACCEPTED'), ...targeted }).strict(),
     ]),
   })
   .strict()
@@ -73,40 +74,60 @@ export const CommunityCommentReactionSchema = CommunityInteractionEnvelopeSchema
   interactionKind: z.enum(['SUPPORT', 'RELATE', 'THANK_YOU', 'LIKE', 'EMPATHY', 'CHEER', 'GROWTH']),
 });
 
+const CHAT_NOTICES = {
+  MESSAGE_RECEIVED: {
+    type: 'COMMUNITY_MESSAGE',
+    title: 'Thông báo cộng đồng',
+    body: 'Bạn có tin nhắn mới.',
+    actionType: 'OPEN_COMMUNITY_CONVERSATION',
+  },
+  DIRECT_REQUESTED: {
+    type: 'COMMUNITY_REQUEST',
+    title: 'Thông báo cộng đồng',
+    body: 'Bạn có lời nhắn chờ chấp nhận.',
+    actionType: 'OPEN_COMMUNITY_REQUEST',
+  },
+  GROUP_INVITED: {
+    type: 'COMMUNITY_INVITATION',
+    title: 'Thông báo cộng đồng',
+    body: 'Bạn có lời mời vào nhóm riêng.',
+    actionType: 'OPEN_COMMUNITY_INVITATION',
+  },
+  GROUP_INVITATION_ACCEPTED: {
+    type: 'COMMUNITY_INVITATION',
+    title: 'Nhóm của bạn có thành viên mới',
+    body: 'Một người bạn đã nhận lời mời và tham gia nhóm riêng của bạn.',
+    actionType: 'OPEN_COMMUNITY_CONVERSATION',
+  },
+} as const satisfies Record<
+  NonNullable<CommunityNotificationProjection['authorization']>['kind'],
+  Pick<CommunityNotificationProjection, 'title' | 'body'> & {
+    type: CommunityNotificationProjection['kind'];
+    actionType: NonNullable<CommunityNotificationProjection['actionType']>;
+  }
+>;
+
 export function communityChatProjection(
   event: z.infer<typeof CommunityChatFactSchema>,
 ): CommunityNotificationProjection | null {
   const payload = event.payload;
   if (!('actorCommunityProfileId' in payload)) return null;
   const kind = payload.kind;
-  const type =
-    kind === 'MESSAGE_RECEIVED'
-      ? 'COMMUNITY_MESSAGE'
-      : kind === 'DIRECT_REQUESTED'
-        ? 'COMMUNITY_REQUEST'
-        : 'COMMUNITY_INVITATION';
-  const body =
-    kind === 'MESSAGE_RECEIVED'
-      ? 'Bạn có tin nhắn mới.'
-      : kind === 'DIRECT_REQUESTED'
-        ? 'Bạn có lời nhắn chờ chấp nhận.'
-        : 'Bạn có lời mời vào nhóm riêng.';
+  const notice = CHAT_NOTICES[kind];
   return {
     eventId: event.messageId,
     ownerId: payload.recipientRoutingReference,
-    kind: type,
-    title: 'Thông báo cộng đồng',
-    body,
+    kind: notice.type,
+    title: notice.title,
+    body: notice.body,
     occurredAt: event.occurredAt,
     source: 'COMMUNITY_CHAT_V1',
     sourceIdentity: kind + ':' + payload.targetId,
-    actionType:
-      kind === 'MESSAGE_RECEIVED'
-        ? 'OPEN_COMMUNITY_CONVERSATION'
-        : kind === 'DIRECT_REQUESTED'
-          ? 'OPEN_COMMUNITY_REQUEST'
-          : 'OPEN_COMMUNITY_INVITATION',
-    actionTargetId: kind === 'MESSAGE_RECEIVED' ? payload.conversationId : payload.targetId,
+    actionType: notice.actionType,
+    actionTargetId:
+      notice.actionType === 'OPEN_COMMUNITY_CONVERSATION'
+        ? payload.conversationId
+        : payload.targetId,
     authorization: {
       recipientRoutingReference: payload.recipientRoutingReference,
       kind,

@@ -2,7 +2,9 @@
 
 MB-806 [Care consent policy 1.2-capstone](care-consent-and-retention-policy.md)
 and [ADR 0050](../adr/0050-two-level-ai-consent.md) govern current L1/L2 AI
-authorization; historical notice text and separate Voice v2 remain immutable.
+authorization; historical notice text and Voice v1/v2 decisions remain immutable; the
+[fixui-1218 amendment](../adr/0048-opt-in-text-voice-context.md#fixui-1218-context-budget-and-consent-amendment-owner-decision-2026-12-18)
+requires separate Voice v3 for future calls.
 
 [Companion Voice policy v1](companion-voice-policy-v1.md) and its
 [machine-readable snapshot](companion-voice-policy-v1.json) are the MB-755
@@ -29,7 +31,8 @@ Read [Current Product Blueprint](../CURRENT_PRODUCT_BLUEPRINT.md) first for the 
 | [Care support routing and SupportPlan](care-support-and-intervention-policy.md) | `1.4-scope-v2` | Controlled Capstone v1/v2 evaluation, Support Guide, and paid SupportPlan foundations implemented | Keeps deterministic screening/safety and domain-aware evaluation while deferring to current SupportPlan policy for lifecycle/reassessment amendments |
 | [SupportEvaluation policy v2](support-evaluation-policy-v2.md) | `mb-support-routing-capstone-v2` | Controlled Capstone implementation; production domain review pending | Preserves two domain-local evidence snapshots and independent PHQ-9 item-9 safety without global severity |
 | [Combined screening meaning draft](combined-screening-meaning-draft-v1.md) | `mb-combined-screening-meaning-vi-vn-v1-draft.3` | DRAFT; owner approved draft.3 wording; domain review pending; Stitch prototype published | MB-667 presentation of the exact saved pair and existing tier; not Care-reviewed or approved for deployment |
-| [Support Guide resource map v1](support-guide-resource-map-v1.md) | `mb-support-guide-resource-map-v1` | Implemented for MB-646 controlled development/demo use; domain review pending | Deterministic 20-row map from the saved band pair to at most two exact reviewed PRIMARY resources for new Guides; saved Guides are never re-selected |
+| [Support Guide resource map v1](support-guide-resource-map-v1.md) | `mb-support-guide-resource-map-v1` | Implemented for MB-646; superseded by v2 for new Guides with two Minimal/Mild domains; rows still used for Moderate+ pairs | Deterministic 20-row map from the saved band pair to at most two exact reviewed PRIMARY resources for new Guides; saved Guides are never re-selected |
+| [Support Guide resource map v2](support-guide-resource-map-v2.md) | `mb-support-guide-resource-map-v2` | Owner approved 2026-12-20; implemented for controlled development/demo use; clinical review pending | Minimal/Mild pairs choose resources from PHQ-9/GAD-7 item features (item 9 excluded), feature change since the previous episode and the latest reassessment self-report |
 | [SupportPlan policy v1](support-plan-policy-v1.md) | `mb-support-plan-selection-v1` | Historical policy; amended by ADR 0017/0022 | Retains the original template, composition, eligibility, lifecycle, and safety rationale |
 | [SupportPlan policy v2](support-plan-policy-v2.md) | `MB-SCOPE-V2-001` + `MB-SCOPE-V2-002` | Support Guide, draft, activation, lifecycle/history, scheduling, engagement and MB-386 baseline implemented; explicit self-report and governed review amendment delivery-gated | Distinguishes persisted all-tier Support Guide from paid durable SupportPlan and defines four-dimension reassessment with explicit user self-report as the canonical fourth dimension |
 | [SupportPlan policy v3](support-plan-policy-v3.md) | `MB-SUPPORT-PLAN-V3-ACTIONS-001` | Product policy approved; native v3 runtime delivery governed by MB-639 | Defines Care-owned focuses and typed actions, bounded cross-domain source/evidence references, generic scheduling, and the non-destructive v2 resource-plan adapter |

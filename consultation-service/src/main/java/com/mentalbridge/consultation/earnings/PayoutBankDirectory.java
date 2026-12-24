@@ -70,9 +70,13 @@ public class PayoutBankDirectory {
 					var name = item.path("name").textValue().trim();
 					var shortName = item.path("shortName").textValue().trim();
 					if (!bin.matches("[0-9]{6}") || name.isBlank() || shortName.isBlank()
-							|| name.length() > 300 || shortName.length() > 100 || !bins.add(bin)) throw unavailable();
-					items.add(new Bank(bin, name, shortName));
+							|| name.length() > 300 || shortName.length() > 100) throw unavailable();
+					// PayOS payouts go over Napas 247 fast transfer, and a destination is saved only after an account-holder
+					// lookup: a bank without both (e.g. ZaloPay wallets, which PayOS also rejects) cannot receive a payout.
+					if (item.path("transferSupported").asInt() == 1 && item.path("lookupSupported").asInt() == 1
+							&& bins.add(bin)) items.add(new Bank(bin, name, shortName));
 				}
+				if (items.isEmpty()) throw unavailable();
 				cached = new BankList(clock.instant(), List.copyOf(items));
 				return cached;
 			}

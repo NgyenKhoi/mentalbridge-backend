@@ -8,6 +8,24 @@
 - Current scope: [ADR 0017](0017-product-scope-v2.md), amended by [ADR 0022](0022-current-product-blueprint-amendments.md)
 - Availability dependency: [ADR 0019](0019-online-specialist-availability.md)
 
+## Owner amendment: approved profiles remain visible (2026-11-28)
+
+The owner explicitly approved keeping specialist profiles and detail accessible
+when no selectable appointment slot remains. This supersedes the original
+slot-required discovery and detail rules below, prospectively. Those original
+paragraphs remain a record of the 2026-09-27 decision.
+
+Current `APPROVED` state remains mandatory. A profile with no matching selectable
+slot returns `selectableSlots: []`, `hasSelectableSlot: false`, a null earliest
+slot and `NO_SELECTABLE_SLOT`. Availability retains its existing position in the
+ranking order. `PENDING`, `REJECTED`, `SUSPENDED` and missing profiles remain
+hidden. Slot filtering, exact-slot booking, entitlement, credits and reservation
+capacity remain authoritative; browsing never enables a booking without a slot.
+
+The existing response shape and `specialist-discovery-v2` factor order already
+represent absent availability. No data migration or historic outcome rewrite is
+required.
+
 ## Context
 
 The user-facing specialist page currently contains static profiles, unsupported
@@ -149,6 +167,18 @@ room or current video session exists.
   already delivered.
 - A later rating story may add an authoritative aggregate additively, but it
   must preserve the primary factor order and Premium-only tie-break rule.
+
+## Owner amendment: directory browsing (2026-11-07)
+
+The owner-approved directory amendment of 2026-11-07 supersedes this ADR's
+requirement for at least one selectable slot to display a profile. Lists and
+details now include every currently APPROVED public profile, with an empty
+`selectableSlots` array, `hasSelectableSlot=false` and a null earliest time when
+none is available. Pending, rejected and suspended profiles remain hidden.
+Withdrawn, held and disabled-video slots remain excluded, and the booking
+authority still requires and revalidates an actual selectable slot. Ranking
+factor order and public-field privacy are unchanged. No persisted shape or
+migration changes are required; consumers must accept an empty slot array.
 
 ## Rejected alternatives
 

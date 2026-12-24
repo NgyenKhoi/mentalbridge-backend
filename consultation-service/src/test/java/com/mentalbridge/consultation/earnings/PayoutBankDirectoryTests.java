@@ -33,7 +33,11 @@ class PayoutBankDirectoryTests {
 		var client = mock(HttpClient.class);
 		var response = response(200, """
 				{"code":"00","data":[{"bin":"970436","name":"Synthetic bank","shortName":"SYN",
-				"transferSupported":1,"logo":"https://irrelevant.invalid","code":"UNUSED"}]}
+				"transferSupported":1,"lookupSupported":1,"logo":"https://irrelevant.invalid","code":"UNUSED"},
+				{"bin":"971005","name":"No fast transfer","shortName":"NFT","transferSupported":0},
+				{"bin":"971011","name":"Unknown transfer","shortName":"UNK"},
+				{"bin":"971101","name":"ZaloPay","shortName":"ZaloPay","transferSupported":1,"lookupSupported":null},
+				{"bin":"963388","name":"No holder lookup","shortName":"NHL","transferSupported":1,"lookupSupported":0}]}
 				""");
 		doReturn(response).when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 		var now = new AtomicReference<>(Instant.parse("2026-11-04T00:00:00Z"));
@@ -56,7 +60,7 @@ class PayoutBankDirectoryTests {
 	@Test
 	void expiredDirectoryOutageFailsClosedAndNeverServesStaleBankData() throws Exception {
 		var client = mock(HttpClient.class);
-		doReturn(response(200, "{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}"))
+		doReturn(response(200, "{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\",\"transferSupported\":1,\"lookupSupported\":1}]}"))
 				.when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 		var now = new AtomicReference<>(Instant.parse("2026-11-04T00:00:00Z"));
 		var clock = mock(Clock.class);
@@ -72,7 +76,23 @@ class PayoutBankDirectoryTests {
 	}
 
 	@Test
-	void malformedEnvelopeDuplicateBinsAndUnboundedListsAreRejected() throws Exception {
+	void sharedBinKeepsTheFirstEligibleBankInsteadOfRejectingTheDirectory() throws Exception {
+		var client = mock(HttpClient.class);
+		doReturn(response(200, """
+				{"code":"00","data":[
+				{"bin":"971022","name":"Bao Kim","shortName":"BaoKim","transferSupported":1,"lookupSupported":null},
+				{"bin":"971022","name":"Vi Casso","shortName":"ViCasso","transferSupported":1,"lookupSupported":1},
+				{"bin":"971022","name":"Third","shortName":"THR","transferSupported":1,"lookupSupported":1},
+				{"bin":"970436","name":"Synthetic","shortName":"SYN","transferSupported":1,"lookupSupported":1}]}
+				""")).when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+		var directory = new PayoutBankDirectory(client, new ObjectMapper(), Clock.systemUTC());
+		assertThat(directory.banks().items()).containsExactly(
+				new PayoutBankDirectory.Bank("971022", "Vi Casso", "ViCasso"),
+				new PayoutBankDirectory.Bank("970436", "Synthetic", "SYN"));
+	}
+
+	@Test
+	void malformedEnvelopeDuplicateKeysAndUnboundedListsAreRejected() throws Exception {
 		var client = mock(HttpClient.class);
 		for (var payload : new String[] {
 				"{\"code\":\"99\",\"data\":[]}",
@@ -80,8 +100,6 @@ class PayoutBankDirectoryTests {
 				"{\"code\":\"00\",\"data\":[{\"bin\":970436,\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}",
 				"{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":123,\"shortName\":\"SYN\"}]}",
 				"{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}",
-				"{\"code\":\"00\",\"data\":[{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"},"
-						+ "{\"bin\":\"970436\",\"name\":\"Duplicate\",\"shortName\":\"DUP\"}]}",
 				"{\"code\":\"00\",\"data\":[" + "{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"},".repeat(1000)
 						+ "{\"bin\":\"970436\",\"name\":\"Synthetic\",\"shortName\":\"SYN\"}]}",
 				"not json"}) {

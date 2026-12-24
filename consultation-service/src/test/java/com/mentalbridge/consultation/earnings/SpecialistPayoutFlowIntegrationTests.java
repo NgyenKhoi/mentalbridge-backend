@@ -83,7 +83,8 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(payosClock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
 		var destinationProxy = new ProxyFactory(new PayoutDestinationService(jdbc, payosProperties,
-				new PayoutDestinationCipher(payosProperties), banks, json, payosClock, transactionManager, audit));
+				new PayoutDestinationCipher(payosProperties), banks, json, payosClock, transactionManager, audit,
+				lookupFinding("PAYOUT SPECIALIST")));
 		destinationProxy.setProxyTargetClass(true);
 		destinationProxy.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
 		var payosDestinations = (PayoutDestinationService) destinationProxy.getProxy();
@@ -99,8 +100,8 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		var owner = UUID.randomUUID();
 		ordinaryPricingEarning(owner);
 		assertThat(payosPayouts.earnings(owner).balance().availableVnd()).isEqualTo(210_000);
-		var pending = payosPayouts.saveDestination(owner,
-				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "SYNTHETIC HOLDER", "970436"));
+		var pending = legacyPending(payosDestinations, owner, payosPayouts.saveDestination(owner,
+				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "PAYOUT SPECIALIST", "970436")));
 		assertThat(pending.provider()).isEqualTo("PAYOS");
 		assertThat(pending.status()).isEqualTo("PENDING_CONFIRMATION");
 		assertThat(pending.usableForPayout()).isFalse();
@@ -139,8 +140,8 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		assertThat(jdbc.sql("select count(*) from specialist_payout where specialist_account_id=:owner and requested_on=:day")
 				.param("owner", owner).param("day", LocalDate.now(payosClock)).query(Long.class).single()).isZero();
 		assertThat(payosPayouts.earnings(owner).balance().availableVnd()).isEqualTo(210_000);
-		var edited = payosPayouts.saveDestination(owner,
-				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567891", "SYNTHETIC HOLDER", "970436"));
+		var edited = legacyPending(payosDestinations, owner, payosPayouts.saveDestination(owner,
+				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567891", "PAYOUT SPECIALIST", "970436")));
 		assertThat(edited.id()).isNotEqualTo(confirmed.id());
 		assertThat(edited.status()).isEqualTo("PENDING_CONFIRMATION");
 		assertThat(edited.usableForPayout()).isFalse();
@@ -156,6 +157,22 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 					.param("id", nextEarning.creditId()).query(Long.class).single()).isZero();
 			verifyNoMoreInteractions(provider);
 		}
+	}
+
+	private static PayoutAccountLookup lookupFinding(String holder) {
+		var lookup = mock(PayoutAccountLookup.class);
+		when(lookup.lookup(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+				.thenReturn(PayoutAccountLookup.Result.found(holder));
+		return lookup;
+	}
+
+	/** New saves are bank-verified; revisions saved before 2026-12-04 may still wait for the ADMIN holder check. */
+	private SpecialistEarningsResponse.Destination legacyPending(PayoutDestinationService destinations, UUID owner,
+			SpecialistEarningsResponse.Destination saved) {
+		assertThat(saved.status()).isEqualTo("VERIFIED");
+		jdbc.sql("update specialist_payout_destination set status='PENDING_CONFIRMATION',verified_at=null,verified_by_bank_lookup=false where id=:id")
+				.param("id", saved.id()).update();
+		return destinations.destination(owner, saved.id());
 	}
 
 	private Fixture ordinaryPricingEarning(UUID specialistId) {
@@ -284,6 +301,54 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 				.andExpect(jsonPath("$.earnings[0].sharePercent").value(70));
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void unreadableDestinationPreservesLedgerAndBlocksNewPayoutWithoutReservingFunds(boolean wrongVersion) throws Exception {
+		var fixture = earningFixture(clock.instant().minusSeconds(8 * 86_400L), 210_000);
+		var request = new SavePayoutDestinationRequest("MOMO_WALLET", "0900000622", "Synthetic specialist", null);
+		var destination = payouts.saveDestination(fixture.specialistId(), request);
+		jdbc.sql(wrongVersion
+				? "update specialist_payout_destination set encryption_key_version='unavailable-version' where id=:id"
+				: "update specialist_payout_destination set destination_ciphertext='unreadable-ciphertext' where id=:id")
+				.param("id", destination.id()).update();
+
+		mvc.perform(get("/api/v1/specialist/earnings").with(specialist(fixture.specialistId())))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.balance.availableVnd").value(210000))
+				.andExpect(jsonPath("$.earnings[0].consumedCreditId").value(fixture.creditId().toString()))
+				.andExpect(jsonPath("$.destination.id").value(destination.id().toString()))
+				.andExpect(jsonPath("$.destination.displayHint").value("•••• 0622"))
+				.andExpect(jsonPath("$.destination.bankCode").doesNotExist())
+				.andExpect(jsonPath("$.destination.bankName").doesNotExist())
+				.andExpect(jsonPath("$.destination.usableForPayout").value(false));
+		mvc.perform(post("/api/v1/specialist/payouts").with(specialist(fixture.specialistId()))
+				.header("Idempotency-Key", "unreadable-destination-0001").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"destinationId\":\"%s\"}".formatted(destination.id())))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.code").value("PAYOUT_CONFIGURATION_UNAVAILABLE"));
+		assertThat(jdbc.sql("select count(*) from specialist_payout where specialist_account_id=:id")
+				.param("id", fixture.specialistId()).query(Long.class).single()).isZero();
+		assertThat(jdbc.sql("select status from specialist_earning where consumed_credit_id=:id")
+				.param("id", fixture.creditId()).query(String.class).single()).isEqualTo("AVAILABLE");
+
+		var recovered = payouts.saveDestination(fixture.specialistId(), request);
+		assertThat(recovered.id()).isNotEqualTo(destination.id());
+		assertThat(recovered.usableForPayout()).isTrue();
+		assertThat(payouts.earnings(fixture.specialistId()).balance().availableVnd()).isEqualTo(210_000);
+	}
+
+	@Test
+	void unreadableDestinationDoesNotResubmitAnExistingPayoutOnReplay() {
+		var fixture = earningFixture(clock.instant().minusSeconds(8 * 86_400L), 210_000);
+		var destination = payouts.saveDestination(fixture.specialistId(),
+				new SavePayoutDestinationRequest("MOMO_WALLET", "0900000622", "Synthetic specialist", null));
+		var first = transactions.prepare(fixture.specialistId(), destination.id(), "unreadable-replay-0001");
+		jdbc.sql("update specialist_payout_destination set destination_ciphertext='unreadable-ciphertext' where id=:id")
+				.param("id", destination.id()).update();
+		var replay = transactions.prepare(fixture.specialistId(), destination.id(), "unreadable-replay-0001");
+		assertThat(replay.payoutId()).isEqualTo(first.payoutId());
+		assertThat(replay.submit()).isFalse();
+	}
+
 	@Test
 	void specialistWithdrawsSettledEarningOnceThroughDeterministicFake() throws Exception {
 		var fixture = earningFixture(Instant.now().minusSeconds(8 * 86_400L), 210_000);
@@ -317,7 +382,7 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		mvc.perform(post("/api/v1/specialist/payouts").with(specialist(fixture.specialistId()))
 				.header("Idempotency-Key", "withdraw-second-command-0002")
 				.contentType(MediaType.APPLICATION_JSON).content(body))
-				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYOUT_DAILY_LIMIT_REACHED"));
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYOUT_MINIMUM_NOT_REACHED"));
 		mvc.perform(get("/api/v1/admin/payouts").with(specialist(fixture.specialistId())))
 				.andExpect(status().isForbidden());
 		mvc.perform(get("/api/v1/admin/payouts").with(admin(UUID.randomUUID())))
@@ -650,14 +715,11 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		assertThat(view.balance().availableVnd()).isEqualTo(210_000);
 		assertThat(view.balance().retryPendingVnd()).isZero();
 		assertThat(view.payouts().getFirst().closedAt()).isNotNull();
-		assertThatThrownBy(()->transactions.prepare(f.specialistId(),corrected.id(),"close-bank-same-day-command-01"))
-				.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PAYOUT_DAILY_LIMIT_REACHED"));
-		jdbc.sql("update specialist_payout set requested_on=requested_on-1 where id=:id").param("id",first.payoutId()).update();
 		var next=transactions.prepare(f.specialistId(),corrected.id(),"close-bank-next-day-command-01");
 		assertThat(next.amountVnd()).isEqualTo(210_000);
 		assertThat(jdbc.sql("select count(*) from specialist_payout_item where payout_id=:id and released_at is null").param("id",next.payoutId()).query(Long.class).single()).isOne();
-		assertThatThrownBy(()->jdbc.sql("update specialist_payout_item set released_at=null where payout_id=:id").param("id",first.payoutId()).update())
-				.isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+		assertThatThrownBy(()->transactions.retry(actor,first.payoutId(),first.attemptId(),"closed-cannot-retry-01",UUID.randomUUID()))
+				.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PAYOUT_RETRY_NOT_AVAILABLE"));
 		transactions.reconcile(first.payoutId(),first.attemptId(),new PayoutProvider.Result("SUCCEEDED","late-old-evidence",null));
 		assertThat(jdbc.sql("select status from specialist_payout where id=:id").param("id",first.payoutId()).query(String.class).single()).isEqualTo("FAILED");
 		transactions.reconcile(next.payoutId(),next.attemptId(),new PayoutProvider.Result("SUCCEEDED","new-corrected-evidence",null));
@@ -743,6 +805,143 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		jdbc.sql("update specialist_payout_attempt set next_reconciliation_at=now()-interval '10 seconds',reconciliation_lease_until=null where id=:id").param("id",attemptId).update();
 	}
 
+	@Test
+	void stagingMinimumAllows2000Of5000AndThenTheRemaining3000OnTheSameDay() {
+		var f=earningFixture(clock.instant().minusSeconds(8*86400L),5_000);
+		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000880","Synthetic specialist",null));
+		var demoProperties=new PayoutProperties();
+		demoProperties.setMode("FAKE");
+		demoProperties.setEncryptionKey(properties.getEncryptionKey());
+		demoProperties.setStagingDemoEnabled(true);
+		demoProperties.setMinimumWithdrawalVnd(2_000);
+		var environment=new MockEnvironment();environment.setActiveProfiles("staging");demoProperties.setEnvironment(environment);
+		var proxy=new ProxyFactory(new PayoutTransactions(jdbc,demoProperties,clock,audit));
+		proxy.setProxyTargetClass(true);
+		proxy.addAdvice(new TransactionInterceptor(transactionManager,new AnnotationTransactionAttributeSource()));
+		var demo=(PayoutTransactions)proxy.getProxy();
+		var first=demo.prepare(f.specialistId(),d.id(),2_000L,"partial-demo-first-01");
+		assertThat(first.amountVnd()).isEqualTo(2_000);
+		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isEqualTo(3_000);
+		demo.reconcile(first.payoutId(),first.attemptId(),new PayoutProvider.Result("SUCCEEDED","demo-partial-1",null));
+		var second=demo.prepare(f.specialistId(),d.id(),3_000L,"partial-demo-second-01");
+		assertThat(second.amountVnd()).isEqualTo(3_000);
+		demo.reconcile(second.payoutId(),second.attemptId(),new PayoutProvider.Result("SUCCEEDED","demo-partial-2",null));
+		assertThat(payouts.earnings(f.specialistId()).balance().paidVnd()).isEqualTo(5_000);
+		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isZero();
+	}
+
+	@Test
+	void partialPayoutTracksExactItemsAndAllowsSameDayRemainderAfterSuccess() {
+		var f=earningFixture(clock.instant().minusSeconds(8*86400L),210_000);
+		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000881","Synthetic specialist",null));
+		var first=transactions.prepare(f.specialistId(),d.id(),100_000L,"partial-first-command-01");
+		var processing=payouts.earnings(f.specialistId());
+		assertThat(processing.balance().availableVnd()).isEqualTo(110_000);
+		assertThat(processing.balance().processingVnd()).isEqualTo(100_000);
+		assertThat(processing.earnings().getFirst().status()).isEqualTo("AVAILABLE");
+		assertThat(transactions.prepare(f.specialistId(),d.id(),100_000L,"partial-first-command-01").submit()).isFalse();
+		assertThatThrownBy(()->transactions.prepare(f.specialistId(),d.id(),110_000L,"partial-first-command-01"))
+				.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("IDEMPOTENCY_KEY_CONFLICT"));
+		assertThatThrownBy(()->transactions.prepare(f.specialistId(),d.id(),"partial-first-command-01"))
+				.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("IDEMPOTENCY_KEY_CONFLICT"));
+		for(String state:List.of("PENDING","PROCESSING","UNKNOWN")) {
+			jdbc.sql("update specialist_payout set status=:status where id=:id").param("status",state).param("id",first.payoutId()).update();
+			assertThatThrownBy(()->transactions.prepare(f.specialistId(),d.id(),"partial-blocked-command-01"))
+					.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PAYOUT_IN_PROGRESS"));
+		}
+		transactions.reconcile(first.payoutId(),first.attemptId(),new PayoutProvider.Result("SUCCEEDED","partial-success-1",null));
+		assertThat(payouts.earnings(f.specialistId()).balance().paidVnd()).isEqualTo(100_000);
+		var second=transactions.prepare(f.specialistId(),d.id(),"partial-second-command-01");
+		assertThat(second.amountVnd()).isEqualTo(110_000);
+		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isZero();
+		assertThat(payouts.earnings(f.specialistId()).balance().processingVnd()).isEqualTo(110_000);
+		transactions.reconcile(second.payoutId(),second.attemptId(),new PayoutProvider.Result("SUCCEEDED","partial-success-2",null));
+		var paid=payouts.earnings(f.specialistId());
+		assertThat(paid.balance().paidVnd()).isEqualTo(210_000);
+		assertThat(paid.balance().processingVnd()).isZero();
+		assertThat(paid.earnings().getFirst().status()).isEqualTo("PAID");
+	}
+
+	@Test
+	void partialFailureRetryAndCloseOnlyMoveTheFrozenAmount() {
+		var f=earningFixture(clock.instant().minusSeconds(8*86400L),210_000);
+		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000882","Synthetic specialist",null));
+		var first=transactions.prepare(f.specialistId(),d.id(),100_000L,"partial-failed-command-01");
+		transactions.reconcile(first.payoutId(),first.attemptId(),new PayoutProvider.Result("FAILED",null,"REJECTED"));
+		var failed=payouts.earnings(f.specialistId());
+		assertThat(failed.balance().availableVnd()).isEqualTo(110_000);
+		assertThat(failed.balance().retryPendingVnd()).isEqualTo(100_000);
+		assertThat(failed.balance().processingVnd()).isZero();
+		var retry=transactions.retry(UUID.randomUUID(),first.payoutId(),first.attemptId(),"partial-admin-retry-01",UUID.randomUUID());
+		assertThat(retry.amountVnd()).isEqualTo(100_000);
+		transactions.reconcile(retry.payoutId(),retry.attemptId(),new PayoutProvider.Result("FAILED",null,"REJECTED"));
+		transactions.closeFailed(UUID.randomUUID(),retry.payoutId(),retry.attemptId(),"partial-admin-close-01",UUID.randomUUID());
+		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isEqualTo(210_000);
+		assertThat(payouts.earnings(f.specialistId()).balance().retryPendingVnd()).isZero();
+	}
+
+	@Test
+	void explicitAmountMustMeetMinimumAndAvailableBalanceAndJsonMustBeIntegral() throws Exception {
+		var f=earningFixture(clock.instant().minusSeconds(8*86400L),210_000);
+		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000883","Synthetic specialist",null));
+		for(long amount:List.of(0L,99_999L,210_001L))
+			assertThatThrownBy(()->transactions.prepare(f.specialistId(),d.id(),amount,"invalid-amount-command-01"))
+					.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PAYOUT_AMOUNT_INVALID"));
+		for(String amount:List.of("-1","100000.5","100000.0","\"100000\"","9223372036854775808","null"))
+			mvc.perform(post("/api/v1/specialist/payouts").with(specialist(f.specialistId()))
+					.header("Idempotency-Key","invalid-json-amount-command-01").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"destinationId\":\"%s\",\"amountVnd\":%s}".formatted(d.id(),amount)))
+					.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		mvc.perform(post("/api/v1/specialist/payouts").with(specialist(f.specialistId()))
+				.header("Idempotency-Key","valid-json-amount-command-01").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"destinationId\":\"%s\",\"amountVnd\":100000}".formatted(d.id())))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.balance.availableVnd").value(110000))
+				.andExpect(jsonPath("$.balance.paidVnd").value(100000))
+				.andExpect(jsonPath("$.payouts[0].amountVnd").value(100000));
+	}
+
+	@Test
+	void oldestEarningsAreAllocatedFirstAndFailedClosurePreservesAnotherPayout() {
+		var owner=UUID.randomUUID();
+		var old=earningFixture(clock.instant().minusSeconds(9*86400L),210_000,owner);
+		earningFixture(clock.instant().minusSeconds(8*86400L),210_000,owner);
+		var d=payouts.saveDestination(owner,new SavePayoutDestinationRequest("MOMO_WALLET","0900000885","Synthetic specialist",null));
+		var first=transactions.prepare(owner,d.id(),250_000L,"oldest-partial-command-01");
+		assertThat(jdbc.sql("select i.amount_minor from specialist_payout_item i join specialist_earning e on e.id=i.earning_id where i.payout_id=:p and e.consumed_credit_id=:credit")
+				.param("p",first.payoutId()).param("credit",old.creditId()).query(Long.class).single()).isEqualTo(210_000);
+		assertThat(payouts.earnings(owner).balance().availableVnd()).isEqualTo(170_000);
+		transactions.reconcile(first.payoutId(),first.attemptId(),new PayoutProvider.Result("FAILED",null,"REJECTED"));
+		var next=transactions.prepare(owner,d.id(),170_000L,"other-partial-command-01");
+		assertThatThrownBy(()->transactions.retry(UUID.randomUUID(),first.payoutId(),first.attemptId(),"retry-beside-active-01",UUID.randomUUID()))
+				.isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PAYOUT_IN_PROGRESS"));
+		transactions.closeFailed(UUID.randomUUID(),first.payoutId(),first.attemptId(),"close-beside-active-01",UUID.randomUUID());
+		var remaining=payouts.earnings(owner).balance();
+		assertThat(remaining.availableVnd()).isEqualTo(250_000);
+		assertThat(remaining.processingVnd()).isEqualTo(170_000);
+		assertThat(remaining.retryPendingVnd()).isZero();
+		transactions.reconcile(next.payoutId(),next.attemptId(),new PayoutProvider.Result("SUCCEEDED","other-partial-success",null));
+		assertThat(payouts.earnings(owner).balance().paidVnd()).isEqualTo(170_000);
+		assertThat(payouts.earnings(owner).balance().availableVnd()).isEqualTo(250_000);
+	}
+
+	@Test
+	void concurrentPartialCommandsCannotReserveTheSameRemainderTwice() throws Exception {
+		var f=earningFixture(clock.instant().minusSeconds(8*86400L),210_000);
+		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000884","Synthetic specialist",null));
+		var latch=new java.util.concurrent.CountDownLatch(1);
+		java.util.concurrent.Callable<String> task=()->{
+			latch.await();
+			try { transactions.prepare(f.specialistId(),d.id(),100_000L,"partial-race-"+UUID.randomUUID()); return "CREATED"; }
+			catch(ApiException error) { return error.code(); }
+		};
+		try(var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+			var a=executor.submit(task);var b=executor.submit(task);latch.countDown();
+			assertThat(List.of(a.get(20,java.util.concurrent.TimeUnit.SECONDS),b.get(20,java.util.concurrent.TimeUnit.SECONDS)))
+					.containsExactlyInAnyOrder("CREATED","PAYOUT_IN_PROGRESS");
+		}
+		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isEqualTo(110_000);
+	}
+
 	private MomoPayoutIpnRequest momoCallback(PayoutTransactions.PreparedPayout payout, String requestId,
 			long amount) {
 		return new MomoPayoutIpnRequest("MOMO_SANDBOX", payout.payoutId().toString(), requestId, amount,
@@ -755,7 +954,7 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 	}
 
 	private Fixture earningFixture(Instant earnedAt, long amount, UUID specialistId) {
-		var allocation = Math.multiplyExact(amount, 10_000) / 7_000;
+		var allocation = (Math.multiplyExact(amount, 10_000) + 6_999) / 7_000;
 		var platformAllocation = allocation - amount;
 		var userId = UUID.randomUUID();
 		var periodId = UUID.randomUUID();

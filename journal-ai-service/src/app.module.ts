@@ -35,6 +35,10 @@ import {
   type EmotionCheckInDependencies,
 } from "./emotion-check-ins/emotion-check-in.js";
 import {
+  registerCompanionStateModule,
+  type CompanionStateDependencies,
+} from "./companion-state/companion-state.js";
+import {
   registerLongitudinalAnalysisModule,
   type LongitudinalAnalysisDependencies,
 } from "./longitudinal-analysis/longitudinal-analysis.js";
@@ -55,6 +59,10 @@ import {
   type SupportPlanCompanionDependencies,
 } from "./support-plan-companion/support-plan-companion.js";
 import {
+  registerJournalReplyModule,
+  type JournalReplyDependencies,
+} from "./journal-reply/journal-reply.js";
+import {
   registerNotificationActivityModule,
   type NotificationActivityDependencies,
 } from "./notification-activity/notification-activity.js";
@@ -71,11 +79,13 @@ export interface ApplicationDependencies {
   readonly readinessProbe?: ReadinessProbe;
   readonly analysis?: AnalysisDependencies;
   readonly emotionCheckIns?: EmotionCheckInDependencies;
+  readonly companionState?: CompanionStateDependencies;
   readonly longitudinalAnalysis?: LongitudinalAnalysisDependencies;
   readonly companionChat?: CompanionChatDependencies;
   readonly companionVoice?: CompanionVoiceDependencies;
   readonly supportGuidePhrasing?: SupportGuidePhrasingDependencies;
   readonly supportPlanCompanion?: SupportPlanCompanionDependencies;
+  readonly journalReply?: JournalReplyDependencies;
   readonly notificationActivity?: NotificationActivityDependencies;
   readonly consultationBriefDraft?: ConsultationBriefDraftDependencies;
   readonly benchmarkAdministration?: BenchmarkAdministrationDependencies;
@@ -106,6 +116,10 @@ export class AppModule implements NestModule {
           configuration,
           dependencies.emotionCheckIns,
         ),
+        registerCompanionStateModule(
+          configuration,
+          dependencies.companionState,
+        ),
         registerLongitudinalAnalysisModule(
           configuration,
           dependencies.longitudinalAnalysis,
@@ -123,6 +137,7 @@ export class AppModule implements NestModule {
           configuration,
           dependencies.supportPlanCompanion,
         ),
+        registerJournalReplyModule(configuration, dependencies.journalReply),
         registerNotificationActivityModule(
           configuration,
           dependencies.notificationActivity,

@@ -3,12 +3,20 @@ import { randomUUID } from 'node:crypto';
 
 import { DATABASE_SERVICE_TOKEN } from '../application.tokens.js';
 import type { DatabaseService } from '../database/database.service.js';
-import type { SpecialistNotificationLiveClaim } from './specialist-notification-live.types.js';
+import {
+  LIVE_COMMUNITY_KINDS,
+  type SpecialistNotificationLiveClaim,
+} from './specialist-notification-live.types.js';
 
-const ELIGIBILITY = `n.category='APPOINTMENT' AND n.source='CONSULTATION_APPOINTMENT_V1'
+const ELIGIBILITY = `((n.category='APPOINTMENT' AND n.source='CONSULTATION_APPOINTMENT_V1'
+      AND p.group_appointment_message_enabled)
+    OR (n.category IN (${LIVE_COMMUNITY_KINDS.map((kind) => `'${kind}'`).join(',')})
+      AND o.recipient_role='USER'
+      AND p.group_community_interaction_enabled)
+    OR (n.category='ACHIEVEMENT_EARNED' AND o.recipient_role='USER'
+      AND p.group_streak_milestone_enabled))
   AND n.delivery_state='DELIVERED' AND n.deleted_at IS NULL AND n.expires_at > clock_timestamp()
-  AND p.owner_type=o.recipient_role AND p.notifications_enabled AND p.channel_in_app_enabled
-  AND p.group_appointment_message_enabled`;
+  AND p.owner_type=o.recipient_role AND p.notifications_enabled AND p.channel_in_app_enabled`;
 
 @Injectable()
 export class SpecialistNotificationLiveRepository {

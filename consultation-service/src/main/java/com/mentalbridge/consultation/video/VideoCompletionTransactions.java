@@ -100,7 +100,7 @@ class VideoCompletionTransactions {
 				&& !e.occurredAt.isAfter(cutoff.plusSeconds(300))
 				&& (!"participant_joined".equals(e.type) || e.occurredAt.isBefore(cutoff)));
 		if (confirmation == null || room == null || !"CLOSED".equals(room.state) || room.failureReason != null
-				|| !attendance.completePairs() || attendance.overlapSeconds() < 60 || !consistent
+				|| !attendance.completePairs() || attendance.overlapSeconds() <= 0 || !consistent
 				|| appointments.hasDispute(id) || !appointments.specialistApproved(appointment.specialistId).orElse(false)
 				|| !appointments.creditState(appointment.creditId, id).orElse("").equals("HELD")) {
 			if (appointment.reviewStartedAt == null && !now.isBefore((confirmation == null ? cutoff : confirmation.acceptedAt).plusSeconds(86400))) {

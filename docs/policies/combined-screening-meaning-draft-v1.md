@@ -100,3 +100,72 @@ Stitch prototype before publishing any branch, PR or deployed runtime.
 - Focused tests prove catalogue coverage, source ownership, safety precedence,
   stable read-only behavior and old response compatibility.
 - No deployment into the shared appointment demo stack while these gates remain.
+
+## Amendment (2026-12-04): anonymous session pair
+
+`GET /api/v1/anonymous-assessment-sessions/{sessionId}/combined-meaning?phq9AssessmentId&gad7AssessmentId`
+gives the same draft presentation for a PHQ-9/GAD-7 pair taken in one unexpired
+anonymous session (session token required). There is no stored SupportEvaluation,
+so Care applies the current supported routing policy (`mb-support-routing-capstone-v1`)
+to that exact pair on read, with the same eligibility, instrument and safety checks.
+Nothing is saved and no account, Guide, plan, history or event is involved. Safety
+precedence and the 503 `COMBINED_SCREENING_MEANING_UNAVAILABLE` rule are unchanged.
+The client still never derives the meaning itself.
+
+## Draft band explanation and answer highlights (fixui-1218, 2026-12-18)
+
+Status: **DRAFT — owner-reviewed Vietnamese wording (2026-12-18, draft.2); expert review is still required before real users; not clinical or production approval.**
+The draft.2 wording follows the owner review against Kroenke, Spitzer & Williams (2001) for PHQ-9 and Spitzer et al. (2006) for GAD-7: score bands track symptom frequency and reported functional difficulty in those study samples, so each explanation says what is common in a band and uses "có thể"; it is not the official instrument wording and does not describe a given person.
+Care's immutable `DraftScreeningBandExplanationCatalog` owns content version
+`mb-screening-band-explanation-vi-vn-v1-draft.2`, independently of the unchanged
+combined meaning `mb-combined-screening-meaning-vi-vn-v1-draft.3`.
+Both authenticated and session-authorized anonymous combined meaning reads expose
+`bandExplanation`, `bandExplanationContentVersion` and `answerHighlights` on
+each instrument's evidence. The web shows the explanation and item labels
+verbatim; it adds no classification, rewriting, diagnosis, advice or global
+severity. These additive fields are optional for historical payload compatibility.
+
+Each explanation describes typical experiences over the last two weeks; it does
+not infer actual daily functioning from a total score. Actual saved answers may
+vary within one band. Care returns short labels from the exact assessment's
+saved answers, never another or the latest standalone assessment: `frequent`
+means value 2 or 3, `fine` means value 0, and value 1 is omitted. Each list keeps
+questionnaire order and at most four labels. The same symptom labels are used
+in both lists: `fine` records the symptom's absence, not a claim about recovery
+or functioning. PHQ-9 item 9 has no label and is always excluded, including a
+zero answer. Independent safety evidence, guidance and precedence stay intact.
+No raw answer values, migrations, historical rewrites, AI, new scoring or new
+routing are introduced. Missing historical answer rows produce empty lists.
+The item label reference follows the owner questionnaire texts in Care changeset
+`008-gad7-and-phq9-v2-reference-data.sql`; it is a code catalogue, not a new table.
+
+| Instrument | Screening level | Draft explanation |
+| --- | --- | --- |
+| PHQ9 | MINIMAL | Trong 2 tuần qua, kết quả ghi nhận ít dấu hiệu liên quan đến trầm cảm. Một số thay đổi về tâm trạng, giấc ngủ hoặc năng lượng vẫn có thể xuất hiện, nhưng tổng mức độ triệu chứng ở mức thấp. |
+| PHQ9 | MILD | Bạn có thể trải qua những thay đổi như buồn chán, giảm hứng thú, mệt mỏi hoặc khó ngủ. Các dấu hiệu này có thể xuất hiện rải rác hoặc lặp lại thường xuyên ở một vài khía cạnh, khiến sinh hoạt đôi lúc cần nhiều nỗ lực hơn. |
+| PHQ9 | MODERATE | Kết quả cho thấy mức độ triệu chứng đáng kể hơn, với một số dấu hiệu có thể lặp lại nhiều ngày hoặc nhiều dấu hiệu cùng xuất hiện. Những thay đổi về tâm trạng, động lực, giấc ngủ và khả năng tập trung có thể khiến học tập, công việc hoặc sinh hoạt trở nên khó khăn hơn. |
+| PHQ9 | MODERATELY_SEVERE | Kết quả phản ánh nhiều dấu hiệu trầm cảm và tần suất triệu chứng tương đối cao. Những khó khăn về năng lượng, hứng thú hoặc tâm trạng có thể ảnh hưởng rõ rệt đến việc bắt đầu và duy trì các hoạt động thường ngày. |
+| PHQ9 | SEVERE | Kết quả ghi nhận nhiều dấu hiệu trầm cảm, trong đó có những biểu hiện xuất hiện rất thường xuyên. Việc duy trì sinh hoạt, học tập, làm việc, chăm sóc bản thân hoặc các mối quan hệ có thể trở nên đặc biệt khó khăn. |
+| GAD7 | MINIMAL | Trong 2 tuần qua, kết quả ghi nhận ít dấu hiệu lo âu. Cảm giác lo lắng, căng thẳng hoặc bất an vẫn có thể xuất hiện, nhưng tổng mức độ triệu chứng ở mức thấp. |
+| GAD7 | MILD | Bạn có thể trải qua những lúc lo lắng, căng thẳng, khó thư giãn hoặc bồn chồn. Những cảm giác này có thể xuất hiện rải rác hoặc lặp lại ở một vài khía cạnh của cuộc sống. |
+| GAD7 | MODERATE | Kết quả phản ánh mức độ lo âu đáng kể hơn, có thể liên quan đến việc khó kiểm soát suy nghĩ lo lắng, khó thư giãn hoặc thường xuyên căng thẳng. Những cảm giác này có thể ảnh hưởng đến khả năng tập trung, nghỉ ngơi và thực hiện các công việc thường ngày. |
+| GAD7 | SEVERE | Kết quả ghi nhận nhiều dấu hiệu lo âu với tần suất cao. Những cảm giác như lo lắng khó kiểm soát, bất an hoặc bồn chồn có thể khiến việc học tập, làm việc, nghỉ ngơi và tham gia các hoạt động thường ngày trở nên khó khăn hơn đáng kể. |
+
+| Instrument | Item | Draft label |
+| --- | --- | --- |
+| PHQ9 | 1 | ít hứng thú, ít niềm vui |
+| PHQ9 | 2 | buồn, chán nản, vô vọng |
+| PHQ9 | 3 | khó ngủ hoặc ngủ quá nhiều |
+| PHQ9 | 4 | mệt mỏi, thiếu năng lượng |
+| PHQ9 | 5 | kém ăn hoặc ăn quá nhiều |
+| PHQ9 | 6 | cảm giác tồi tệ về bản thân |
+| PHQ9 | 7 | khó tập trung |
+| PHQ9 | 8 | chậm chạp hoặc bồn chồn hơn thường ngày |
+| GAD7 | 1 | hồi hộp, lo lắng hoặc cáu kỉnh |
+| GAD7 | 2 | khó dừng hoặc kiểm soát lo lắng |
+| GAD7 | 3 | lo quá nhiều về nhiều việc |
+| GAD7 | 4 | khó thư giãn |
+| GAD7 | 5 | bồn chồn, khó ngồi yên |
+| GAD7 | 6 | dễ bực mình, cáu kỉnh |
+| GAD7 | 7 | sợ điều tồi tệ xảy ra |
+| PHQ9 | 9 | Excluded; no label |

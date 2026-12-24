@@ -39,6 +39,6 @@ public class SpecialistEarningsController {
 	SpecialistEarningsResponse request(@AuthenticationPrincipal Jwt jwt,
 			@RequestHeader("Idempotency-Key") @NotBlank @Size(min = 16, max = 128) String idempotencyKey,
 			@Valid @RequestBody CreatePayoutRequest request) {
-		return payouts.requestPayout(RequestIdentity.subject(jwt), request.destinationId(), idempotencyKey);
+		return payouts.requestPayout(RequestIdentity.subject(jwt), request.destinationId(), request.amountVnd(), idempotencyKey);
 	}
 }

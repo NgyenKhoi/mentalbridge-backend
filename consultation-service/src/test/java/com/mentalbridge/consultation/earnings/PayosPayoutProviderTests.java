@@ -266,6 +266,20 @@ class PayosPayoutProviderTests {
 	}
 
 	@Test
+	void notFoundRecipientAccountIsADefiniteNoTransferFailure() throws Exception {
+		try (var fixture = new Fixture()) {
+			fixture.data = payout("FAILED");
+			fixture.data.put("approvalState", "FAILED");
+			transaction(fixture.data).put("errorCode", "PAYOUT_INVALID_TO_ACCOUNT_NUMBER");
+			var rejected = fixture.provider.query(query("outer-payout"));
+			assertThat(rejected.status()).isEqualTo("FAILED");
+			assertThat(rejected.failureCode()).isEqualTo("PAYOUT_PROVIDER_REJECTED");
+			transaction(fixture.data).put("transactionDatetime", "2026-12-03 09:21:30");
+			assertThat(fixture.provider.query(query("outer-payout")).status()).isEqualTo("UNKNOWN");
+		}
+	}
+
+	@Test
 	void recoveryRequiresUniqueMatchingOuterAndCannotCreateAnAttempt() throws Exception {
 		try (var fixture = new Fixture()) {
 			fixture.tamper = true;
@@ -306,6 +320,23 @@ class PayosPayoutProviderTests {
 			assertThat(logs.messages().getLast()).contains("operation=submit", "httpStatus=500", "payosCode=UNRECOGNIZED");
 			assertSafeDiagnostics(logs);
 			assertThat(fixture.paths).hasSize(3);
+		}
+	}
+
+	@Test
+	void unmatchedObservationLogsTheFailedCheckAndStatesWithoutValues() throws Exception {
+		try (var logs = new LogCapture(); var fixture = new Fixture()) {
+			fixture.data = payout("SUCCEEDED");
+			transaction(fixture.data).put("toAccountNumber", "9999999999");
+			assertThat(fixture.provider.query(query("outer-payout")).status()).isEqualTo("UNKNOWN");
+			fixture.data = payout("SUCCEEDED");
+			fixture.data.put("approvalState", "REJECTED");
+			assertThat(fixture.provider.query(query("outer-payout")).status()).isEqualTo("UNKNOWN");
+			assertThat(logs.messages()).hasSize(2);
+			assertThat(logs.messages().getFirst()).contains("check=toAccountNumber", "transactionState=SUCCEEDED")
+					.doesNotContain("9999999999");
+			assertThat(logs.messages().getLast()).contains("check=approvalRejected", "approvalState=REJECTED");
+			assertSafeDiagnostics(logs);
 		}
 	}
 

@@ -29,6 +29,7 @@ public class AppointmentService {
 	private static final Duration DECISION_BUFFER = Duration.ofHours(2);
 	private static final Duration EARLY_CANCELLATION_WINDOW = Duration.ofHours(24);
 	private static final int LIST_LIMIT = 100;
+	public static final List<String> SLOT_BLOCKING_STATUSES = List.of("REQUESTED", "CONFIRMED", "IN_PROGRESS", "SESSION_ENDED", "COMPLETED");
 	private static final String USER_CANCELLED = "USER_CANCELLED";
 	private static final String USER_RESCHEDULED = "USER_RESCHEDULED";
 	private static final String RELEASED = "RELEASED";
@@ -235,11 +236,12 @@ public class AppointmentService {
 				from availability_slot s join specialist_profile p on p.account_id=s.specialist_account_id
 				where s.status='ACTIVE' and p.approval_status='APPROVED'
 				and s.end_at>:from and s.start_at<:to
-				and not exists (select 1 from appointment a where a.availability_slot_id=s.id and a.status in ('REQUESTED','CONFIRMED','IN_PROGRESS'))
+				and not exists (select 1 from appointment a where a.availability_slot_id=s.id and a.status in (:blockingStatuses))
 				and (s.modality<>'IN_APP_VIDEO' or :videoEnabled)
 				order by s.start_at, s.id limit 200
 				""").param("from", database(lower)).param("to", database(upper))
 				.param("videoEnabled", availability.videoEnabled())
+				.param("blockingStatuses", SLOT_BLOCKING_STATUSES)
 				.query((row, ignored) -> new AppointmentResponse.BookableSlot(row.getObject("id", UUID.class),
 						row.getObject("specialist_account_id", UUID.class), row.getString("display_name"),
 						row.getTimestamp("start_at").toInstant(), row.getTimestamp("end_at").toInstant(),
@@ -331,8 +333,8 @@ public class AppointmentService {
 	}
 
 	private boolean activeAppointmentExists(UUID slotId) {
-		return jdbc.sql("select exists(select 1 from appointment where availability_slot_id=:slotId and status in ('REQUESTED','CONFIRMED','IN_PROGRESS'))")
-				.param("slotId", slotId).query(Boolean.class).single();
+		return jdbc.sql("select exists(select 1 from appointment where availability_slot_id=:slotId and status in (:blockingStatuses))")
+				.param("slotId", slotId).param("blockingStatuses", SLOT_BLOCKING_STATUSES).query(Boolean.class).single();
 	}
 
 	private AppointmentResponse findByCommand(UUID userId, String key) {

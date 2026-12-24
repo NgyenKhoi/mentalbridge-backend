@@ -79,6 +79,7 @@ class ResourceReconciliationWriterTests {
 		when(action.supportPlanId()).thenReturn(planId);
 		when(action.actionType()).thenReturn("RESOURCE");
 		when(action.status()).thenReturn("ACTIVE");
+		when(action.acceptsEngagement(any())).thenAnswer(call -> "ACTIVE".equals(action.status()));
 		when(action.activatedAt()).thenReturn(NOW.minusSeconds(3600));
 		when(action.sourceOwner()).thenReturn("CONTENT");
 		when(action.sourceKind()).thenReturn("RESOURCE_VERSION");

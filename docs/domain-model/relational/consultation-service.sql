@@ -560,6 +560,20 @@ CREATE TABLE consultation.appointment_dispute (
     UNIQUE (resolved_by, resolution_idempotency_key)
 );
 
+CREATE TABLE consultation.appointment_dispute_evidence_image (
+    id uuid PRIMARY KEY,
+    dispute_id uuid NOT NULL REFERENCES consultation.appointment_dispute(id),
+    uploaded_by_account_id uuid NOT NULL, -- external -> identity.account.id
+    media_type varchar(16) NOT NULL,
+    file_bytes bigint NOT NULL,
+    content_sha256 char(64) NOT NULL,
+    storage_key varchar(255) NOT NULL UNIQUE, -- private Cloudinary object key
+    storage_format varchar(8) NOT NULL,
+    idempotency_key varchar(128) NOT NULL,
+    created_at timestamptz NOT NULL,
+    UNIQUE (uploaded_by_account_id, idempotency_key)
+);
+
 CREATE TABLE consultation.appointment_rating (
     appointment_id uuid PRIMARY KEY REFERENCES consultation.appointment(id),
     user_account_id uuid NOT NULL, -- external -> identity.account.id
@@ -619,6 +633,7 @@ CREATE TABLE consultation.specialist_payout_destination (
     verified_at timestamptz,
     is_current boolean NOT NULL,
     confirmed_by uuid, -- external -> identity.account.id
+    verified_by_bank_lookup boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     version bigint NOT NULL
@@ -636,6 +651,7 @@ CREATE TABLE consultation.specialist_payout (
     payout_provider varchar(16) NOT NULL,
     status varchar(16) NOT NULL,
     idempotency_key varchar(128) NOT NULL,
+    requested_amount_minor bigint CHECK (requested_amount_minor IS NULL OR (requested_amount_minor > 0 AND requested_amount_minor = amount_minor)),
     requested_on date NOT NULL,
     requested_at timestamptz NOT NULL,
     completed_at timestamptz,
@@ -646,7 +662,6 @@ CREATE TABLE consultation.specialist_payout (
     updated_at timestamptz NOT NULL,
     version bigint NOT NULL,
     UNIQUE (specialist_account_id, idempotency_key),
-    UNIQUE (specialist_account_id, requested_on),
     UNIQUE (id, payout_provider)
 );
 
@@ -727,7 +742,7 @@ CREATE TABLE consultation.specialist_payout_item (
     PRIMARY KEY (payout_id, earning_id)
 );
 
-CREATE UNIQUE INDEX uq_specialist_payout_item_active_earning
+CREATE INDEX ix_specialist_payout_item_active_earning
     ON consultation.specialist_payout_item (earning_id) WHERE released_at IS NULL;
 
 CREATE TABLE consultation.specialist_payout_status_history (

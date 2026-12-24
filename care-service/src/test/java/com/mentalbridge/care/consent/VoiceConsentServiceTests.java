@@ -24,6 +24,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import com.mentalbridge.care.profile.UserProfileEntity;
@@ -47,11 +49,11 @@ class VoiceConsentServiceTests {
 	void publishesTheExactApprovedImmutableVietnameseNotice() throws Exception {
 		assertThat(service.disclosure().disclosureText()).isEqualTo(Files.readString(
 				Path.of("src", "main", "resources", "consent", VoiceConsentService.VERSION + ".txt")).strip());
-		assertThat(service.disclosure().consentVersion()).isEqualTo("ai-voice-processing-capstone-v2");
-		assertThat(service.disclosure().publishedAt()).isEqualTo(Instant.parse("2026-11-02T00:00:00Z"));
+		assertThat(service.disclosure().consentVersion()).isEqualTo("ai-voice-processing-capstone-v3");
+		assertThat(service.disclosure().publishedAt()).isEqualTo(Instant.parse("2026-12-18T00:00:00Z"));
 		assertThat(service.disclosure().language()).isEqualTo("vi-VN");
-		assertThat(service.disclosure().disclosureText()).contains("tối đa hai cặp tin nhắn", "không kèm bối cảnh",
-				"không tự đọc nhật ký", "không bị sao chép vào lịch sử Voice", "v1 cần đọc và đồng ý v2");
+		assertThat(service.disclosure().disclosureText()).contains("tối đa bốn cặp tin nhắn", "không kèm bối cảnh",
+				"không tự đọc nhật ký", "không bị sao chép vào lịch sử Voice", "v1 hoặc v2 cần đọc và đồng ý v3");
 	}
 
 	@Test
@@ -71,12 +73,13 @@ class VoiceConsentServiceTests {
 		assertThat(service.current(owner).granted()).isFalse();
 	}
 
-	@Test
-	void legacyVoiceGrantRequiresFreshV2ConsentAndCannotAuthorizeEvenWithCurrentTextConsent() {
+	@ParameterizedTest
+	@ValueSource(strings = { "ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2" })
+	void legacyVoiceGrantRequiresFreshV3ConsentAndCannotAuthorizeEvenWithCurrentTextConsent(String version) {
 		when(decisions.findFirstByUserIdAndConsentTypeOrderByDecidedAtDescIdDesc(owner, "AI_PROCESSING"))
 				.thenReturn(Optional.of(decision("AI_PROCESSING", AiProcessingDisclosureService.VERSION, true)));
 		when(decisions.findFirstByUserIdAndConsentTypeOrderByDecidedAtDescIdDesc(owner, "AI_VOICE_PROCESSING"))
-				.thenReturn(Optional.of(decision("AI_VOICE_PROCESSING", VoiceConsentService.LEGACY_VERSION, true)));
+				.thenReturn(Optional.of(decision("AI_VOICE_PROCESSING", version, true)));
 		var current = service.current(owner);
 		assertThat(current.consentVersion()).isEqualTo(VoiceConsentService.VERSION);
 		assertThat(current.current()).isFalse();
@@ -88,28 +91,36 @@ class VoiceConsentServiceTests {
 		assertThat(authority.authorized()).isFalse();
 	}
 
-	@Test
-	void legacyReplayRetainsItsVersionAndNeverAppendsOrBecomesCurrentV2Authority() throws Exception {
+	@ParameterizedTest
+	@ValueSource(strings = { "ai-voice-processing-capstone-v1", "ai-voice-processing-capstone-v2" })
+	void legacyReplayRetainsItsVersionAndNeverAppendsOrBecomesCurrentV3Authority(String version) throws Exception {
 		prepareRecord();
 		var key = UUID.randomUUID().toString();
-		assertThatThrownBy(() -> service.record(owner, key, VoiceConsentService.LEGACY_VERSION, true))
+		assertThatThrownBy(() -> service.record(owner, key, version, true))
 				.isInstanceOfSatisfying(VoiceApiException.class, exception -> assertThat(exception.code()).isEqualTo("INVALID_REQUEST"));
 		var storedKey = ArgumentCaptor.forClass(String.class);
 		verify(decisions).findByUserIdAndConsentTypeAndIdempotencyKey(eq(owner), eq("AI_VOICE_PROCESSING"), storedKey.capture());
 		var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
-				("AI_VOICE_PROCESSING|" + VoiceConsentService.LEGACY_VERSION + "|true").getBytes(StandardCharsets.UTF_8)));
-		var historical = new ConsentDecisionEntity(owner, "AI_VOICE_PROCESSING", VoiceConsentService.LEGACY_VERSION,
+				("AI_VOICE_PROCESSING|" + version + "|true").getBytes(StandardCharsets.UTF_8)));
+		var historical = new ConsentDecisionEntity(owner, "AI_VOICE_PROCESSING", version,
 				true, storedKey.getValue(), hash, now.minusSeconds(86400));
 		when(decisions.findByUserIdAndConsentTypeAndIdempotencyKey(owner, "AI_VOICE_PROCESSING", storedKey.getValue()))
 				.thenReturn(Optional.of(historical));
-		var replay = service.record(owner, key, VoiceConsentService.LEGACY_VERSION, true);
-		assertThat(replay.consentVersion()).isEqualTo(VoiceConsentService.LEGACY_VERSION);
+		var replay = service.record(owner, key, version, true);
+		assertThat(replay.consentVersion()).isEqualTo(version);
 		assertThat(replay.current()).isFalse();
 		assertThat(replay.granted()).isTrue();
 		assertThat(replay.acceptedAt()).isEqualTo(historical.decidedAt());
 		assertThatThrownBy(() -> service.record(owner, key, VoiceConsentService.VERSION, true))
 				.isInstanceOfSatisfying(VoiceApiException.class, exception -> assertThat(exception.code()).isEqualTo("IDEMPOTENCY_CONFLICT"));
 		verify(decisions, times(0)).saveAndFlush(any());
+	}
+
+	@Test
+	void retainsTheHistoricalV2NoticeAlongsideV3() throws Exception {
+		assertThat(Files.readString(Path.of("src", "main", "resources", "consent", "ai-voice-processing-capstone-v2.txt")))
+				.contains("tối đa hai cặp tin nhắn", "đồng ý v2 trước khi gọi lại")
+				.doesNotContain("tối đa bốn cặp", "đồng ý v3");
 	}
 
 	@Test

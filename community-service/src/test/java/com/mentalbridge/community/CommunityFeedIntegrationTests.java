@@ -208,6 +208,44 @@ class CommunityFeedIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
+	void reelsAreListedOnlyByTheReelsFeedWithTheSameVisibilityRules() throws Exception {
+		profile(VIEWER_PROFILE, VIEWER_SUBJECT, "Người đọc", "ACTIVE");
+		profile(AUTHOR_PROFILE, UUID.randomUUID(), "Minh An", "ACTIVE");
+		profile(BLOCKED_PROFILE, UUID.randomUUID(), "Đã chặn", "ACTIVE");
+		var reel = UUID.randomUUID();
+		var hiddenReel = UUID.randomUUID();
+		var blockedReel = UUID.randomUUID();
+		post(OLDER_POST, AUTHOR_PROFILE, "Bài viết thường", "ACTIVE", NOW.minusSeconds(60), "POST");
+		post(reel, AUTHOR_PROFILE, "", "ACTIVE", NOW, "REEL");
+		post(hiddenReel, AUTHOR_PROFILE, "Reel đã ẩn", "MODERATION_HIDDEN", NOW.plusSeconds(10), "REEL");
+		post(blockedReel, BLOCKED_PROFILE, "Reel người đã chặn", "ACTIVE", NOW.plusSeconds(20), "REEL");
+		media(UUID.randomUUID(), AUTHOR_PROFILE, reel, "VIDEO", "READY", "https://media.example.test/reel.mp4", 0);
+		block(VIEWER_PROFILE, BLOCKED_PROFILE);
+
+		mvc.perform(get("/api/v1/community/feed").with(user()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].postId").value(OLDER_POST.toString()))
+				.andExpect(jsonPath("$.items[0].kind").value("POST"))
+				.andExpect(jsonPath("$.items[0].topics.length()").value(0));
+
+		mvc.perform(get("/api/v1/community/reels").with(user()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].postId").value(reel.toString()))
+				.andExpect(jsonPath("$.items[0].kind").value("REEL"))
+				.andExpect(jsonPath("$.items[0].contentPreview").value(""))
+				.andExpect(jsonPath("$.items[0].media[0].type").value("VIDEO"))
+				.andExpect(jsonPath("$.items[0].viewerState.bookmarked").value(false))
+				.andExpect(jsonPath("$.hasMore").value(false));
+
+		mvc.perform(get("/api/v1/community/posts/{postId}", reel).with(user()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.kind").value("REEL"))
+				.andExpect(jsonPath("$.content").value(""));
+	}
+
+	@Test
 	void databaseRejectsReadyMediaWithoutAnHttpsDeliveryUrl() {
 		profile(AUTHOR_PROFILE, UUID.randomUUID(), "Minh An", "ACTIVE");
 		post(NEWEST_POST, AUTHOR_PROFILE, "Một chia sẻ", "ACTIVE", NOW);
@@ -231,11 +269,15 @@ class CommunityFeedIntegrationTests extends CommunityTestProperties {
 	}
 
 	private void post(UUID id, UUID authorId, String content, String state, Instant publishedAt) {
+		post(id, authorId, content, state, publishedAt, "POST");
+	}
+
+	private void post(UUID id, UUID authorId, String content, String state, Instant publishedAt, String kind) {
 		jdbc.sql("""
 				insert into community_post
-				(id, author_profile_id, content, state, comment_count, reaction_count, published_at, updated_at, version)
-				values (:id, :authorId, :content, :state, 2, 3, :publishedAt, :publishedAt, 0)
-				""").param("id", id).param("authorId", authorId).param("content", content)
+				(id, author_profile_id, kind, content, state, comment_count, reaction_count, published_at, updated_at, version)
+				values (:id, :authorId, :kind, :content, :state, 2, 3, :publishedAt, :publishedAt, 0)
+				""").param("id", id).param("authorId", authorId).param("kind", kind).param("content", content)
 				.param("state", state).param("publishedAt", dbTime(publishedAt)).update();
 	}
 

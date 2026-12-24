@@ -240,8 +240,10 @@ an approved live listening/evaluation window. Details are in
 
 MB-846d (owner decision 2026-11-23: enabled by default; rollback = revert)
 removes the Voice flags: Voice always uses the Mầm prompt
-`companion-voice-friend-v2` (tớ/bạn, comfort then one or two concrete steps,
-no default question), selected Text handoff is always available, and speech
+`companion-voice-friend-v3` (tớ, mirrored user address, clean Gen Z words and
+banned stock lines as in Text v3, asks what happened on a vague opener without
+making the user classify the feeling, at most one question per reply, comfort then
+one or two concrete steps), selected Text handoff is always available, and speech
 units stream whenever the approved Voice Bedrock route is configured. A spoken
 reply is at most 800 characters; a pilot output cap defaults to 600 tokens.
 Journal exact-revision and longitudinal analysis always run; the
@@ -305,3 +307,20 @@ draft. The frontend retains a draft in memory after validation, dependency, or
 revision-conflict failures and warns before closing the editor or navigating
 away with unsaved changes. Prompt selection is presentation-only and is not
 persisted.
+
+## Mầm companion state (ADR 0053)
+
+[ADR 0053](../adr/0053-mam-companion-state-and-daily-decisions.md) adds the
+owner-scoped `companion-state` module (`src/companion-state/`). One encrypted
+`companion_states` document per owner holds the 14-day focus, the 12 most
+recent chặng answers (goal, rating, obstacle, connected, `changes`, WHO-5),
+the 30 most recent commitments (at most three OPEN) and
+the client guide/seen-moment UI state. `GET`/`PATCH /api/v1/companion-state`
+read and merge it; `POST /api/v1/companion-state/commitments` and
+`PATCH /api/v1/companion-state/commitments/{commitmentId}` create and resolve
+commitments with the ProblemDetails codes `COMMITMENT_LIMIT` and
+`COMMITMENT_RESOLVED`. Writes use an optimistic revision with one retry, then
+409 `CONFLICT`. The state carries enums, dates and UI keys only; no provider
+reads it, so it needs no AI consent. Migration `026_companion_states.cjs` must
+run before this backend deploys. There is no account-erasure consumer yet
+(same named follow-up as companion conversations).

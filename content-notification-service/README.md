@@ -162,7 +162,7 @@ a compatibility repair path for accounts created before this consumer existed.
 - `POST /internal/v1/resource-eligibility:resolve` — authenticated USER-context batch resolution for Care with exact-version outcomes and no content or moderation payload
 - `POST /internal/v1/resources/current-versions:resolve` — authenticated USER-context lookup of 1–50 unique resource IDs returning each current row version in request order (`null` only for a nonexistent ID); metadata only, never eligibility; DRAFT/ARCHIVED rows still report their version and database uncertainty is 503 with no partial result
 - MB-337 controlled-demo eligibility matrix — six explicit immutable `vi-VN` resource-version decisions with reviewed provenance and Care-compatible fixture evidence
-- `POST /api/v1/safety-directory:lookup` — public coarse-area lookup returning only active reviewed records verified within 90 days; no coordinates or proximity claim
+- `POST /api/v1/safety-directory:lookup` — public area or opt-in `nearLocation` lookup of CURRENT reviewed entries; location inputs are rounded to two decimals in memory and never logged/stored. Near results carry `distanceKm`, rank at most 20 coordinate-bearing facilities by haversine distance then UUID, and append CURRENT nationwide entries with null distance. Area results retain existing ordering and wording.
 - `/api/v1/safety-directory/admin/entries` — ADMIN-only create, review/verify/activate, update/invalidate, deactivate, and audit-preserving lifecycle
 
 - `GET /health/live` — liveness without a database dependency
@@ -425,6 +425,37 @@ calculates `achievement-rules-v1` from exact reviewed Resource facts and the
 owner-bound minimized Journal/AI projection. Journal/AI failure is an explicit
 per-domain unavailable state; it never becomes zero or stale progress.
 
+Migration `36_add_achievement_and_moderation_notifications.sql` adds two
+USER inbox kinds, both delivered live through the existing
+`specialist_notification_live_outbox` → `mentalbridge.content.notification-created.v1`
+→ realtime `notification.created` pointer:
+
+- `ACHIEVEMENT_EARNED` (source `ACHIEVEMENT_V1`, identity = definition id,
+  body = achievement title, targetless `OPEN_ACHIEVEMENTS` →
+  `/achievements?highlight=<definitionId>`; the id rides only in the href because
+  `action_target_id` is a UUID column).
+  The reminder scheduler evaluates the garden catalog after its activity read, and
+  `POST /api/v1/achievements/evaluations` runs the same evaluation on demand for the
+  calling USER (same notification/in-app/quiet-hour gates; a call while one for the
+  same owner is running returns `{ "notified": 0 }`). The
+  `achievement_notice` ledger sends each definition once. The first
+  evaluation per owner baselines already earned definitions without notifying.
+  Gated by the milestone group and a `VISIBLE` gallery.
+- `COMMUNITY_POST_REMOVED` from the Community `POST_REMOVED` interaction fact
+  (fixed copy, no reason, reporter or moderator identity, targetless
+  `OPEN_COMMUNITY_GUIDELINES` → `/terms`). Gated by the community-interaction group.
+- `COMMUNITY_REPORT` (migration 37) from the Community `REPORT_RECEIVED`,
+  `REPORT_ACTIONED` and `REPORT_DISMISSED` interaction facts, addressed to the
+  reporter: fixed copy per kind, no reason text, author or moderator identity,
+  targetless `OPEN_COMMUNITY_GUIDELINES`.
+- Every other delivered USER Community notice (`COMMUNITY_COMMENT`, `_REPLY`,
+  `_REACTION`, `_REQUEST`, `_INVITATION`) also enqueues a pointer, gated by the
+  community-interaction group. `COMMUNITY_MESSAGE` does not: the chat workspace
+  is already live, and a toast per message would be noise.
+- `GROUP_INVITATION_ACCEPTED` chat facts become a `COMMUNITY_INVITATION` notice
+  for the inviter (fixed copy without names, `OPEN_COMMUNITY_CONVERSATION` → the
+  group), authorized by Community like the other chat notices.
+
 The controlled Review 1 seed, MB-337 eligibility matrix, and visibly synthetic non-dialable safety-directory fixture are owner-module migrations with a separate ledger (`pgmigrations_review1`), so running normal schema migrations cannot accidentally mark controlled data as applied. The seeds reject drift from their reviewed decisions. Machine-readable resource inventory, reviewer rationale, explicit ineligible decisions, and Care requests are kept in `../contracts/fixtures/content/resource-eligibility-v1-controlled-demo.json`. No real safety contact is published by the controlled fixture. For the shared dev/staging database only, run:
 
 ```bash
@@ -466,3 +497,17 @@ docker run --env-file .env -p 3003:3003 content-notification-service
 ```
 
 Production credentials must be injected by the deployment environment; do not use a committed `.env` file.
+
+## Achievement garden (2026-12-05)
+
+The private garden adds factual distinct-day milestones at 3/7/14 days and Resource variety 5/7 and practice 14-day definitions. Journal/AI provides minimal aggregate source instants only with internal `garden=true`; legacy callers retain their response shape. Content keeps old rules and fails only new rules closed when evidence is absent. The public garden=true opt-in exposes 21 items including Companion and the still-deferred Journey; default and preference responses preserve the deployed 11-item/four-source mobile contract. No migration or source-content transfer is required. See `docs/policies/private-achievement-policy-v1.md` for the approved amendment.
+
+## bugs-r1 resource journey cycle day (2026-12-07)
+
+Resource journey input accepts optional supportPlan.currentDay (integer 1–14)
+forwarded from Care PlanResourceActionsV1. The planner uses it for day/stage,
+including paused days and day-14 review, falling back to activatedAt only when
+absent. The Care resource-actions client validates and retains the optional field.
+Frontend regenerates content-notification-service.yaml and forwards the Care day
+for the current journey. Existing journey assignment identity and immutable
+resource selection remain unchanged; no event or database migration is needed.

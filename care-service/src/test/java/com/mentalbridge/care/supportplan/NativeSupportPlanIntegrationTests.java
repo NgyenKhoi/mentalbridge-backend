@@ -71,6 +71,7 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 	@Autowired JdbcClient jdbc;
 	@Autowired ObjectMapper mapper;
 	@Autowired SupportPlanActivityOccurrenceService activityOccurrences;
+	@Autowired NativeSupportPlanService nativePlans;
 	@MockitoBean EntitlementClient entitlements;
 	@MockitoBean ResourceEligibilityClient eligibility;
 	@MockitoBean EmotionCheckInEvidenceClient emotions;
@@ -82,6 +83,224 @@ class NativeSupportPlanIntegrationTests extends CareTestProperties {
 			return paid(call.getArgument(0), ServicePackage.PLUS);
 		}).when(entitlements).current(any(), anyString(), any());
 		eligible(ResourceEligibilityOutcome.ELIGIBLE, ResourceEligibilityReasonCode.ELIGIBLE_MATCH);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"true,Pacific/Honolulu", "false,Asia/Ho_Chi_Minh"})
+	void preferenceRefreshChangesActivitiesFromTomorrowAndPreservesTodayAndDayFive(boolean completedToday, String timezone) throws Exception {
+		UUID owner = profile();
+		jdbc.sql("update user_profile set timezone=:zone where account_id=:owner").param("zone", timezone).param("owner", owner).update();
+		preferences(owner, "EMOTION_CHECK_IN", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, true), "refresh-mode-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		var active = activate(owner, plan, 0, "refresh-mode-activate-0001");
+		LocalDate today = LocalDate.now(ZoneId.of(active.path("cycle").path("timezone").asText()));
+		jdbc.sql("update support_plan set cycle_started_on=:day where id=:id")
+				.param("day", today.minusDays(4)).param("id", plan).update();
+		UUID oldAction = UUID.fromString(action(active, "EMOTION_CHECK_IN").path("actionId").asText());
+		UUID todayOccurrence = jdbc.sql("select id from support_plan_activity_occurrence where source_action_id=:action and local_date=:day")
+				.param("action", oldAction).param("day", today).query(UUID.class).single();
+		if (completedToday) completeRefreshEmotion(owner, todayOccurrence, today, timezone);
+		preferences(owner, "JOURNALING", 30, "ACTIVE", 1);
+		long schedulesBefore = rows("support_plan_activity_schedule", plan);
+		long occurrencesBefore = rows("support_plan_activity_occurrence", plan);
+		var review = response(preferenceRequest(owner, plan, 1, 2, true, null).andExpect(status().isOk())
+				.andExpect(jsonPath("$.outcome").value("CHANGES_AVAILABLE"))
+				.andExpect(jsonPath("$.effectiveFrom").value(today.plusDays(1).toString()))
+				.andReturn().getResponse().getContentAsString());
+		assertThat(review.path("endedActions")).hasSize(1);
+		assertThat(review.path("addedActions")).hasSize(1);
+		assertThat(review.path("endedActions").get(0).path("actionId").asText()).isEqualTo(oldAction.toString());
+		assertThat(review.path("addedActions").get(0).path("actionId").isNull()).isTrue();
+		assertThat(rows("support_plan_activity_schedule", plan)).isEqualTo(schedulesBefore);
+		assertThat(rows("support_plan_activity_occurrence", plan)).isEqualTo(occurrencesBefore);
+		var updated = response(preferenceRequest(owner, plan, 1, 2, false, "refresh-mode-command-0001")
+				.andExpect(status().isOk()).andExpect(header().string("ETag", "\"2\""))
+				.andReturn().getResponse().getContentAsString());
+		assertThat(updated.path("supportPlanId").asText()).isEqualTo(plan.toString());
+		assertThat(updated.path("cycle").path("currentDay").asInt()).isEqualTo(5);
+		assertThat(updated.path("cycle").path("startedOn").asText()).isEqualTo(today.minusDays(4).toString());
+		assertThat(action(updated, "PROFESSIONAL_SUPPORT").path("actionId"))
+				.isEqualTo(action(active, "PROFESSIONAL_SUPPORT").path("actionId"));
+		assertThat(action(updated, "EMOTION_CHECK_IN").path("status").asText()).isEqualTo("ENDED");
+		nativePlans.revalidateCurrent(owner, plan, "owner-token", UUID.randomUUID());
+		UUID newAction = UUID.fromString(action(updated, "JOURNAL").path("actionId").asText());
+		assertThat(jdbc.sql("select min(local_date) from support_plan_activity_occurrence where source_action_id=:action")
+				.param("action", newAction).query(LocalDate.class).single()).isEqualTo(today.plusDays(1));
+		assertThat(jdbc.sql("select count(*) from support_plan_activity_occurrence where source_action_id=:action and local_date>:today and state='SCHEDULED'")
+				.param("action", oldAction).param("today", today).query(Long.class).single()).isZero();
+		assertThat(jdbc.sql("select distinct state_reason from support_plan_activity_occurrence where source_action_id=:action and state='CANCELLED'")
+				.param("action", oldAction).query(String.class).list()).containsExactly("SCHEDULE_CHANGED");
+		assertThat(jdbc.sql("select effective_until from support_plan_activity_schedule where source_action_id=:action and status='ENDED'")
+				.param("action", oldAction).query(LocalDate.class).single()).isEqualTo(today);
+		assertThat(jdbc.sql("select state from support_plan_activity_occurrence where id=:id").param("id", todayOccurrence)
+				.query(String.class).single()).isEqualTo(completedToday ? "COMPLETED" : "SCHEDULED");
+		if (!completedToday) completeRefreshEmotion(owner, todayOccurrence, today, timezone);
+		mvc.perform(get("/api/v2/support-plan-personalization").with(user(owner))).andExpect(status().isOk())
+				.andExpect(jsonPath("$.planReview.required").value(false));
+		assertThat(jdbc.sql("select count(*) from support_plan where user_id=:owner").param("owner", owner).query(Long.class).single()).isEqualTo(1);
+		assertThat(jdbc.sql("select count(*) from outbox_event where aggregate_id=:id and message_type='care.support-plan.activated'")
+				.param("id", plan).query(Long.class).single()).isEqualTo(1);
+	}
+
+	@Test
+	void preferenceRefreshRevisesCadenceAndKeepsActionIdentityAndAdmissionProvenance() throws Exception {
+		UUID owner = profile();
+		preferences(owner, "JOURNALING", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, false), "refresh-cadence-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		var active = activate(owner, plan, 0, "refresh-cadence-activate-0001");
+		preferences(owner, "JOURNALING", 20, "BALANCED", 1);
+		preferenceRequest(owner, plan, 1, 2, true, null).andExpect(status().isOk())
+				.andExpect(jsonPath("$.endedActions.length()").value(0)).andExpect(jsonPath("$.addedActions.length()").value(0))
+				.andExpect(jsonPath("$.rescheduledActions.length()").value(org.hamcrest.Matchers.greaterThan(0)));
+		var result = response(preferenceRequest(owner, plan, 1, 2, false, "refresh-cadence-command-0001")
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		nativePlans.revalidateCurrent(owner, plan, "owner-token", UUID.randomUUID());
+		var journal = action(result, "JOURNAL");
+		assertThat(journal.path("actionId")).isEqualTo(action(active, "JOURNAL").path("actionId"));
+		assertThat(journal.path("provenance")).isEqualTo(action(active, "JOURNAL").path("provenance"));
+		var schedules = java.util.stream.StreamSupport.stream(journal.path("schedules").spliterator(), false).toList();
+		assertThat(schedules).hasSize(2);
+		var revised = schedules.stream().filter(value -> "ACTIVE".equals(value.path("status").asText())).findFirst().orElseThrow();
+		assertThat(revised.path("effectiveFrom").asText()).isEqualTo(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1).toString());
+		assertThat(revised.path("version").asInt()).isEqualTo(2);
+		assertThat(revised.path("recurrenceType").asText()).isEqualTo("WEEKLY");
+		preferenceRequest(owner, plan, 2, 2, true, null).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("UNCHANGED"));
+		preferences(owner, "JOURNALING", 30, "ACTIVE", 2);
+		preferenceRequest(owner, plan, 2, 3, false, "refresh-cadence-command-0002").andExpect(status().isOk());
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void preferenceRefreshRetainsDefaultAndUserSelectedEmotionAdmissionAcrossPreferenceRevisions(boolean initiallySelected) throws Exception {
+		UUID owner = profile();
+		if (initiallySelected) preferences(owner, "EMOTION_CHECK_IN", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, false), "refresh-provenance-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		var active = activate(owner, plan, 0, "refresh-provenance-activate-0001");
+		if (initiallySelected) {
+			mvc.perform(put("/api/v2/support-plan-personalization").with(user(owner)).header("If-Match", "\"1\"")
+					.contentType(MediaType.APPLICATION_JSON).content("{\"preferredActivityModes\":[],\"commonBarriers\":[]}"))
+					.andExpect(status().isOk());
+		}
+		else preferences(owner, "EMOTION_CHECK_IN", 30, "ACTIVE", 0);
+		var updated = response(preferenceRequest(owner, plan, 1, initiallySelected ? 2 : 1, false, "refresh-provenance-command-0001")
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		assertThat(action(updated, "EMOTION_CHECK_IN").path("actionId")).isEqualTo(action(active, "EMOTION_CHECK_IN").path("actionId"));
+		assertThat(action(updated, "EMOTION_CHECK_IN").path("provenance")).isEqualTo(action(active, "EMOTION_CHECK_IN").path("provenance"));
+		nativePlans.revalidateCurrent(owner, plan, "owner-token", UUID.randomUUID());
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void preferenceRefreshCutsOffEveryPendingScheduleRevisionWithoutRegeneratingOldFutureOccurrences(boolean changeMode) throws Exception {
+		UUID owner = profile();
+		preferences(owner, "EMOTION_CHECK_IN", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, false), "refresh-pending-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		var active = activate(owner, plan, 0, "refresh-pending-activate-0001");
+		UUID oldAction = UUID.fromString(action(active, "EMOTION_CHECK_IN").path("actionId").asText());
+		LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+		mvc.perform(put("/api/v2/support-plans/{id}/actions/{action}/schedule", plan, oldAction).with(user(owner))
+				.header("If-Match", "\"1\"").header("Idempotency-Key", "refresh-pending-schedule-0001")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"schedule\":{\"recurrenceType\":\"DAILY\",\"daysOfWeek\":[],"
+						+ "\"localTime\":\"10:00:00\",\"estimatedDurationMinutes\":5,\"timezone\":\"Asia/Ho_Chi_Minh\","
+						+ "\"effectiveFrom\":\"" + today.plusDays(7) + "\",\"reminderEnabled\":true}}"))
+				.andExpect(status().isOk());
+		var previousSchedules = jdbc.sql("select id from support_plan_activity_schedule where source_action_id=:action")
+				.param("action", oldAction).query(UUID.class).list();
+		assertThat(previousSchedules).hasSize(2);
+		preferences(owner, changeMode ? "JOURNALING" : "EMOTION_CHECK_IN", 20, "BALANCED", 1);
+		preferenceRequest(owner, plan, 2, 2, false, "refresh-pending-command-0001").andExpect(status().isOk());
+		mvc.perform(get("/api/v2/support-plan-occurrences").with(user(owner)).param("from", today.toString())
+				.param("through", today.plusDays(10).toString())).andExpect(status().isOk());
+		for (var schedule : previousSchedules) {
+			assertThat(jdbc.sql("select count(*) from support_plan_activity_occurrence where activity_schedule_id=:id and local_date>:day and state='SCHEDULED'")
+					.param("id", schedule).param("day", today).query(Long.class).single()).isZero();
+			assertThat(jdbc.sql("select occurrence_generation_until from support_plan_activity_schedule where id=:id")
+					.param("id", schedule).query(LocalDate.class).single()).isEqualTo(today);
+		}
+	}
+
+	@Test
+	void preferenceRefreshReportsUnchangedAndReplaysBeforeVersionAndDependencyChecks() throws Exception {
+		UUID owner = profile();
+		preferences(owner, "JOURNALING", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, false), "refresh-replay-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		activate(owner, plan, 0, "refresh-replay-activate-0001");
+		preferenceRequest(owner, plan, 1, 1, true, null).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("UNCHANGED"));
+		preferenceRequest(owner, plan, 1, 1, false, "refresh-unchanged-command-0001").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_REFRESH_UNCHANGED"));
+		preferences(owner, "EMOTION_CHECK_IN", 30, "ACTIVE", 1);
+		var first = preferenceRequest(owner, plan, 1, 2, false, "refresh-replay-command-0001").andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		org.mockito.Mockito.doThrow(new ApiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+				"ENTITLEMENT_UNAVAILABLE", "Unavailable")).when(entitlements).current(any(), anyString(), any());
+		preferenceRequest(owner, plan, 1, 2, false, "refresh-replay-command-0001").andExpect(status().isOk()).andExpect(content().json(first, true));
+		preferenceRequest(owner, plan, 1, 1, false, "refresh-replay-command-0001").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void preferenceRefreshRejectsStaleNonActiveReviewDueAndForeignPlans(boolean review) throws Exception {
+		UUID owner = profile();
+		preferences(owner, "JOURNALING", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, false), "refresh-guard-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		preferenceRequest(owner, plan, 0, 1, review, "refresh-guard-command-0001").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_NOT_ACTIVE"));
+		activate(owner, plan, 0, "refresh-guard-activate-0001");
+		preferenceRequest(owner, plan, 0, 1, review, "refresh-guard-command-0002").andExpect(status().isPreconditionFailed());
+		preferenceRequest(owner, plan, 1, 0, review, "refresh-guard-command-0003").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_PREFERENCES_STALE"));
+		preferenceRequest(profile(), plan, 1, 1, review, "refresh-guard-command-0004").andExpect(status().isNotFound());
+		preferenceRequest(owner, UUID.randomUUID(), 1, 1, review, "refresh-guard-command-0005").andExpect(status().isNotFound());
+		jdbc.sql("update support_plan set cycle_started_on=:day where id=:id")
+				.param("day", LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(13)).param("id", plan).update();
+		preferenceRequest(owner, plan, 1, 1, review, "refresh-guard-command-0006").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_REASSESSMENT_REQUIRED"));
+		jdbc.sql("update support_plan set status='PAUSED',cycle_paused_on=:day where id=:id")
+				.param("day", LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))).param("id", plan).update();
+		preferenceRequest(owner, plan, 1, 1, review, "refresh-guard-command-0007").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_NOT_ACTIVE"));
+	}
+
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void preferenceRefreshFailsClosedOnEntitlementAndSourceFailures(boolean review) throws Exception {
+		UUID owner = profile();
+		preferences(owner, "JOURNALING", 30, "ACTIVE", 0);
+		var draft = propose(owner, evaluation(owner, true), "refresh-source-proposal-0001");
+		UUID plan = UUID.fromString(draft.path("supportPlanId").asText());
+		activate(owner, plan, 0, "refresh-source-activate-0001");
+		preferences(owner, "EMOTION_CHECK_IN", 30, "ACTIVE", 1);
+		doAnswer(call -> paid(owner, ServicePackage.FREE)).when(entitlements).current(any(), anyString(), any());
+		preferenceRequest(owner, plan, 1, 2, review, "refresh-source-command-0001").andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_ENTITLEMENT_REQUIRED"));
+		ownedProviders();
+		eligible(ResourceEligibilityOutcome.UNAVAILABLE, ResourceEligibilityReasonCode.ELIGIBLE_MATCH);
+		preferenceRequest(owner, plan, 1, 2, review, "refresh-source-command-0002").andExpect(status().isServiceUnavailable());
+		assertThat(jdbc.sql("select version from support_plan where id=:id").param("id", plan).query(Long.class).single()).isEqualTo(1);
+	}
+
+	private void completeRefreshEmotion(UUID owner, UUID occurrence, LocalDate today, String timezone) throws Exception {
+		doAnswer(call -> new Evidence("emotion-check-in-completion-evidence-v1", owner, today, "RECORDED",
+				new Fact("JOURNAL_AI", "EMOTION_CHECK_IN", UUID.randomUUID(), "1", Instant.now().minusMillis(1), timezone), Instant.now()))
+				.when(emotions).read(any(), any(), anyString(), any());
+		mvc.perform(post("/api/v2/support-plan-occurrences/{id}/emotion-check-in/reconcile", occurrence).with(user(owner)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.occurrenceState").value("COMPLETED"));
+	}
+
+	private org.springframework.test.web.servlet.ResultActions preferenceRequest(UUID owner, UUID plan, long version,
+			long revision, boolean review, String key) throws Exception {
+		var request = post("/api/v2/support-plans/{id}/" + (review ? "preference-refresh-review" : "preference-refresh"), plan)
+				.with(user(owner)).header("If-Match", '"' + Long.toString(version) + '"')
+				.contentType(MediaType.APPLICATION_JSON).content("{\"personalizationRevision\":" + revision + "}");
+		if (key != null) request.header("Idempotency-Key", key);
+		return mvc.perform(request);
 	}
 
 	@Test

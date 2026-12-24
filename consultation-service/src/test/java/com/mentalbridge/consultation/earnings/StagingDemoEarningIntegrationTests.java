@@ -215,8 +215,8 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 			earnings.createForCompletedAppointment(completed(purchase, ordinal, clock.instant().minusSeconds(600)));
 		}
 		earnings.createForCompletedAppointment(completed(purchase, 3, clock.instant().minusSeconds(599)));
-		var pending = payouts.saveDestination(purchase.specialistId(),
-				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "SYNTHETIC HOLDER", "970436"));
+		var pending = legacyPending(purchase.specialistId(), payouts.saveDestination(purchase.specialistId(),
+				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "PAYOUT SPECIALIST", "970436")));
 		assertConflict(() -> payouts.requestPayout(purchase.specialistId(), pending.id(), "demo-confirmation-required-01"),
 				"PAYOUT_DESTINATION_CONFIRMATION_REQUIRED");
 		var confirmed = destinations.confirm(UUID.randomUUID(), pending.id(), "demo-destination-confirmation-01",
@@ -236,8 +236,8 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 		payouts.requestPayout(purchase.specialistId(), confirmed.id(), "demo-three-session-payout-01");
 		verify(provider).submit(eq("PAYOS"), any(PayoutProvider.Command.class));
 		earnings.createForCompletedAppointment(completed(purchase, 4, clock.instant().minusSeconds(600)));
-		assertConflict(() -> payouts.requestPayout(purchase.specialistId(), confirmed.id(), "demo-daily-cap-unchanged-01"),
-				"PAYOUT_DAILY_LIMIT_REACHED");
+		assertConflict(() -> payouts.requestPayout(purchase.specialistId(), confirmed.id(), "demo-same-day-below-minimum-01"),
+				"PAYOUT_MINIMUM_NOT_REACHED");
 		verifyNoMoreInteractions(provider);
 		var payoutId = result.payouts().getFirst().id();
 		assertThatThrownBy(() -> jdbc.sql("update specialist_payout set amount_minor=0 where id=:id")
@@ -265,8 +265,8 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 		for (var ordinal = 1; ordinal <= 3; ordinal++) {
 			earnings.createForCompletedAppointment(completed(purchase, ordinal, clock.instant().minusSeconds(600)));
 		}
-		var pending = payouts.saveDestination(purchase.specialistId(),
-				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "SYNTHETIC HOLDER", "970436"));
+		var pending = legacyPending(purchase.specialistId(), payouts.saveDestination(purchase.specialistId(),
+				new SavePayoutDestinationRequest("BANK_ACCOUNT", "1234567890", "PAYOUT SPECIALIST", "970436")));
 		var confirmed = destinations.confirm(UUID.randomUUID(), pending.id(), "demo-retry-confirmation-01",
 				new ConfirmPayoutDestinationRequest(pending.version(), "ACCOUNT_HOLDER_CHECKED"));
 		when(provider.submit(eq("PAYOS"), any(PayoutProvider.Command.class)))
@@ -303,7 +303,8 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(clock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
 		destinations = transactional(new PayoutDestinationService(jdbc, properties, new PayoutDestinationCipher(properties),
-				banks, json, clock, transactionManager, audit), PayoutDestinationService.class);
+				banks, json, clock, transactionManager, audit, lookupFinding("PAYOUT SPECIALIST")),
+				PayoutDestinationService.class);
 		payouts = transactional(new SpecialistPayoutService(jdbc, properties, destinations, transactions, provider, clock), SpecialistPayoutService.class);
 	}
 
@@ -431,4 +432,19 @@ class StagingDemoEarningIntegrationTests extends ConsultationTestProperties {
 	}
 
 	private record Purchase(UUID specialistId, UUID userId, UUID subscriptionId, UUID paymentId, UUID periodId) { }
+
+	private static PayoutAccountLookup lookupFinding(String holder) {
+		var lookup = mock(PayoutAccountLookup.class);
+		when(lookup.lookup(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+				.thenReturn(PayoutAccountLookup.Result.found(holder));
+		return lookup;
+	}
+
+	/** New saves are bank-verified; revisions saved before 2026-12-04 may still wait for the ADMIN holder check. */
+	private SpecialistEarningsResponse.Destination legacyPending(UUID owner, SpecialistEarningsResponse.Destination saved) {
+		assertThat(saved.status()).isEqualTo("VERIFIED");
+		jdbc.sql("update specialist_payout_destination set status='PENDING_CONFIRMATION',verified_at=null,verified_by_bank_lookup=false where id=:id")
+				.param("id", saved.id()).update();
+		return destinations.destination(owner, saved.id());
+	}
 }

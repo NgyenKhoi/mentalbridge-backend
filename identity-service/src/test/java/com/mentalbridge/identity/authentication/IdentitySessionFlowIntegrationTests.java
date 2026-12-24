@@ -61,6 +61,7 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 			"POST /api/v1/auth/email-verifications",
 			"POST /api/v1/auth/email-verification-requests",
 			"POST /api/v1/auth/login",
+			"POST /api/v1/auth/google",
 			"POST /api/v1/auth/refresh",
 			"POST /api/v1/auth/logout",
 			"POST /api/v1/auth/logout-all",

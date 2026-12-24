@@ -121,10 +121,18 @@ class PlanActionEntity {
 		this.updatedAt = now;
 	}
 
-	void end(Instant now) {
+	void reorder(int ordinal) { this.ordinal = (short) ordinal; }
+
+	boolean acceptsEngagement(Instant now) {
+		return "ACTIVE".equals(status) || "ENDED".equals(status) && endedAt != null && now.isBefore(endedAt);
+	}
+
+	void end(Instant now) { end(now, now); }
+
+	void end(Instant effectiveAt, Instant changedAt) {
 		this.status = "ENDED";
-		this.endedAt = now;
-		this.updatedAt = now;
+		this.endedAt = effectiveAt;
+		this.updatedAt = changedAt;
 	}
 
 	record Presentation(String title, String summary, String instructions, String externalUrl) {
