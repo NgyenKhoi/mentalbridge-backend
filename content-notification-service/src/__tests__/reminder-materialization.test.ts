@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { NotificationPreferences } from '../notification-preferences/notification-preference.types.js';
+import { NotificationDedupeConflictError } from '../notifications/notification.repository.js';
 import type { NotificationCreate } from '../notifications/notification.types.js';
 import type { NotificationActivity } from '../reminders/reminder-activity.client.js';
 import {
@@ -108,6 +109,10 @@ function fixture(
     {
       async create(command: NotificationCreate) {
         attempts.push(command);
+        const existing = created.get(command.sourceIdentity);
+        if (existing && JSON.stringify(existing) !== JSON.stringify(command)) {
+          throw new NotificationDedupeConflictError();
+        }
         created.set(command.sourceIdentity, command);
         return {} as never;
       },
@@ -240,6 +245,55 @@ describe('ReminderMaterializationService', () => {
     ]);
     expect(subject.attempts[0]).toEqual(subject.attempts[2]);
     expect(subject.attempts[1]).toEqual(subject.attempts[3]);
+  });
+
+  it('keeps later reminders and achievements running after the owner moves the reminder time', async () => {
+    const subject = fixture(
+      preferences({
+        contentGroups: { ...preferences().contentGroups, emotionCheckIn: false },
+      }),
+    );
+    await subject.service.materialize(OWNER, subject.preferences, 'correlation');
+    await subject.service.materializeSupportPlan(OWNER, subject.preferences, 'correlation');
+
+    const restarted = fixture(preferences({ dailyReminderTime: '20:30' }));
+    for (const [identity, command] of subject.created) restarted.created.set(identity, command);
+    restarted.setNow(new Date('2026-09-24T14:00:00.000Z'));
+    await restarted.service.materialize(OWNER, restarted.preferences, 'correlation');
+    await restarted.service.materializeSupportPlan(OWNER, restarted.preferences, 'correlation');
+    await restarted.service.materializeSupportPlan(OWNER, restarted.preferences, 'correlation');
+
+    expect([...restarted.created.keys()].sort()).toEqual([
+      'EMOTION_CHECKIN_REMINDER:2026-09-24',
+      'JOURNAL_REMINDER:2026-09-24',
+      'SUPPORT_PLAN_DAILY_REMINDER:2026-09-24',
+    ]);
+    expect(restarted.created.get('JOURNAL_REMINDER:2026-09-24')?.occurredAt).toBe(
+      '2026-09-24T13:00:00.000Z',
+    );
+    expect(restarted.achievementCalls).toHaveLength(1);
+    expect(restarted.plan.calls).toHaveLength(1);
+  });
+
+  it('still evaluates achievements when a time zone change redates an existing milestone', async () => {
+    const completed = { completedToday: true, currentStreak: 7, longestStreak: 7 };
+    const subject = fixture(
+      preferences(),
+      activity({ journal: completed, emotionCheckIn: completed }),
+    );
+    await subject.service.materialize(OWNER, subject.preferences, 'correlation');
+
+    subject.setActivity(
+      activity({ timezone: 'Asia/Tokyo', journal: completed, emotionCheckIn: completed }),
+    );
+    await subject.service.materialize(
+      OWNER,
+      preferences({ quietHours: { ...preferences().quietHours, timeZone: 'Asia/Tokyo' } }),
+      'correlation',
+    );
+
+    expect(subject.created.size).toBe(2);
+    expect(subject.achievementCalls).toHaveLength(2);
   });
 
   it("creates factual 7, 14, and 30-day milestones only after today's activity", async () => {
