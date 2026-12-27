@@ -23,7 +23,7 @@ These instructions apply to the entire repository. Before changing application c
 - When a justified Kafka message is caused by a PostgreSQL state change, use a transactional outbox and idempotent consumers. Do not create an outbox merely because a table changes.
 - OpenTelemetry is optional. Start with structured logs, correlation IDs, health/readiness, and focused Prometheus metrics. Add distributed tracing only when a feature has a demonstrated cross-service/provider or asynchronous diagnostic need; do not install an SDK/collector in every service by default. See ADR 0016.
 - Keep safety-critical assessment, consent, booking, and risk decisions local and transactionally consistent in their owning service.
-- Do not add explanatory comments to production code. Express intent with names, types, small functions, tests, and documentation. Legal headers, generated-code markers, and narrowly justified tool directives are the only exceptions.
+- Do not add comments that restate what production code does. Express intent with names, types, small functions, tests, and documentation. A comment is allowed only when it states, as briefly as possible, a reason the code cannot show (a provider quirk, a policy or ADR constraint, a deliberate ordering) or marks an accepted limit as `shortcut: <limit>, <when to upgrade>`. Legal headers, generated-code markers, and narrowly justified tool directives stay allowed.
 - Do not report a task as complete while required tests, contract checks, migrations, or builds fail. Report an external blocker explicitly instead.
 
 ## Required delivery behavior

@@ -91,7 +91,7 @@ Before declaring completion, inspect the full diff and answer yes to each applic
 - Payment webhook tests use complete official PayOS fixtures and cover every required/optional field, missing/extra fields, invalid signatures, order/amount mismatch, duplicate delivery, result finality, and the HTTP 204 acknowledgement contract.
 - Authorization is enforced in the data owner and uncertainty fails closed.
 - Logs/events/errors contain no token, password, raw journal/chat text, assessment answers, private object URL, or payment-provider payload.
-- Feature structure remains cohesive; no god service, dumping-ground `shared`, copied cross-service DTO, unused abstraction, or explanatory production-code comment was added.
+- Feature structure remains cohesive; no god service, dumping-ground `shared`, copied cross-service DTO, unused abstraction, or production-code comment that only restates the code was added.
 - Tests cover happy path, validation, authorization, conflict/concurrency, duplicate/retry, and dependency failure.
 - Formatting, static analysis, tests, migration validation, contract checks, and build pass for every affected module.
 - Exact local commands/results are recorded and the required GitHub

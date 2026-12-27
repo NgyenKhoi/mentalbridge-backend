@@ -43,7 +43,7 @@ Plan lifecycle: draft → choices → activate (`If-Match` + `Idempotency-Key`) 
 
 - Liquibase master: `src/main/resources/db/changelog/db.changelog-master.yaml`; files `changes/NNN-kebab.sql`, append-only after merge. Database `mentalbridge_care`, schema `public`, no cross-service FK. Hibernate validates only.
 - Trap: from file `010` on, the changeset id is the file number plus one (`029-*.sql` declares `care-030-*`). Check the last id before adding a file.
-- With any persisted-shape change, update `docs/domain-model/canonical-entities.md`, `docs/domain-model/relational/postgresql-logical-schema.sql`, `docs/database/postgresql-field-data-dictionary.md`, `docs/database/postgresql.md`, and contracts when the API changes.
+- With any persisted-shape change, update `docs/domain-model/relational/care-service.sql`, `docs/database/postgresql/care-service.md`, `docs/domain-model/canonical-entities.md` when an entity is added, removed or changes status, and contracts when the API changes. `postgresql-logical-schema.sql` and `postgresql-field-data-dictionary.md` are routers; editing them does not satisfy the paired-change check.
 
 ## Integration and tests
 

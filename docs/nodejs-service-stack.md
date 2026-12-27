@@ -91,30 +91,23 @@ The tree below is the maximum expected shape for a feature with real boundary co
 
 ## Service-specific modules
 
+The feature packages are the directories under each service's `src/`; the service README lists current scope, routes and configuration. This section fixes only storage ownership.
+
 ### `journal-ai-service`
 
-Initial feature packages: `journals`, `analysis-jobs`, `analysis-results`, `llm-providers`, `datasets`, `benchmarks`, and `consented-access`.
-
-- MongoDB owns journal revisions and structured analysis documents.
-- MongoDB owns durable analysis jobs, normalized results, longitudinal analyses, dataset/run metadata, and future recoverable-publication state.
-- MB-367 uses a deterministic fake provider behind the application port. Official OpenAI and Google GenAI adapters remain gated by provider-selection work.
-- Sprint 1 implements service scaffolding and private journal CRUD only. MB-367 later adds a local Mongo-leased job runtime without Kafka; real AI calls, benchmarks, and provider billing remain deferred.
+- MongoDB owns journal revisions, emotion check-ins, structured analysis documents, companion conversations and voice records.
+- MongoDB owns durable analysis jobs, normalized results, longitudinal analyses, and dataset/run metadata. Jobs are leased locally without Kafka.
+- Language-model providers stay behind the application port in `llm-providers`; automated tests use synthetic providers.
 
 ### `realtime-service`
 
-Initial feature packages: `conversations`, `messages`, `history`, `receipts`, `presence`, `websocket`, `notification-delivery`, and `message-moderation`.
-
-- MongoDB owns conversations, messages, receipts, tombstones, and recoverable publication state.
+- MongoDB owns appointment conversations, encrypted messages, tombstones, and moderation records. Community peer messages stay in Community PostgreSQL (ADR 0042).
 - Redis owns only TTL presence, socket/room routing, cross-instance Socket.IO fan-out, rate limits, and short-lived delivery state.
-- Sprint 1 implements the service baseline, versioned socket envelope, authenticated connection, presence lifecycle, and MongoDB message persistence/history foundation. Appointment eligibility integration and production chat activation wait for the Consultation contract.
 
 ### `content-notification-service`
 
-Initial feature packages: `resources`, `preferences`, `notifications`, `templates`, and `provider-delivery`.
-
-- PostgreSQL owns reviewed resources, preferences, notifications, templates, delivery attempts, inbox, and outbox.
-- Brevo and push clients are replaceable adapters; no provider account is required in ordinary local development or CI.
-- Sprint 1 implements the service baseline and reviewed resource CRUD with synthetic local data. The hotline catalogue is removed by ADR 0009. Email/push delivery and Kafka-triggered notifications are deferred.
+- PostgreSQL owns reviewed resources, the safety directory, preferences, notifications, delivery attempts, inbox, and outbox.
+- Email and push clients are replaceable adapters; no provider account is required in ordinary local development or CI.
 
 ## Configuration baseline
 
