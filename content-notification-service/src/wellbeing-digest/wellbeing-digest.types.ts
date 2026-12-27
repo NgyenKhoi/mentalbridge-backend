@@ -29,6 +29,7 @@ export interface EmailMessage {
   readonly subject: string;
   readonly text: string;
   readonly html: string;
+  readonly idempotencyKey: string;
 }
 
 export interface WellbeingEmailDelivery {

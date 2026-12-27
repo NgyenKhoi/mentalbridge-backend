@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NotificationPreferences } from '../notification-preferences/notification-preference.types.js';
 import { WellbeingDigestService } from '../wellbeing-digest/wellbeing-digest.service.js';
-import { WellbeingRecipientUnavailableError } from '../wellbeing-digest/wellbeing-digest.types.js';
+import {
+  WellbeingRecipientUnavailableError,
+  type EmailMessage,
+} from '../wellbeing-digest/wellbeing-digest.types.js';
 
 const preferences: NotificationPreferences = {
   notificationsEnabled: true,
@@ -96,6 +99,31 @@ describe('WellbeingDigestService', () => {
       expect.objectContaining({ recipientEmail: 'owner@example.test' }),
     );
     expect(subject.repository.delivered).toHaveBeenCalledWith('claim-1', 'provider-1');
+  });
+
+  it('repeats the same provider key when an attempt ends with an unknown outcome', async () => {
+    const subject = service({
+      resources: [{ id: '00000000-0000-4000-8000-000000000001', title: 'Thở chậm' }],
+    });
+    subject.repository.claim.mockImplementation(async (_owner, localDate, _zone, kind) => ({
+      id: kind === 'DAILY_DIGEST' ? 'claim-digest' : 'claim-resource',
+      kind,
+      localDate,
+    }));
+    subject.delivery.send.mockRejectedValueOnce(new Error('response lost'));
+    const deliver = () =>
+      subject.value.deliver(
+        '10000000-0000-4000-8000-000000000001',
+        { ...preferences, email: { ...preferences.email, resourceRemindersEnabled: true } },
+        'correlation',
+      );
+
+    await expect(deliver()).rejects.toThrow('Wellbeing digest delivery failed');
+    await expect(deliver()).resolves.toBe(2);
+
+    expect(
+      subject.delivery.send.mock.calls.map(([message]) => (message as EmailMessage).idempotencyKey),
+    ).toEqual(['claim-digest', 'claim-digest', 'claim-resource']);
   });
 
   it('does not send an empty digest', async () => {

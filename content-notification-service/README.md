@@ -206,7 +206,11 @@ Email delivery is disabled by default. To enable it, set
 Keep the interval and database page size bounded with
 `WELLBEING_DIGEST_SCHEDULER_INTERVAL_MS` and
 `WELLBEING_DIGEST_BATCH_SIZE`. `BREVO_BASE_URL` and `BREVO_SENDER_NAME` are
-optional operational overrides.
+optional operational overrides. `APPOINTMENT_REMINDER_HTTP_TIMEOUT_MS` also
+bounds the Identity and Brevo calls of this delivery. Every attempt for one
+delivery row sends that row's `id` as the Brevo idempotency key, so a retry after
+an unknown outcome does not send a second email inside the provider's 15-minute
+key lifetime.
 
 Native push delivery is disabled by default. Registration requires
 `CONTENT_PUSH_TOKEN_ENCRYPTION_KEY` (base64-encoded 32-byte key). Provider work

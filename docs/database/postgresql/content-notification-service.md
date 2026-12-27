@@ -271,7 +271,7 @@ and email choices cannot drift across web, email, inbox, or future mobile consum
 
 ### `content.wellbeing_email_delivery`
 
-MB-514's auditable email-delivery ledger. The unique owner/local-date/kind key guarantees at-most-once successful delivery for each daily digest or capped resource reminder. `content_counts` stores aggregate non-sensitive counts only; recipient email and Journal, assessment, chat, or provider payload content are never stored. State, bounded attempt count, safe failure code, provider message identifier, and timestamps support retry/audit without duplicating the authoritative preference aggregate.
+MB-514's auditable email-delivery ledger. The unique owner/local-date/kind key guarantees at-most-once successful delivery for each daily digest or capped resource reminder. `content_counts` stores aggregate non-sensitive counts only; recipient email and Journal, assessment, chat, or provider payload content are never stored. State, bounded attempt count, safe failure code, provider message identifier, and timestamps support retry/audit without duplicating the authoritative preference aggregate. The row `id` is the provider idempotency key of every attempt.
 
 ### `content.notification`
 
