@@ -394,6 +394,23 @@ describe('resource HTTP and authorization boundary', () => {
     expect(repository.update).not.toHaveBeenCalled();
   });
 
+  it('updates only the fields present in a partial draft edit', async () => {
+    const adminToken = await token(ADMIN_ID, ['ADMIN']);
+
+    await request(server())
+      .patch(`/api/v1/resources/${RESOURCE_ID}?version=0`)
+      .set('authorization', `Bearer ${adminToken}`)
+      .set('x-correlation-id', CORRELATION_ID)
+      .send({ title: 'New title' })
+      .expect(200);
+
+    expect(repository.update).toHaveBeenCalledWith(
+      RESOURCE_ID,
+      { title: 'New title', version: 0 },
+      { actorId: ADMIN_ID, correlationId: CORRELATION_ID },
+    );
+  });
+
   it('requires optimistic versioning for delete', async () => {
     const adminToken = await token(ADMIN_ID, ['ADMIN']);
     await request(server())
