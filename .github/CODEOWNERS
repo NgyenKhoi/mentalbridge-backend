@@ -16,4 +16,7 @@
 /identity-service/src/main/resources/db/changelog/ @NgyenKhoi
 /care-service/src/main/resources/db/changelog/ @NgyenKhoi
 /consultation-service/src/main/resources/db/changelog/ @NgyenKhoi
+/community-service/src/main/resources/db/changelog/ @NgyenKhoi
 /content-notification-service/migrations/ @NgyenKhoi
+/journal-ai-service/migrations/ @NgyenKhoi
+/realtime-service/migrations/ @NgyenKhoi
