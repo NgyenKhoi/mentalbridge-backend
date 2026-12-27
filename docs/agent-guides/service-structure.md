@@ -65,5 +65,5 @@ src/
 - One file has one primary reason to change. Split orchestration, mapping, validation, and persistence instead of growing a god service.
 - Prefer named domain types and small cohesive methods over boolean flags and long parameter lists.
 - Duplication inside two features is preferable to a premature cross-domain abstraction. Extract only when semantics and change cadence are demonstrably the same.
-- Do not add explanatory comments to production code. Improve the name or structure and capture business rationale in tests, the module README, an ADR, or the database description.
+- Follow the production-code comment rule in `AGENTS.md`: improve the name or structure first, and capture longer business rationale in tests, the module README, an ADR, or the database description.
 - Do not create empty architecture layers. A small feature may have fewer files while preserving dependency direction.
