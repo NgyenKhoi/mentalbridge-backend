@@ -384,14 +384,23 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         now - this.configuration.PRESENCE_TTL_SECONDS * 1000,
       );
       if (intervalStart < now) {
-        await this.messages.recordPresence(
-          this.bearerToken(socket),
-          conversationId,
-          evidenceId,
-          new Date(intervalStart),
-          new Date(now),
-          correlationId,
-        );
+        try {
+          await this.messages.recordPresence(
+            this.bearerToken(socket),
+            conversationId,
+            evidenceId,
+            new Date(intervalStart),
+            new Date(now),
+            correlationId,
+          );
+        } catch (error) {
+          if (
+            !(error instanceof ApplicationException) ||
+            error.code !== 'EVIDENCE_OCCURRED_OUTSIDE_WINDOW'
+          ) {
+            throw error;
+          }
+        }
       }
       this.checkedInConversations(socket).set(conversationId, now);
     }
