@@ -138,6 +138,11 @@ Copy `.env.example` to `.env` for local development. Real environment variables 
 | `IDENTITY_JWT_ISSUER` | yes | Exact trusted Identity token issuer |
 | `IDENTITY_JWT_AUDIENCE` | yes | Required Community API audience |
 | `IDENTITY_JWT_PUBLIC_KEY` | yes | Identity RS256 public key; escaped PEM or base64 DER |
+| `IDENTITY_SERVICE_BASE_URL` | yes | Identity base URL for the account-status read |
+| `COMMUNITY_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN` | yes | Dedicated 32–512 character credential, equal to Identity's `IDENTITY_ACCOUNT_STATUS_COMMUNITY_SERVICE_TOKEN`; without it every authenticated request returns 503 |
+| `IDENTITY_ACCOUNT_STATUS_CONNECT_TIMEOUT` | no | Account-status connect timeout, 1–250 ms; defaults to `PT0.25S` |
+| `IDENTITY_ACCOUNT_STATUS_READ_TIMEOUT` | no | Account-status read timeout, 1–750 ms; defaults to `PT0.75S` |
+| `COMMUNITY_FRIENDS_ENABLED` | no | Enables reciprocal friendships and circles; defaults to `false` |
 | `CLOUDINARY_CLOUD_NAME` | yes | Cloudinary tenant name |
 | `CLOUDINARY_API_KEY` | yes | Cloudinary API identifier |
 | `CLOUDINARY_API_SECRET` | yes | Cloudinary signing credential |
