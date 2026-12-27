@@ -42,7 +42,7 @@ JSON Schema in `contracts/events/` is the source of truth and is compatible with
 ## Kafka topic and consumer rules
 
 - Create topics through version-controlled deployment configuration, never divergent auto-creation in each application.
-- Use explicit names such as `mentalbridge.consultation.appointment-status.v1` and `mentalbridge.ai.analyze-journal.v1`.
+- Use explicit names such as `mentalbridge.consultation.appointment-status.v1` and `mentalbridge.care.user-notification.v1`.
 - Key aggregate events by `aggregateId` so changes for one aggregate stay in one partition. Never claim ordering across partitions.
 - Each logical consumer owns a consumer group. Independent projections use different groups; horizontally scaled replicas of one handler share a group.
 - Production topics are durable, replicated, and configured with reviewed retention. Producers use `acks=all` and idempotence; tune batching/`linger.ms` from measurements without weakening durability.
@@ -71,10 +71,10 @@ If aggregate order matters, compare `aggregateVersion`, ignore stale versions, a
 
 ## WebSocket and Redis rules
 
-The Community-only proposal in
+The accepted Community-only decision in
 [ADR 0042 / MB-COMMUNITY-CHAT-001](../adr/0042-community-chat-contract.md)
 puts peer messages in Community-owned PostgreSQL with transactional outbox.
-After acceptance it is the scoped exception to the MongoDB chat-write rule
+It is the scoped exception to the MongoDB chat-write rule
 below: Realtime only authorizes/fetches Community projections through REST and
 fans out to `/community`. Existing appointment persistence and `/realtime`
 contracts remain unchanged. No raw Community content enters Kafka or Redis.

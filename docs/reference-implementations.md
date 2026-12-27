@@ -4,16 +4,17 @@ These are review references, not templates to copy blindly. Start shallow and ad
 
 ## Spring Boot: straightforward feature
 
-Use `identity-service/account` as the small-feature reference:
+Use the Care `profile` package as the small-feature reference:
 
 ```text
-account/
-  AccountController.java
-  AccountService.java
-  AccountResponse.java
+profile/
+  ProfileController.java
+  ProfileService.java
+  UserProfileEntity.java
+  UserProfileRepository.java
 ```
 
-The controller maps HTTP, the service coordinates the use case, and existing repositories remain owned by their cohesive feature. Do not copy Identity's authentication, refresh-token, encryption, or outbox structure into ordinary CRUD; those extra types protect real security and reliability boundaries.
+The controller maps HTTP, the service coordinates the use case, and the entity and repository stay inside the owning feature. Do not copy Identity's authentication, refresh-token, encryption, or outbox structure into ordinary CRUD; those extra types protect real security and reliability boundaries.
 
 Introduce `api/application/domain/infrastructure` only when a feature has multiple transport types, non-trivial domain policy, an external provider, complex mapping/locking, or more than one implementation of a boundary.
 
