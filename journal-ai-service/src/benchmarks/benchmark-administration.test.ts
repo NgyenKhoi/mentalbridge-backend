@@ -238,7 +238,7 @@ class RecordingExecutor implements BenchmarkAdministrationExecutor {
   }
 }
 
-const createService = () => {
+const createService = (BENCHMARK_ENABLED = true) => {
   const store = new MemoryStore();
   const executor = new RecordingExecutor();
   return {
@@ -246,6 +246,7 @@ const createService = () => {
     executor,
     service: new BenchmarkAdministrationService(store, executor, {
       LOG_LEVEL: "silent",
+      BENCHMARK_ENABLED,
     } as ServiceConfiguration),
   };
 };
@@ -415,6 +416,14 @@ void test("keeps the process alive when the store fails after a background run f
 
   assert.deepEqual(unhandled, []);
   assert.equal(releases, 1);
+});
+
+void test("leaves run recovery to instances with benchmarks enabled", () => {
+  const { service, store } = createService(false);
+  service.onModuleInit();
+  service.onApplicationShutdown();
+
+  assert.equal(store.recoveries.length, 0);
 });
 
 void test("recovers only runs older than any live run at startup", () => {

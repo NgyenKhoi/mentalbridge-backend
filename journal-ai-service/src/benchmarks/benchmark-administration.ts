@@ -502,12 +502,13 @@ export class BenchmarkAdministrationService
   constructor(
     private readonly store: BenchmarkAdministrationStore,
     private readonly executor: BenchmarkAdministrationExecutor,
-    configuration: ServiceConfiguration,
+    private readonly configuration: ServiceConfiguration,
   ) {
     this.logger = createLogger(configuration);
   }
 
   onModuleInit(): void {
+    if (!this.configuration.BENCHMARK_ENABLED) return;
     const recover = () =>
       void this.logFailure("benchmark_run_recovery_failed", () =>
         this.store.recoverStaleRuns(new Date(Date.now() - STALE_RUN_MS)),
