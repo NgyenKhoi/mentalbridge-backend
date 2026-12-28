@@ -1537,11 +1537,11 @@ void test("voice ledger enforces quota and fencing across independent Mongo clie
         guard(dispatched, 2),
         at(200),
       );
-      const renewed = await a.renewLease(
+      const renewed = await a.renewAuthority(
+        request.ownerId,
         dispatched.voiceSessionId,
-        guard(dispatched, 3),
         at(4000),
-        entitlement(at(4000), "PREMIUM"),
+        entitlement(at(4000), "PREMIUM").validUntil ?? undefined,
       );
       assert.equal(renewed.admittedSeconds, 600);
       assert.deepEqual(renewed.entitlement, request.entitlement);

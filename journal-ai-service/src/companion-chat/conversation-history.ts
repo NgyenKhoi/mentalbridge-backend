@@ -102,9 +102,3 @@ export const conversationMemory = (
   }
   return { history, kinds: [...kinds] };
 };
-
-export const recentHistory = (
-  messages: readonly ChatMessage[],
-  sources: ConversationContextSources,
-  decrypt: (message: ChatMessage) => string,
-): HistoryTurn[] => conversationMemory(messages, sources, decrypt).history;

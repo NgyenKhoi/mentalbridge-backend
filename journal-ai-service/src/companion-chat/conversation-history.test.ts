@@ -9,7 +9,6 @@ import {
   conversationMemory,
   MAM_HISTORY_LIMITS,
   readableTurns,
-  recentHistory,
 } from "./conversation-history.js";
 
 const texts = new Map<string, string>();
@@ -47,7 +46,7 @@ void test("keeps at most the last 8 messages, oldest first", () => {
   const messages = Array.from({ length: 12 }, (_, index) =>
     message(index, `lượt ${String(index)}`),
   );
-  const history = recentHistory(messages, allSelected, decrypt);
+  const history = conversationMemory(messages, allSelected, decrypt).history;
   assert.deepEqual(
     history.map((turn) => turn.text),
     [4, 5, 6, 7, 8, 9, 10, 11].map((index) => `lượt ${String(index)}`),
@@ -74,11 +73,11 @@ void test("drops the complete pair before decrypting when a context kind is no l
     message(2, "Ừ"),
     message(3, "Theo kế hoạch", ["SUPPORT_PLAN"]),
   ];
-  const history = recentHistory(
+  const history = conversationMemory(
     messages,
     { ...allSelected, diary: false },
     decrypt,
-  );
+  ).history;
   assert.deepEqual(
     history.map((turn) => turn.text),
     ["Ừ", "Theo kế hoạch"],
@@ -90,7 +89,8 @@ void test("drops the complete pair before decrypting when a context kind is no l
   ];
   for (const [kind, sources] of withdrawn)
     assert.deepEqual(
-      recentHistory([message(1, "bối cảnh", [kind])], sources, decrypt),
+      conversationMemory([message(1, "bối cảnh", [kind])], sources, decrypt)
+        .history,
       [],
     );
 });
@@ -100,7 +100,10 @@ void test("keeps turns with empty kinds or still-selected kinds", () => {
     message(0, "Chào"),
     message(1, "Có kế hoạch", ["SUPPORT_PLAN", "RESOURCE"]),
   ];
-  assert.equal(recentHistory(messages, allSelected, decrypt).length, 2);
+  assert.equal(
+    conversationMemory(messages, allSelected, decrypt).history.length,
+    2,
+  );
 });
 
 void test("keeps the newest turns within 3000 UTF-8 bytes", () => {
@@ -112,7 +115,7 @@ void test("keeps the newest turns within 3000 UTF-8 bytes", () => {
     message(2, long),
     message(3, "mới nhất"),
   ];
-  const history = recentHistory(messages, allSelected, decrypt);
+  const history = conversationMemory(messages, allSelected, decrypt).history;
   assert.deepEqual(
     history.map((turn) => turn.text),
     [long, "mới nhất"],
@@ -134,13 +137,15 @@ void test("always keeps the newest complete pair even above the byte budget (MB-
     message(3, reply),
   ];
   assert.deepEqual(
-    recentHistory(messages, allSelected, decrypt).map((turn) => turn.text),
+    conversationMemory(messages, allSelected, decrypt).history.map(
+      (turn) => turn.text,
+    ),
     [question, reply],
   );
 });
 
 void test("an empty conversation gives no history", () => {
-  assert.deepEqual(recentHistory([], allSelected, decrypt), []);
+  assert.deepEqual(conversationMemory([], allSelected, decrypt).history, []);
 });
 
 void test("L1 memory excludes every personal kind on either side without decrypting it", () => {
@@ -205,7 +210,10 @@ void test("the Mầm v3 window keeps up to 20 messages within 16 KB of Vietnames
   assert.equal(wide.history.length, 20);
   assert.equal(wide.history[0]?.text, "lượt 4");
   // The default v2 window is unchanged.
-  assert.equal(recentHistory(short, allSelected, decrypt).length, 8);
+  assert.equal(
+    conversationMemory(short, allSelected, decrypt).history.length,
+    8,
+  );
   // 1,500-character Vietnamese replies (about 2 KB each in UTF-8) hit the byte cap first.
   const reply = "Tớ hiểu cảm giác đó, mình gỡ từng chuyện một nha. "
     .repeat(30)

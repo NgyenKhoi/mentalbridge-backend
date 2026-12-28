@@ -963,31 +963,6 @@ export class MongoVoiceLedger {
     });
   }
 
-  async renewLease(
-    voiceSessionId: string,
-    guard: VoiceGuard,
-    now: Date,
-    entitlement: VoiceEntitlementSnapshot,
-  ): Promise<VoiceSession> {
-    assertEntitlement(entitlement, now);
-    return this.atomic(async (transaction) => {
-      const value = await this.load(voiceSessionId, transaction);
-      if (!this.guard(value, guard)) return publicSession(value);
-      const at = await this.live(value, now, transaction);
-      value.authorityExpiresAt = new Date(
-        Math.min(
-          entitlement.checkedAt.getTime() + VOICE_LEASE_MS,
-          value.hardStopAt.getTime(),
-          entitlement.validUntil?.getTime() ?? 0,
-        ),
-      );
-      value.leaseExpiresAt = value.authorityExpiresAt;
-      value.lastSequence = guard.sequence;
-      value.updatedAt = at;
-      return this.save(value, transaction);
-    });
-  }
-
   async renewAuthority(
     ownerId: string,
     voiceSessionId: string,
