@@ -125,8 +125,9 @@ public class ServiceCreditService {
 						row.getObject("appointment_id", UUID.class))).optional()
 				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SERVICE_CREDIT_NOT_FOUND",
 						"Service credit was not found"));
-		// A credit no longer tied to this appointment was released before and may already serve another booking.
-		if (!appointmentId.equals(credit.appointmentId())) return false;
+		if (credit.state().equals("AVAILABLE")) return false;
+		// Another appointment on the credit proves that this one gave it back and the user booked with it again.
+		if (credit.appointmentId() != null && !appointmentId.equals(credit.appointmentId())) return false;
 		if (!java.util.Set.of("CONSUMED", "FORFEITED").contains(credit.state())) {
 			throw conflict("SERVICE_CREDIT_ADJUSTMENT_CONFLICT", "Service credit cannot be released by this adjustment");
 		}

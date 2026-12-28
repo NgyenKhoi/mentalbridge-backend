@@ -28,6 +28,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -319,6 +321,21 @@ class AppointmentDisputeFlowIntegrationTests extends ConsultationTestProperties 
 		assertThat(jdbc.sql("select state || ':' || appointment_id from service_credit where id=:id")
 				.param("id", fixture.creditId()).query(String.class).single()).isEqualTo("HELD:" + laterAppointment);
 		assertThat(operationalState(fixture).adjustmentCount()).isZero();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "REVOKED", "EXPIRED" })
+	void creditTheUserCannotUseIsNotReportedAsAvailable(String state) {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		endWithSpecialistNoShow(fixture);
+		jdbc.sql("update service_credit set state=:state, appointment_id=null where id=:id")
+				.param("state", state).param("id", fixture.creditId()).update();
+		var dispute = openDispute(fixture);
+
+		assertThatThrownBy(() -> disputeService.resolve(UUID.randomUUID(), dispute.id(), 0,
+				"unusable-credit-resolve-1", RELEASE)).isInstanceOfSatisfying(ApiException.class,
+						error -> assertThat(error.code()).isEqualTo("SERVICE_CREDIT_ADJUSTMENT_CONFLICT"));
+		assertThat(operationalState(fixture).creditState()).isEqualTo(state);
 	}
 
 	@Test
