@@ -247,7 +247,12 @@ Conversation append, quota consumption, and command completion use a MongoDB
 transaction, so the deployed MongoDB must support replica-set transactions.
 Provider/context failures release their reservation and do not consume a
 success allowance. A storage fault while reserving is 503
-`CHAT_LIMIT_UNAVAILABLE`; 429 is only for a used-up limit. Consultation remains authoritative for the current service
+`CHAT_LIMIT_UNAVAILABLE`; 429 is only for a used-up limit. A send ends within 24
+seconds, so a `RUNNING` command older than 48 seconds is abandoned: a request
+with its key records 503 `CHAT_PROVIDER_UNAVAILABLE`, and a send that would be
+refused for quota first removes reservations without a live command. Completion
+needs both the reservation and the `RUNNING` state, so a late send cannot charge
+or change that result. Consultation remains authoritative for the current service
 plan, and Care remains authoritative for the atomic current L1/L2 snapshot and SupportPlan
 context. Under [ADR 0050](../adr/0050-two-level-ai-consent.md), existing current
 `AI_PROCESSING` v2 is L1-only and new `AI_CONTEXT_PROCESSING` v1 is dependent L2.

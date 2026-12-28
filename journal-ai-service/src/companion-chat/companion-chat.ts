@@ -117,6 +117,9 @@ const CLOCK = "COMPANION_CHAT_CLOCK";
 const uuid = z.uuid();
 const idempotencyKey = z.string().min(16).max(128);
 const defaultConversationTitle = "Cuộc trò chuyện mới";
+const sendLimitMs = 24_000;
+// No send can complete after its limit, so a RUNNING command this old has lost its process.
+const abandonedSendMs = 2 * sendLimitMs;
 const conversationTitleSchema = z
   .string()
   .trim()
@@ -697,6 +700,7 @@ export interface ChatRepository {
     rateLimit: number,
     tokenBudget: number,
     expiresAt: Date,
+    abandonedBefore: Date,
   ): Promise<{ successfulAnswers: number; usedTokens: number }>;
   reserveAttempt(
     command: ChatCommand,
@@ -1211,6 +1215,7 @@ export class MongoChatRepository
     rateLimit: number,
     tokenBudget: number,
     expiresAt: Date,
+    abandonedBefore: Date,
   ) {
     await this.connect();
     const rateId = `${ownerAccountId}:${minuteBucket}`;
@@ -1256,31 +1261,37 @@ export class MongoChatRepository
         // The owner/day ledger already exists; continue with the atomic limit guard.
         if (!isDuplicateKey(error)) throw error;
       }
-      const quota = await this.quotas.findOneAndUpdate(
-        {
-          _id: quotaId,
-          usedTokens: { $lt: tokenBudget },
-          $expr: {
-            $lt: [
-              { $add: ["$successfulAnswers", { $size: "$reservations" }] },
-              answerLimit,
-            ],
+      const takeAnswer = () =>
+        this.quotas.findOneAndUpdate(
+          {
+            _id: quotaId,
+            usedTokens: { $lt: tokenBudget },
+            $expr: {
+              $lt: [
+                { $add: ["$successfulAnswers", { $size: "$reservations" }] },
+                answerLimit,
+              ],
+            },
+            reservations: { $ne: reservationId },
           },
-          reservations: { $ne: reservationId },
-        },
-        {
-          $setOnInsert: {
-            ownerAccountId,
-            localDate: day,
-            successfulAnswers: 0,
-            usedTokens: 0,
-            expiresAt,
+          {
+            $setOnInsert: {
+              ownerAccountId,
+              localDate: day,
+              successfulAnswers: 0,
+              usedTokens: 0,
+              expiresAt,
+            },
+            $set: { plan },
+            $addToSet: { reservations: reservationId },
           },
-          $set: { plan },
-          $addToSet: { reservations: reservationId },
-        },
-        { returnDocument: "after" },
-      );
+          { returnDocument: "after" },
+        );
+      const quota =
+        (await takeAnswer()) ??
+        ((await this.releaseAbandoned(quotaId, abandonedBefore))
+          ? await takeAnswer()
+          : null);
       if (!quota) {
         const current = await this.quotas.findOne(
           { _id: quotaId },
@@ -1309,6 +1320,38 @@ export class MongoChatRepository
         .catch(() => undefined);
       throw error;
     }
+  }
+
+  // complete() needs the reservation, so a send that wakes up after this cannot charge an answer.
+  private async releaseAbandoned(quotaId: string, abandonedBefore: Date) {
+    const ledger = await this.quotas.findOne(
+      { _id: quotaId },
+      { projection: { reservations: 1 } },
+    );
+    const reserved = ledger?.reservations ?? [];
+    if (reserved.length === 0) return false;
+    const live = await this.commands
+      .find(
+        {
+          _id: { $in: reserved },
+          state: "RUNNING",
+          createdAt: { $gte: abandonedBefore },
+        },
+        { projection: { _id: 1 } },
+      )
+      .map((command) => command._id)
+      .toArray();
+    const released = await this.quotas.updateOne(
+      { _id: quotaId },
+      {
+        $pull: {
+          reservations: {
+            $in: reserved.filter((id) => !live.includes(id)),
+          },
+        },
+      },
+    );
+    return released.modifiedCount === 1;
   }
 
   async complete(
@@ -1513,7 +1556,7 @@ export class MongoChatRepository
       { $pull: { reservations: command._id } },
     );
     await this.commands.updateOne(
-      { _id: command._id },
+      { _id: command._id, state: "RUNNING" },
       {
         $set: {
           state: "FAILED",
@@ -2829,7 +2872,7 @@ export class CompanionChatService {
     if (replay) return this.replay(replay, fingerprint);
 
     const now = this.clock.now();
-    const sendDeadline = Date.now() + 24_000;
+    const sendDeadline = Date.now() + sendLimitMs;
     const command: ChatCommand = {
       _id: randomUUID(),
       ownerAccountId: owner,
@@ -2927,6 +2970,7 @@ export class CompanionChatService {
         this.configuration.CHAT_RATE_LIMIT_PER_MINUTE,
         tokenBudget,
         new Date(resetAt.getTime() + 7 * 86_400_000),
+        new Date(now.getTime() - abandonedSendMs),
       );
     } catch (error) {
       const failure = this.failure(
@@ -3764,6 +3808,23 @@ export class CompanionChatService {
           : null,
         ...title,
       };
+    }
+    if (
+      command.state === "RUNNING" &&
+      command.createdAt.getTime() < this.clock.now().getTime() - abandonedSendMs
+    ) {
+      await this.repository.fail(
+        command,
+        "CHAT_PROVIDER_UNAVAILABLE",
+        503,
+        "AI provider is unavailable",
+      );
+      const settled = await this.repository.findCommand(
+        command.ownerAccountId,
+        command.keyHash,
+      );
+      if (settled && settled.state !== "RUNNING")
+        return this.replay(settled, fingerprint);
     }
     if (command.state === "FAILED")
       throw new ChatProblem(

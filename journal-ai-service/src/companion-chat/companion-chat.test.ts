@@ -240,6 +240,8 @@ class MemoryRepository implements ChatRepository {
     answerLimit: number,
     rateLimit: number,
     tokenBudget: number,
+    _expiresAt: Date,
+    abandonedBefore: Date,
   ) {
     const rateKey = `${owner}:${minute}`;
     const rate = this.rates.get(rateKey) ?? 0;
@@ -252,6 +254,16 @@ class MemoryRepository implements ChatRepository {
       tokens: 0,
       reservations: new Set<string>(),
     };
+    for (const id of quota.reservations)
+      if (
+        !this.commands.some(
+          (row) =>
+            row._id === id &&
+            row.state === "RUNNING" &&
+            row.createdAt >= abandonedBefore,
+        )
+      )
+        quota.reservations.delete(id);
     if (
       quota.successes + quota.reservations.size >= answerLimit ||
       quota.tokens >= tokenBudget
@@ -354,6 +366,7 @@ class MemoryRepository implements ChatRepository {
   fail(command: ChatCommand, code: string, status: number, title: string) {
     for (const quota of this.quota.values())
       quota.reservations.delete(command._id);
+    if (command.state !== "RUNNING") return Promise.resolve();
     command.state = "FAILED";
     command.failureCode = code;
     command.failureStatus = status;
@@ -1237,6 +1250,41 @@ void test("a storage fault while reserving quota is 503 and never a quota answer
       recordingFails ? null : "CHAT_LIMIT_UNAVAILABLE",
     );
   }
+});
+
+void test("a send abandoned by a crash fails on its own key and gives its answer back after the bound", async () => {
+  const { service, repository, setNow } = subject();
+  const conversation = await create(service);
+  const send = (index: number) =>
+    service.send(
+      request(
+        { message: "Mình hơi mệt." },
+        `chat-abandoned-000${String(index)}`,
+      ),
+      conversation.conversationId,
+    );
+
+  const crash = () => Promise.reject(new Error("process killed"));
+  repository.complete = crash;
+  repository.fail = crash;
+  for (let index = 1; index <= 5; index += 1)
+    await assert.rejects(send(index), /process killed/u);
+  Reflect.deleteProperty(repository, "complete");
+  Reflect.deleteProperty(repository, "fail");
+
+  // The longest legal send is 24 s; until the bound the command may still be running.
+  setNow("2026-09-20T16:59:47.000Z");
+  await assert.rejects(send(1), chatProblem(409, "CHAT_REQUEST_IN_PROGRESS"));
+  await assert.rejects(send(6), chatProblem(429, "CHAT_QUOTA_EXHAUSTED"));
+
+  setNow("2026-09-20T16:59:49.000Z");
+  await assert.rejects(send(1), chatProblem(503, "CHAT_PROVIDER_UNAVAILABLE"));
+  assert.equal(repository.commands[0]?.state, "FAILED");
+  const quota = [...repository.quota.values()][0];
+  assert.equal(quota?.reservations.has(repository.commands[0]._id), false);
+  assert.equal((await send(7)).quota.remaining, 4);
+  assert.equal(quota.successes, 1);
+  await assert.rejects(send(1), chatProblem(503, "CHAT_PROVIDER_UNAVAILABLE"));
 });
 
 void test("a suggestion is stored encrypted and survives reload", async () => {
