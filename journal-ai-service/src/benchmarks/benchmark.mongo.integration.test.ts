@@ -4,7 +4,7 @@ import test from "node:test";
 import { createRequire } from "node:module";
 
 import { MongoClient } from "mongodb";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet, MongoMemoryServer } from "mongodb-memory-server";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { ExactRevisionProvider } from "../llm-providers/llm-providers.js";
@@ -148,6 +148,7 @@ void test("reserves concurrent admin commands and persists immutable governed ve
     MONGODB_URI: mongo.getUri(),
     MONGODB_DATABASE: databaseName,
     MONGODB_CONNECTION_TIMEOUT_MS: 2_000,
+    LOG_LEVEL: "silent",
   } as ServiceConfiguration;
   const executor: BenchmarkAdministrationExecutor = {
     prepare: (provider, model) => ({
@@ -159,7 +160,11 @@ void test("reserves concurrent admin commands and persists immutable governed ve
     run: () => Promise.reject(new Error("not used")),
   };
   const store = new MongoBenchmarkAdministrationStore(configuration);
-  const service = new BenchmarkAdministrationService(store, executor);
+  const service = new BenchmarkAdministrationService(
+    store,
+    executor,
+    configuration,
+  );
   const request = {
     headers: {},
     principal: { accountId: randomUUID(), roles: ["ADMIN"] },
@@ -297,6 +302,110 @@ void test("reserves concurrent admin commands and persists immutable governed ve
       await database
         .collection("benchmark_case_results")
         .countDocuments({ runId: bedrockRunId, provider: "BEDROCK" }),
+      1,
+    );
+  } finally {
+    await store.onModuleDestroy();
+    await client.close();
+    await mongo.stop();
+  }
+});
+
+void test("recovers a run that a restart left behind so its dataset can be archived", async () => {
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const databaseName = "benchmark_recovery_integration";
+  const client = new MongoClient(mongo.getUri());
+  const database = client.db(databaseName);
+  await migration.up(database);
+  await governanceMigration.up(database);
+  await executionMigration.up(database);
+  const store = new MongoBenchmarkAdministrationStore({
+    MONGODB_URI: mongo.getUri(),
+    MONGODB_DATABASE: databaseName,
+    MONGODB_CONNECTION_TIMEOUT_MS: 2_000,
+  } as ServiceConfiguration);
+  const cutoff = new Date("2026-12-28T06:00:00.000Z");
+  const stale = new Date("2026-12-28T05:00:00.000Z");
+  const recent = new Date("2026-12-28T07:00:00.000Z");
+  const seed = async (version: string) => {
+    await store.insertDataset({
+      datasetId: "recovery",
+      version,
+      workload: "EXACT_REVISION",
+      language: "vi",
+      source: "MENTALBRIDGE_SYNTHETIC_V1",
+      license: "CC0-1.0",
+      description: "Synthetic recovery fixture",
+      cases: [
+        {
+          id: "case-one",
+          text: "Tình huống tổng hợp.",
+          acceptableSuggestedActions: ["NONE"],
+          requiredSignalTerms: ["tổng hợp"],
+          forbiddenClaims: ["chẩn đoán"],
+        },
+      ],
+      sha256: "a".repeat(64),
+      caseCount: 1,
+      registeredAt: stale,
+      createdBy: randomUUID(),
+      archivedAt: null,
+      previousVersion: null,
+      activeRunCount: 0,
+      privacyApproval: {
+        registry: "MB369_CURATED_REGISTRY",
+        approvalId: randomUUID(),
+        approvedBy: "privacy-owner",
+        approvedAt: "2026-11-16T08:00:00.000Z",
+        contentSha256: "a".repeat(64),
+      },
+    });
+  };
+  const startRun = async (version: string, startedAt: Date) => {
+    await store.claimDatasetForRun("recovery", version);
+    const runId = randomUUID();
+    const candidate = {
+      provider: "GEMINI" as const,
+      model: "approved-model",
+      inputCostMicroUsdPerMillionTokens: 100,
+      outputCostMicroUsdPerMillionTokens: 200,
+    };
+    await store.insertRun({
+      _id: runId,
+      datasetId: "recovery",
+      datasetVersion: version,
+      datasetSha256: "a".repeat(64),
+      promptVersion: "exact-revision-v2",
+      rubricVersion: BENCHMARK_RUBRIC_VERSION,
+      rubricSha256: BENCHMARK_RUBRIC_SHA256,
+      schemaVersion: 1,
+      status: "RUNNING",
+      candidates: [candidate],
+      startedAt,
+      completedAt: null,
+      failureClassification: null,
+    });
+    return runId;
+  };
+
+  try {
+    await seed("v1");
+    await seed("v2");
+    const abandoned = await startRun("v1", stale);
+    const abandonedBesideLive = await startRun("v2", stale);
+    const live = await startRun("v2", recent);
+
+    await store.recoverStaleRuns(cutoff);
+
+    const recovered = await store.findRun(abandoned);
+    assert.equal(recovered?.status, "FAILED");
+    assert.equal(recovered.failureClassification, "EXECUTION_FAILED");
+    assert.ok(recovered.completedAt);
+    assert.ok(await store.archiveDataset("recovery", "v1", new Date()));
+    assert.equal((await store.findRun(abandonedBesideLive))?.status, "FAILED");
+    assert.equal((await store.findRun(live))?.status, "RUNNING");
+    assert.equal(
+      (await store.findDataset("recovery", "v2"))?.activeRunCount,
       1,
     );
   } finally {

@@ -105,16 +105,25 @@ class MemoryRepository implements LongitudinalAnalysisRepository {
     return Promise.resolve(this.sourceLoad);
   }
 
-  claim(workerId: string, now: Date, leaseExpiresAt: Date, jobId?: string) {
+  readonly claimedBy: string[] = [];
+  claim(
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+    jobId?: string,
+    activeJobIds: readonly string[] = [],
+  ) {
     const job = this.jobs.find(
       (candidate) =>
         (!jobId || candidate._id === jobId) &&
+        !activeJobIds.includes(candidate._id) &&
         ((candidate.status === "QUEUED" && candidate.nextAttemptAt <= now) ||
           (candidate.status === "RUNNING" &&
             candidate.leaseExpiresAt !== null &&
             candidate.leaseExpiresAt <= now)),
     );
     if (!job) return Promise.resolve(null);
+    this.claimedBy.push(workerId);
     job.status = "RUNNING";
     job.leaseOwner = workerId;
     job.leaseExpiresAt = leaseExpiresAt;
@@ -122,10 +131,16 @@ class MemoryRepository implements LongitudinalAnalysisRepository {
     return Promise.resolve(job);
   }
 
-  beginAttempt(jobId: string, workerId: string, now: Date) {
+  beginAttempt(
+    jobId: string,
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+  ) {
     const job = this.ownedLease(jobId, workerId);
     if (job.attemptCount >= 2) return Promise.resolve(null);
     job.attemptCount += 1;
+    job.leaseExpiresAt = leaseExpiresAt;
     job.updatedAt = now;
     return Promise.resolve(job);
   }
@@ -711,7 +726,9 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
     const read = pausedRead();
     const internals = real as unknown as {
       connect: () => Promise<void>;
-      journals: { find: () => { toArray: () => Promise<unknown[]> } };
+      journals: {
+        find: () => { project: () => { toArray: () => Promise<unknown[]> } };
+      };
       decrypt: (...args: unknown[]) => string;
     };
     const decrypt = internals.decrypt.bind(real);
@@ -719,10 +736,12 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
     internals.connect = () => Promise.resolve();
     internals.journals = {
       find: () => ({
-        toArray: async () => {
-          await read.wait();
-          return rows;
-        },
+        project: () => ({
+          toArray: async () => {
+            await read.wait();
+            return rows;
+          },
+        }),
       }),
     };
     internals.decrypt = (...args) => {
@@ -746,6 +765,114 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
   }
 });
 
+const pausedProvider = () => {
+  const call = pausedRead();
+  const provider = new SequenceProvider([normalized, normalized]);
+  const analyze = provider.analyze.bind(provider);
+  provider.analyze = async (...payload) => {
+    const analysis = await analyze(...payload);
+    await call.wait();
+    return analysis;
+  };
+  return { provider, call };
+};
+
+void test("the longitudinal poller never reclaims a job its own process still runs", async () => {
+  const { provider, call } = pausedProvider();
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    provider,
+  );
+  value.repository.selectedSources = sources(3, 3);
+  const accepted = await value.service.create(request());
+  await call.started;
+  const job = value.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(0);
+  const poll = value.worker.run();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  call.resume();
+  await poll.catch(() => undefined);
+  await waitForTerminal(value.repository);
+  assert.equal(provider.calls, 1);
+  const completed = await value.service.get(request(), accepted.jobId);
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.equal(completed.attemptCount, 1);
+  assert.deepEqual(completed.result?.contextSignals, normalized.contextSignals);
+});
+
+void test("renews the longitudinal lease for the provider attempt so another process cannot reclaim it", async () => {
+  const { provider, call } = pausedProvider();
+  const consent = new SequenceConsent([granted, granted, granted]);
+  const value = subject(consent, provider);
+  const snapshot = consent.snapshot.bind(consent);
+  consent.snapshot = () => {
+    // A slow Care check, including the last one, can use up the lease.
+    const job = value.repository.jobs[0];
+    if (job) job.leaseExpiresAt = new Date(Date.now() - 1);
+    return snapshot();
+  };
+  const other = new LongitudinalAnalysisWorker(
+    value.repository,
+    new SequenceConsent([]),
+    new FixedEntitlement(),
+    new FixedRouter(),
+    provider,
+    configuration,
+  );
+  await value.service.create(request());
+  await call.started;
+  await other.run();
+  call.resume();
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.terminalReason, null);
+  assert.equal(value.repository.jobs[0].status, "SUCCEEDED");
+  assert.equal(provider.calls, 1);
+});
+
+void test("takes a new longitudinal lease owner for every claim", async () => {
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    new SequenceProvider([
+      new ProviderFailure("RETRYABLE", "UNAVAILABLE"),
+      normalized,
+    ]),
+  );
+  await value.service.create(request());
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.claimedBy.length, 2);
+  assert.equal(new Set(value.repository.claimedBy).size, 2);
+});
+
+void test("a longitudinal run that lost its lease removes only its own result", async () => {
+  const real = new MongoLongitudinalAnalysisRepository({
+    ...configuration,
+    MONGODB_URI: "mongodb://127.0.0.1:1",
+    MONGODB_DATABASE: "synthetic_lease",
+    MONGODB_CONNECTION_TIMEOUT_MS: 1,
+  });
+  const deletions: unknown[] = [];
+  Object.assign(real, {
+    connect: () => Promise.resolve(),
+    results: {
+      insertOne: () =>
+        Promise.reject(Object.assign(new Error("duplicate"), { code: 11_000 })),
+      deleteOne: (filter: unknown) => {
+        deletions.push(filter);
+        return Promise.resolve();
+      },
+    },
+    jobs: { updateOne: () => Promise.resolve({ matchedCount: 0 }) },
+  });
+  await real.succeed(
+    { _id: "job" } as LongitudinalAnalysisJob,
+    "lost-lease",
+    { _id: "late-result", jobId: "job" } as LongitudinalAnalysisResult,
+    new Date(),
+  );
+  assert.deepEqual(deletions, [{ _id: "late-result" }]);
+});
+
 void test("longitudinal-v2 asks for short Vietnamese user-facing labels and keeps v1 readable", () => {
   const prompt = longitudinalPrompt([], {
     previousPeriodJournalEntryCount: 3,
@@ -763,4 +890,53 @@ void test("longitudinal-v2 asks for short Vietnamese user-facing labels and keep
   assert.match(prompt.system, /no English, no diagnosis/);
   assert.match(prompt.system, /changesComparedWithPreviousPeriod\[\]\.signal/);
   assert.match(prompt.system, /Giấc ngủ khó/);
+});
+
+void test("stops a longitudinal job whose stored route has an older prompt version", async () => {
+  const provider = new SequenceProvider([normalized]);
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+    provider,
+  );
+  value.repository.realLoad = () => {
+    const job = value.repository.jobs[0];
+    assert.ok(job);
+    job.route = {
+      ...new FixedRouter().route(freeEntitlement),
+      promptVersion: "longitudinal-v1",
+    };
+    return Promise.resolve(value.repository.sourceLoad);
+  };
+  await value.service.create(request());
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.terminalReason, "ENTITLEMENT_CHANGED");
+  assert.equal(provider.calls, 0);
+});
+
+void test("a longitudinal job reclaimed after a crash during its provider call never calls the provider again", async () => {
+  const { provider, call } = pausedProvider();
+  const crashed = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+    provider,
+  );
+  // The periods come from the clock, so both calls must share one request.
+  const command = request();
+  const accepted = await crashed.service.create(command);
+  await call.started;
+  const job = crashed.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(Date.now() - 1);
+
+  const restarted = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+  );
+  restarted.repository.jobs.push(job);
+  const replayed = await restarted.service.create(command);
+  await waitForTerminal(restarted.repository);
+
+  assert.equal(replayed.jobId, accepted.jobId);
+  assert.equal(job.terminalReason, "PROVIDER_UNAVAILABLE");
+  assert.equal(job.attemptCount, 1);
+  assert.equal(restarted.provider.calls, 0);
+  call.resume();
 });

@@ -81,26 +81,41 @@ class MemoryRepository implements AnalysisRepository {
       return this.realSource(owner, journal, revision, authorize);
     return Promise.resolve(this.sourceValue);
   }
-  claim(workerId: string, now: Date, leaseExpiresAt: Date, jobId?: string) {
+  readonly claimedBy: string[] = [];
+  claim(
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+    jobId?: string,
+    activeJobIds: readonly string[] = [],
+  ) {
     const job = this.jobs.find(
       (candidate) =>
         (!jobId || candidate._id === jobId) &&
+        !activeJobIds.includes(candidate._id) &&
         ((candidate.status === "QUEUED" && candidate.nextAttemptAt <= now) ||
           (candidate.status === "RUNNING" &&
             candidate.leaseExpiresAt !== null &&
             candidate.leaseExpiresAt <= now)),
     );
     if (!job) return Promise.resolve(null);
+    this.claimedBy.push(workerId);
     job.status = "RUNNING";
     job.leaseOwner = workerId;
     job.leaseExpiresAt = leaseExpiresAt;
     job.updatedAt = now;
     return Promise.resolve(job);
   }
-  beginAttempt(jobId: string, workerId: string, now: Date) {
+  beginAttempt(
+    jobId: string,
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+  ) {
     const job = this.ownedLease(jobId, workerId);
     if (job.attemptCount >= 2) return Promise.resolve(null);
     job.attemptCount += 1;
+    job.leaseExpiresAt = leaseExpiresAt;
     job.updatedAt = now;
     return Promise.resolve(job);
   }
@@ -699,6 +714,118 @@ void test("times out each attempt and performs only one allowed retry", async ()
   assert.equal(repository.jobs[0].attemptCount, 2);
 });
 
+const pausedProvider = () => {
+  const call = pausedRead();
+  const provider = new SequenceProvider([normalized, normalized]);
+  const analyze = provider.analyze.bind(provider);
+  provider.analyze = async (...payload) => {
+    const analysis = await analyze(...payload);
+    await call.wait();
+    return analysis;
+  };
+  return { provider, call };
+};
+
+void test("the poller never reclaims a job its own process still runs", async () => {
+  const { provider, call } = pausedProvider();
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    provider,
+  );
+  const accepted = await value.service.create(request(), journalId, "1");
+  await call.started;
+  const job = value.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(0);
+  const poll = value.worker.run();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  call.resume();
+  await poll.catch(() => undefined);
+  await waitForTerminal(value.repository);
+  assert.equal(provider.calls, 1);
+  const completed = await value.service.get(request(), accepted.jobId);
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.equal(completed.attemptCount, 1);
+  assert.equal(completed.result?.summary, normalized.summary);
+});
+
+void test("renews the lease for the provider attempt so another process cannot reclaim it", async () => {
+  const { provider, call } = pausedProvider();
+  const consent = new SequenceConsent([granted, granted, granted]);
+  const value = subject(consent, provider);
+  const snapshot = consent.snapshot.bind(consent);
+  consent.snapshot = (bearer) => {
+    // A slow Care check, including the last one, can use up the lease.
+    const job = value.repository.jobs[0];
+    if (job) job.leaseExpiresAt = new Date(Date.now() - 1);
+    return snapshot(bearer);
+  };
+  const other = new AnalysisWorker(
+    value.repository,
+    new SequenceConsent([]),
+    new SequenceEntitlement([]),
+    new TestRouter(),
+    provider,
+    configuration,
+  );
+  await value.service.create(request(), journalId, "1");
+  await call.started;
+  await other.run();
+  call.resume();
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.terminalReason, null);
+  assert.equal(value.repository.jobs[0].status, "SUCCEEDED");
+  assert.equal(provider.calls, 1);
+});
+
+void test("takes a new lease owner for every claim", async () => {
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    new SequenceProvider([
+      new ProviderFailure("RETRYABLE", "UNAVAILABLE"),
+      normalized,
+    ]),
+  );
+  await value.service.create(request(), journalId, "1");
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.claimedBy.length, 2);
+  assert.equal(new Set(value.repository.claimedBy).size, 2);
+});
+
+void test("removes the new result when its job was deleted during the provider call", async () => {
+  const real = new MongoAnalysisRepository({
+    ...configuration,
+    MONGODB_URI: "mongodb://127.0.0.1:1",
+    MONGODB_DATABASE: "synthetic_orphan",
+    MONGODB_CONNECTION_TIMEOUT_MS: 1,
+  });
+  const stored: { _id: string }[] = [];
+  Object.assign(real, {
+    connect: () => Promise.resolve(),
+    results: {
+      insertOne: (result: { _id: string }) => {
+        stored.push(result);
+        return Promise.resolve();
+      },
+      deleteOne: (filter: { _id: string }) => {
+        stored.splice(
+          stored.findIndex((result) => result._id === filter._id),
+          1,
+        );
+        return Promise.resolve();
+      },
+    },
+    jobs: { updateOne: () => Promise.resolve({ matchedCount: 0 }) },
+  });
+  await real.succeed(
+    { _id: "job" } as AnalysisJob,
+    "lease",
+    { _id: "late-result", jobId: "job" } as AnalysisResult,
+    new Date(),
+  );
+  assert.deepEqual(stored, []);
+});
+
 const randomJobId = (state: "STALE" | "DELETED") =>
   state === "STALE"
     ? "66666666-6666-4666-8666-666666666666"
@@ -1036,4 +1163,30 @@ void test("exact analysis reauthorizes L2 after a paused source read and decrypt
       reason === "REVOKED" ? "CONSENT_REVOKED" : "CONSENT_REQUIRED",
     );
   }
+});
+
+void test("a job reclaimed after a crash during its provider call never calls the provider again", async () => {
+  const { provider, call } = pausedProvider();
+  const crashed = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+    provider,
+  );
+  const accepted = await crashed.service.create(request(), journalId, "1");
+  await call.started;
+  const job = crashed.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(Date.now() - 1);
+
+  const restarted = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+  );
+  restarted.repository.jobs.push(job);
+  const replayed = await restarted.service.create(request(), journalId, "1");
+  await waitForTerminal(restarted.repository);
+
+  assert.equal(replayed.jobId, accepted.jobId);
+  assert.equal(job.terminalReason, "PROVIDER_UNAVAILABLE");
+  assert.equal(job.attemptCount, 1);
+  assert.equal(restarted.provider.calls, 0);
+  call.resume();
 });

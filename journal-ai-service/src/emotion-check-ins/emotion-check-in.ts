@@ -260,20 +260,28 @@ const bearerToken = (request: CheckInRequest): string => {
   return authorization.slice("Bearer ".length);
 };
 
-export const localDateAt = (instant: Date, timezone: string): string => {
-  const parts = new Intl.DateTimeFormat("en-US", {
+export const localDateFormatter = (
+  timezone: string,
+): ((instant: Date) => string) => {
+  const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(instant);
-  const part = (type: Intl.DateTimeFormatPartTypes): string => {
-    const value = parts.find((candidate) => candidate.type === type)?.value;
-    if (!value) throw new BadRequestException();
-    return value;
+  });
+  return (instant) => {
+    const parts = formatter.formatToParts(instant);
+    const part = (type: Intl.DateTimeFormatPartTypes): string => {
+      const value = parts.find((candidate) => candidate.type === type)?.value;
+      if (!value) throw new BadRequestException();
+      return value;
+    };
+    return `${part("year")}-${part("month")}-${part("day")}`;
   };
-  return `${part("year")}-${part("month")}-${part("day")}`;
 };
+
+export const localDateAt = (instant: Date, timezone: string): string =>
+  localDateFormatter(timezone)(instant);
 
 @Injectable()
 export class EmotionCheckInCrypto {
@@ -622,7 +630,8 @@ export class EmotionCheckInService {
     );
     if (previousByCommand) {
       const replay = this.replay(previousByCommand, command);
-      if (replay?.response.kind !== "check-in") throw new ConflictException();
+      if (previousByCommand.deleted || replay?.response.kind !== "check-in")
+        throw new ConflictException();
       return this.output(previousByCommand, replay.response.revision);
     }
     this.assertCurrentLocalDay(parsed.data.localDate, parsed.data.timezone);
@@ -666,7 +675,7 @@ export class EmotionCheckInService {
       );
       if (!raced) throw error;
       const replay = this.replay(raced, command);
-      if (replay?.response.kind !== "check-in") throw error;
+      if (raced.deleted || replay?.response.kind !== "check-in") throw error;
       return this.output(raced, replay.response.revision);
     }
   }

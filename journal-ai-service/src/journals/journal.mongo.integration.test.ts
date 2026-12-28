@@ -4,11 +4,12 @@ import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import { exportSPKI, generateKeyPair, SignJWT } from "jose";
 import { MongoClient } from "mongodb";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import request from "supertest";
 
 import { createApplication } from "../application.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { MongoJournalStore } from "./journal.js";
 
 const require = createRequire(import.meta.url);
 const baseline =
@@ -31,7 +32,9 @@ const journalMood =
 
 void test("persists encrypted owner-isolated CRUD with real MongoDB", async () => {
   const externalUri = process.env.JOURNAL_INTEGRATION_MONGODB_URI;
-  const mongo = externalUri ? undefined : await MongoMemoryServer.create();
+  const mongo = externalUri
+    ? undefined
+    : await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const uri = externalUri ?? mongo?.getUri();
   assert.ok(uri);
   const client = new MongoClient(uri);
@@ -413,6 +416,26 @@ void test("persists encrypted owner-isolated CRUD with real MongoDB", async () =
       );
     }
     assert.ok(currentRevision > 32);
+    const revisedList = await request(server)
+      .get("/api/v1/journals?limit=50")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    const revisedItem = (
+      revisedList.body as {
+        items: { id: string; content: { preview: string } }[];
+      }
+    ).items.find((item) => item.id === created.id);
+    assert.equal(revisedItem?.content.preview, "retained revision 32");
+    const store = new MongoJournalStore(configuration);
+    try {
+      const { rows } = await store.list(ownerId, 50);
+      assert.deepEqual(
+        rows.map((row) => row.revisions.map(({ revision }) => revision)),
+        rows.map((row) => [row.currentRevision]),
+      );
+    } finally {
+      await store.onApplicationShutdown();
+    }
     const replayedCreateAfterRevisions = await request(server)
       .post("/api/v1/journals")
       .set("Authorization", `Bearer ${ownerToken}`)
@@ -434,6 +457,27 @@ void test("persists encrypted owner-isolated CRUD with real MongoDB", async () =
     assert.ok(retainedDocument);
     assert.ok(retainedDocument.commands.length > 32);
 
+    const analysisResults = database.collection("journal_analysis_results");
+    await analysisResults.insertOne({ userId: ownerId, entryId: created.id });
+    const { longitudinalAnalysisResults } = app.get<{
+      longitudinalAnalysisResults: { deleteMany?: unknown };
+    }>("JOURNAL_STORE");
+    longitudinalAnalysisResults.deleteMany = () =>
+      Promise.reject(new Error("synthetic cleanup outage"));
+    await request(server)
+      .delete(`/api/v1/journals/${created.id}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "integration-delete-outage")
+      .expect(500);
+    delete longitudinalAnalysisResults.deleteMany;
+    assert.equal(
+      await database
+        .collection<{ _id: string }>("journal_entries")
+        .countDocuments({ _id: created.id, deleted: false }),
+      1,
+    );
+    assert.equal(await analysisResults.countDocuments(), 1);
+
     const deletedResponse = await request(server)
       .delete(`/api/v1/journals/${created.id}`)
       .set("Authorization", `Bearer ${ownerToken}`)
@@ -441,6 +485,7 @@ void test("persists encrypted owner-isolated CRUD with real MongoDB", async () =
       .expect(200);
     const deleted = deletedResponse.body as { deleted?: unknown };
     assert.equal(deleted.deleted, true);
+    assert.equal(await analysisResults.countDocuments(), 0);
     const deletedEvidence = await request(server)
       .get(evidencePath)
       .set("Authorization", `Bearer ${ownerToken}`)

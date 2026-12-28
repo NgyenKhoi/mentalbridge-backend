@@ -12,6 +12,7 @@ import {
   JournalEncryption,
   JournalService,
   type Entry,
+  MongoJournalStore,
   type JournalCursor,
   type JournalStore,
   type MutationCommand,
@@ -86,6 +87,7 @@ class MemoryStore implements JournalStore {
     expected: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ) {
     const entry = this.entries.find(
@@ -103,7 +105,7 @@ class MemoryStore implements JournalStore {
     entry.revisions.push(revision);
     entry.tags = tags;
     entry.updatedAt = command.recordedAt;
-    entry.analysisState = "stale";
+    entry.analysisState = analysisState;
     entry.commands.push(command);
     return Promise.resolve(entry);
   }
@@ -307,6 +309,113 @@ void test("fails closed across owners and hides tombstones", async () => {
     () => subject.value.detail(request({}), created.id),
     NotFoundException,
   );
+});
+
+void test("a revision marks an analysis stale only when one existed", async () => {
+  const subject = service();
+  const created = await subject.value.create(request(payload));
+  const edit = (revision: number) =>
+    subject.value.revise(
+      request(
+        { content: { text: "edited" } },
+        owner,
+        `state-revision-${String(revision)}`,
+        revision,
+      ),
+      created.id,
+    );
+  assert.equal((await edit(1)).analysisState, "not_requested");
+  assert.equal((await edit(1)).analysisState, "not_requested");
+  const entry = subject.store.entries[0];
+  assert.ok(entry);
+  entry.analysisState = "current";
+  assert.equal((await edit(2)).analysisState, "stale");
+  assert.equal((await edit(2)).analysisState, "stale");
+  assert.equal((await edit(3)).analysisState, "stale");
+});
+
+void test("replaying a create after deletion conflicts and returns no content", async () => {
+  const subject = service();
+  const created = await subject.value.create(request(payload));
+  await subject.value.remove(
+    request({}, owner, "deletion-key-004"),
+    created.id,
+  );
+  const refused = (error: unknown) =>
+    error instanceof ConflictException &&
+    !JSON.stringify(error.getResponse()).includes(payload.content.text);
+  await assert.rejects(() => subject.value.create(request(payload)), refused);
+
+  const findByCommand = subject.store.findByCommand.bind(subject.store);
+  subject.store.findByCommand = () => {
+    subject.store.findByCommand = findByCommand;
+    return Promise.resolve(null);
+  };
+  subject.store.findByClientId = () => Promise.resolve(null);
+  subject.store.create = () => Promise.reject(new ConflictException());
+  await assert.rejects(() => subject.value.create(request(payload)), refused);
+});
+
+void test("a later delete removes analyses an older tombstone left behind", async () => {
+  const subject = service();
+  const created = await subject.value.create(request(payload));
+  const cleaned: string[] = [];
+  await subject.value.remove(
+    request({}, owner, "deletion-key-002"),
+    created.id,
+  );
+  subject.store.deleteAnalyses = (...target: string[]) => {
+    cleaned.push(...target);
+    return Promise.resolve();
+  };
+  await assert.rejects(
+    () =>
+      subject.value.remove(request({}, owner, "deletion-key-003"), created.id),
+    NotFoundException,
+  );
+  assert.deepEqual(cleaned, [owner, created.id]);
+});
+
+void test("deletes analysis jobs before results so a late result has no job to attach to", async () => {
+  const store = new MongoJournalStore({
+    ...configuration,
+    MONGODB_URI: "mongodb://127.0.0.1:1",
+    MONGODB_DATABASE: "synthetic_delete_order",
+    MONGODB_CONNECTION_TIMEOUT_MS: 1,
+  });
+  const deletions: [string, unknown][] = [];
+  const collection = (name: string) => ({
+    find: () => ({
+      project: () => ({ toArray: () => Promise.resolve([{ _id: "job" }]) }),
+    }),
+    deleteMany: (filter: unknown) => {
+      deletions.push([name, filter]);
+      return Promise.resolve();
+    },
+  });
+  Object.assign(store, {
+    entries: () => Promise.resolve(),
+    analysisJobs: collection("jobs"),
+    analysisResults: collection("results"),
+    longitudinalAnalysisJobs: collection("longitudinal jobs"),
+    longitudinalAnalysisResults: collection("longitudinal results"),
+  });
+  await store.deleteAnalyses(owner, "journal");
+  assert.deepEqual(deletions, [
+    ["jobs", { ownerAccountId: owner, journalId: "journal" }],
+    ["results", { userId: owner, entryId: "journal" }],
+    [
+      "longitudinal jobs",
+      {
+        ownerAccountId: owner,
+        "sourceJournalRevisions.journalId": "journal",
+      },
+    ],
+    [
+      "longitudinal results",
+      { userId: owner, "sourceJournalRevisions.journalId": "journal" },
+    ],
+  ]);
 });
 
 void test("rejects a revision beyond the bounded history before persistence", async () => {

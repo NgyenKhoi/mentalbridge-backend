@@ -258,9 +258,8 @@ const environmentSchema = z
     JOURNAL_AI_ANALYSIS_LEASE_MS: z.coerce
       .number()
       .int()
-      .min(31_000)
       .max(120_000)
-      .default(35_000),
+      .default(40_000),
     JOURNAL_AI_CHAT_RETENTION_DAYS: z.coerce
       .number()
       .int()
@@ -320,6 +319,17 @@ const environmentSchema = z
       .default("companion-chat-routing-v1"),
   })
   .superRefine((environment, context) => {
+    // Care check, fixed 30-second provider attempt and one second of margin.
+    if (
+      environment.JOURNAL_AI_ANALYSIS_LEASE_MS <
+      environment.JOURNAL_AI_CARE_TIMEOUT_MS + 31_000
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["JOURNAL_AI_ANALYSIS_LEASE_MS"],
+        message:
+          "Analysis lease must be at least JOURNAL_AI_CARE_TIMEOUT_MS plus 31000",
+      });
     if (environment.JOURNAL_AI_VOICE_PROVIDER_MODE === "APPROVED_BEDROCK") {
       for (const key of [
         "AWS_BEARER_TOKEN_BEDROCK",

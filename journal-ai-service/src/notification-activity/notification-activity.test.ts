@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   NotificationActivityService,
   factualAchievementActivity,
-  factualStreak,
   type NotificationActivityRepository,
 } from "./notification-activity.js";
 
@@ -62,29 +61,6 @@ void test("distinct-day unlocks follow record instants rather than backdated loc
     result.distinctDayMilestones?.[0]?.reachedAt,
     "2026-09-12T02:00:00.000Z",
   );
-});
-
-void test("calculates current and longest factual streaks without double-counting a local day", () => {
-  assert.deepEqual(
-    factualStreak(
-      ["2026-09-20", "2026-09-20", "2026-09-22", "2026-09-23", "2026-09-24"],
-      "2026-09-24",
-    ),
-    { completedToday: true, currentStreak: 3, longestStreak: 3 },
-  );
-});
-
-void test("keeps yesterday's streak current while today is still open and resets after a missing completed day", () => {
-  assert.deepEqual(factualStreak(["2026-09-22", "2026-09-23"], "2026-09-24"), {
-    completedToday: false,
-    currentStreak: 2,
-    longestStreak: 2,
-  });
-  assert.deepEqual(factualStreak(["2026-09-21", "2026-09-22"], "2026-09-24"), {
-    completedToday: false,
-    currentStreak: 0,
-    longestStreak: 2,
-  });
 });
 
 void test("derives bounded achievement facts once per local day with stable unlock instants", () => {
@@ -205,4 +181,28 @@ void test("rejects an invalid timezone before reading activity", async () => {
 
   await assert.rejects(service.get(OWNER, "Not/A_Timezone"));
   assert.equal(reads, 0);
+});
+
+void test("builds a constant number of date formatters however many journals exist", async (context) => {
+  const formatter = context.mock.method(Intl, "DateTimeFormat");
+  const callsFor = async (count: number) => {
+    formatter.mock.resetCalls();
+    await new NotificationActivityService(
+      {
+        snapshot: () =>
+          Promise.resolve({
+            journalOccurredAt: Array.from(
+              { length: count },
+              () => new Date("2026-09-23T17:30:00.000Z"),
+            ),
+            emotionActivity: [],
+          }),
+        firstCompanionMessageAt: () => Promise.resolve(null),
+      },
+      { now: () => new Date("2026-09-24T00:00:00.000Z") },
+    ).get(OWNER, "Asia/Ho_Chi_Minh");
+    return formatter.mock.callCount();
+  };
+
+  assert.equal(await callsFor(50), await callsFor(1));
 });

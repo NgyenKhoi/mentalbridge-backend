@@ -110,11 +110,12 @@ Rules:
 - Story 6201 mood is one of `GREAT`, `GOOD`, `OKAY`, `LOW`, or `VERY_LOW`. It is user-selected, non-clinical, versioned with the journal content, and stored in its own AES-256-GCM envelope so neither the stable label nor its UI emoji is plaintext or indexed. The field remains absent on legacy revisions; authorized responses expose `null` for those revisions. Omitting mood in a compatible revision request preserves the current encrypted value.
 - `contentHash` is a keyed digest for duplicate detection and never a raw plaintext hash.
 - Journal/AI uses one externally supplied AES-256-GCM key for the lifetime of this controlled product demo. The persisted `keyId` is the fixed `single-key` compatibility marker required by the existing envelope schema; it is not configurable and does not select a rotation keyring.
-- Raw idempotency keys are never persisted. The service stores a keyed `keyHash`, request `fingerprint`, and immutable non-plaintext response metadata; an exact retry returns the original versioned result while reuse with different input is rejected with `409`.
+- Raw idempotency keys are never persisted. The service stores a keyed `keyHash`, request `fingerprint`, and immutable non-plaintext response metadata; an exact retry returns the original versioned result while reuse with different input is rejected with `409`. A create that is retried after the owner deleted the entry is also rejected with `409` and returns no content.
 - Command records are retained for the journal document's lifetime, including its tombstone. A journal entry has at most one create, 199 revisions, and one delete command because revision history is capped at 200, so the validator bounds `commands` to 201 without evicting replay keys. The owner plus command-key index makes replay unique within the authenticated owner boundary.
 - User authorization uses the verified JWT subject matched to `ownerAccountId`; specialist access additionally checks the current Care grant and selected journal ID.
 - Cursor fields are persisted sort-key snapshots for deterministic bounded pagination and use `entryId` as the unique tie-breaker.
-- A new edit creates a revision and invalidates prior "current analysis"; it does not overwrite provenance. Revise uses one atomic filter over owner, journal ID, active state, expected revision, and unseen command hash; a stale `If-Match` is rejected with `412`. Delete is guarded by owner, active state, and its idempotency command hash; it does not accept `If-Match`.
+- `analysisState` is `not_requested` until an exact-revision analysis succeeds. Success sets `current` only while the analysed revision is still the current one.
+- A new edit creates a revision and changes `current` to `stale`; it leaves `not_requested` unchanged and does not overwrite provenance. Revise uses one atomic filter over owner, journal ID, active state, expected revision, and unseen command hash; a stale `If-Match` is rejected with `412`. Delete is guarded by owner, active state, and its idempotency command hash; it does not accept `If-Match`.
 - Migration `004_journal_revision_mood.cjs` expands the revision validator with the optional encrypted mood envelope. Its down migration refuses to contract the validator after any mood has been written.
 
 ## `emotion_check_ins`
@@ -129,7 +130,8 @@ required `emotion` and `intensity`, an optional bounded list of stable influence
 factor codes, and optional `note`. None of those values is plaintext or indexed.
 Legacy payloads without factors are read as an empty list. Commands retain keyed
 idempotency hashes/fingerprints and non-content response metadata; raw keys,
-factors, and notes are prohibited.
+factors, and notes are prohibited. A create that is retried after the check-in
+was deleted is rejected with `409`.
 
 Required indexes are the unique owner/day identity, owner/deleted/local-date
 history, unique owner/command hash, and `purgeAfter` TTL. Direct owner deletion
@@ -546,7 +548,14 @@ depend on worker internals.
 
 The owner plus `keyHash` index is unique. Workers atomically claim a due queued
 job or an expired lease, increment `attemptCount`, and set a lease longer than
-the fixed 30-second provider timeout. At most two attempts are allowed. The
+the fixed 30-second provider timeout. `leaseOwner` is a new UUID for every claim
+and the lease restarts right before the provider call, after the last Care check,
+so a stale run cannot write to a job that was claimed again. Startup rejects a
+lease shorter than the Care timeout plus the provider timeout plus one second. A worker never reclaims a job it is still
+running. At most two attempts are allowed, and only the process that recorded a
+retryable provider failure starts the second one. A job reclaimed after a crash
+during its provider call ends with `PROVIDER_UNAVAILABLE`, because that call may
+already have been paid for. The
 forwarded end-user bearer JWT is held only in process memory and is never a job
 field; a reclaimed job without that context fails closed with
 `AUTHORIZATION_CONTEXT_LOST`. Request-time and pre-attempt Care checks use the
@@ -609,11 +618,11 @@ Indexes:
 ```javascript
 db.journal_analysis_results.createIndex({ analysisId: 1 }, { unique: true });
 db.journal_analysis_results.createIndex({
+  userId: 1,
   entryId: 1,
-  journalRevision: -1,
+  journalRevision: 1,
   createdAt: -1,
 });
-db.journal_analysis_results.createIndex({ userId: 1, createdAt: -1 });
 db.journal_analysis_results.createIndex({ jobId: 1 }, { unique: true });
 ```
 
@@ -623,7 +632,9 @@ optional; confidence is model-reported and not clinical. `suggestedAction` must
 be one of the allow-listed navigation actions and cannot directly change Care
 state. Never persist raw provider responses or hidden reasoning/chain-of-thought,
 including temporary debugging copies. Each result is bound to one exact journal
-revision and is deleted with that revision.
+revision and is deleted with that revision. Journal deletion writes the tombstone
+and removes jobs, then results, in one transaction, and a worker that finishes
+after its job was removed deletes the result it just stored.
 
 Migration `005_exact_revision_analysis.cjs` creates both collections and their
 unique/claim/source indexes. Migration
@@ -942,6 +953,13 @@ changed, pending, or failed command reuse is rejected. Archive is a timestamp,
 not deletion: historical runs and exports remain available, while selection for
 a new run is blocked. Aggregate exports exclude cases, normalized outputs,
 provider errors that contain payloads, credentials, journals, and personal data.
+
+`activeRunCount` on a governed dataset blocks its archive while an administrator
+run is active. At startup and then hourly, while
+`JOURNAL_AI_BENCHMARK_ENABLED=true`, the service checks every dataset with a
+claim: its runs that are still `RUNNING` six hours after they started become
+`FAILED` with `EXECUTION_FAILED`, and the count drops by that number in the same
+transaction, so a restart cannot lock the dataset.
 
 ## Retention and encryption
 

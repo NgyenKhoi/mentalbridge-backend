@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { EXACT_REVISION_PROMPT_VERSION } from "../prompts/exact-revision.js";
 import {
   BENCHMARK_RUBRIC_SHA256,
   BENCHMARK_RUBRIC_VERSION,
@@ -68,6 +69,7 @@ class MemoryStore implements BenchmarkAdministrationStore {
   ]);
   readonly datasets = new Map<string, GovernedDataset>();
   readonly runs = new Map<string, GovernedBenchmarkRun>();
+  readonly recoveries: Date[] = [];
   readonly commands = new Map<
     string,
     {
@@ -163,6 +165,11 @@ class MemoryStore implements BenchmarkAdministrationStore {
     return Promise.resolve();
   }
 
+  recoverStaleRuns(startedBefore: Date) {
+    this.recoveries.push(startedBefore);
+    return Promise.resolve();
+  }
+
   listRuns() {
     return Promise.resolve([...this.runs.values()]);
   }
@@ -231,13 +238,16 @@ class RecordingExecutor implements BenchmarkAdministrationExecutor {
   }
 }
 
-const createService = () => {
+const createService = (BENCHMARK_ENABLED = true) => {
   const store = new MemoryStore();
   const executor = new RecordingExecutor();
   return {
     store,
     executor,
-    service: new BenchmarkAdministrationService(store, executor),
+    service: new BenchmarkAdministrationService(store, executor, {
+      LOG_LEVEL: "silent",
+      BENCHMARK_ENABLED,
+    } as ServiceConfiguration),
   };
 };
 
@@ -299,6 +309,7 @@ void test("accepts a slow run immediately, pins the rubric and replays one autho
   assert.equal(first.status, "RUNNING");
   assert.deepEqual(replay, first);
   assert.equal(executor.calls, 1);
+  assert.equal(first.promptVersion, EXACT_REVISION_PROMPT_VERSION);
   assert.equal(first.rubricVersion, BENCHMARK_RUBRIC_VERSION);
   assert.equal(first.rubricSha256, BENCHMARK_RUBRIC_SHA256);
   assert.equal(store.runs.size, 1);
@@ -376,4 +387,51 @@ void test("rejects a changed run payload under the same command key", async () =
     ConflictException,
   );
   executor.release();
+});
+
+void test("keeps the process alive when the store fails after a background run fails", async () => {
+  const { service, store, executor } = createService();
+  await service.create(request, randomUUID(), datasetBody);
+  executor.run = () => Promise.reject(new Error("mongo unavailable"));
+  store.markRunFailed = () => Promise.reject(new Error("mongo unavailable"));
+  let releases = 0;
+  store.releaseDatasetRun = () => {
+    releases += 1;
+    return Promise.reject(new Error("mongo unavailable"));
+  };
+  const unhandled: unknown[] = [];
+  const record = (error: unknown) => unhandled.push(error);
+  process.on("unhandledRejection", record);
+  try {
+    await service.run(request, randomUUID(), {
+      datasetId: datasetBody.datasetId,
+      datasetVersion: datasetBody.version,
+      provider: "GEMINI",
+      model: "approved-model",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  } finally {
+    process.off("unhandledRejection", record);
+  }
+
+  assert.deepEqual(unhandled, []);
+  assert.equal(releases, 1);
+});
+
+void test("leaves run recovery to instances with benchmarks enabled", () => {
+  const { service, store } = createService(false);
+  service.onModuleInit();
+  service.onApplicationShutdown();
+
+  assert.equal(store.recoveries.length, 0);
+});
+
+void test("recovers only runs older than any live run at startup", () => {
+  const { service, store } = createService();
+  service.onModuleInit();
+  service.onApplicationShutdown();
+
+  assert.equal(store.recoveries.length, 1);
+  const age = Date.now() - (store.recoveries[0]?.getTime() ?? 0);
+  assert.ok(age >= 6 * 60 * 60_000 && age < 6 * 60 * 60_000 + 5_000);
 });

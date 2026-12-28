@@ -1,4 +1,7 @@
-import { aiConsentAuthorizationsFixture } from "./consent.fixture.js";
+import {
+  aiConsentAuthorizationsFixture,
+  pausedRead,
+} from "./consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Server } from "node:http";
@@ -10,6 +13,10 @@ import request from "supertest";
 
 import { createApplication } from "../application.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import {
+  RoutedExactRevisionProvider,
+  type ExactRevisionProvider,
+} from "../llm-providers/llm-providers.js";
 import type { ConsentClient } from "./analysis.js";
 
 const require = createRequire(import.meta.url);
@@ -126,9 +133,18 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
       );
     },
   };
+  const routed = new RoutedExactRevisionProvider(configuration);
+  let paused: ReturnType<typeof pausedRead> | undefined;
+  const provider: ExactRevisionProvider = {
+    analyze: async (text, route) => {
+      await paused?.wait();
+      return routed.analyze(text, route);
+    },
+  };
   const app = await createApplication(configuration, {
     readinessProbe: { check: () => Promise.resolve() },
     analysis: {
+      provider,
       consentClient: consent,
       entitlementClient: {
         current: () =>
@@ -204,6 +220,14 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
       (completed.body as { result?: { provider?: unknown } }).result?.provider,
       "DETERMINISTIC_FAKE",
     );
+    const analysisState = async (id: string) => {
+      const response = await request(server)
+        .get(`/api/v1/journals/${id}`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .expect(200);
+      return (response.body as { analysisState: string }).analysisState;
+    };
+    assert.equal(await analysisState(journalId), "current");
     // denied 1; accepted 2 (pre-read + post-read); worker 3 (pre-read, post-read, pre-provider); replay 0-1.
     assert.ok(forwardedTokens.length >= 6 && forwardedTokens.length <= 7);
     assert.ok(forwardedTokens.every((token) => token === ownerToken));
@@ -243,6 +267,77 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
         .countDocuments({ jobId }),
       0,
     );
+
+    const interrupted = await request(server)
+      .post("/api/v1/journals")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-journal-create-002")
+      .send({
+        clientEntryId: "44444444-4444-4444-8444-444444444444",
+        occurredAt: "2026-09-17T08:00:00.000Z",
+        content: { text: "synthetic entry deleted during analysis" },
+        mood: "OKAY",
+      })
+      .expect(201);
+    const interruptedId = String((interrupted.body as { id: unknown }).id);
+    paused = pausedRead();
+    await request(server)
+      .post(`/api/v1/journals/${interruptedId}/revisions/1/analysis-jobs`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-job-command-0002")
+      .expect(202);
+    await paused.started;
+    await request(server)
+      .delete(`/api/v1/journals/${interruptedId}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-journal-delete-02")
+      .expect(200);
+    paused.resume();
+    paused = undefined;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(
+      await database
+        .collection("journal_analysis_results")
+        .countDocuments({ entryId: interruptedId }),
+      0,
+    );
+
+    const moved = await request(server)
+      .post("/api/v1/journals")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-journal-create-003")
+      .send({
+        clientEntryId: "55555555-5555-4555-8555-555555555555",
+        occurredAt: "2026-09-18T08:00:00.000Z",
+        content: { text: "synthetic entry edited during analysis" },
+        mood: "OKAY",
+      })
+      .expect(201);
+    const movedId = String((moved.body as { id: unknown }).id);
+    paused = pausedRead();
+    await request(server)
+      .post(`/api/v1/journals/${movedId}/revisions/1/analysis-jobs`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-job-command-0003")
+      .expect(202);
+    await paused.started;
+    await request(server)
+      .patch(`/api/v1/journals/${movedId}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-journal-revise-01")
+      .set("If-Match-Revision", "1")
+      .send({ content: { text: "synthetic edited entry" } })
+      .expect(200);
+    paused.resume();
+    paused = undefined;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(
+      await database
+        .collection("journal_analysis_results")
+        .countDocuments({ entryId: movedId }),
+      1,
+    );
+    assert.equal(await analysisState(movedId), "not_requested");
   } finally {
     await app.close();
     await client.close();

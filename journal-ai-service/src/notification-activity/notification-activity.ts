@@ -25,14 +25,18 @@ import { z } from "zod";
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 import { Public } from "../security/public.decorator.js";
-import { calculateEmotionStreak } from "../emotion-check-ins/emotion-progress.js";
+import { localDateFormatter } from "../emotion-check-ins/emotion-check-in.js";
+import {
+  calculateEmotionStreak,
+  localDateOrdinal,
+} from "../emotion-check-ins/emotion-progress.js";
 
 const REPOSITORY = "NOTIFICATION_ACTIVITY_REPOSITORY";
 const CLOCK = "NOTIFICATION_ACTIVITY_CLOCK";
 
 interface JournalActivityRow {
   readonly ownerAccountId: string;
-  readonly occurredAt: Date;
+  readonly cursor: { readonly sortOccurredAt: Date };
   readonly deleted: boolean;
 }
 
@@ -88,61 +92,6 @@ const owner = (request: AuthenticatedRequest): string => {
   return accountId;
 };
 
-const localDateAt = (instant: Date, timezone: string): string => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(instant);
-  const part = (type: Intl.DateTimeFormatPartTypes): string => {
-    const value = parts.find((candidate) => candidate.type === type)?.value;
-    if (!value) throw new BadRequestException();
-    return value;
-  };
-  return `${part("year")}-${part("month")}-${part("day")}`;
-};
-
-const ordinal = (localDate: string): number => {
-  const [year, month, day] = localDate.split("-").map(Number);
-  if (year === undefined || month === undefined || day === undefined)
-    throw new BadRequestException();
-  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
-};
-
-export const factualStreak = (
-  dates: readonly string[],
-  asOfLocalDate: string,
-): {
-  completedToday: boolean;
-  currentStreak: number;
-  longestStreak: number;
-} => {
-  const asOfOrdinal = ordinal(asOfLocalDate);
-  const active = new Set(
-    dates.filter((date) => date <= asOfLocalDate).map(ordinal),
-  );
-  let currentStreak = 0;
-  let current = active.has(asOfOrdinal) ? asOfOrdinal : asOfOrdinal - 1;
-  while (active.has(current)) {
-    currentStreak += 1;
-    current -= 1;
-  }
-  let longestStreak = 0;
-  let run = 0;
-  let previous: number | undefined;
-  for (const dateOrdinal of [...active].sort((left, right) => left - right)) {
-    run = previous !== undefined && dateOrdinal === previous + 1 ? run + 1 : 1;
-    longestStreak = Math.max(longestStreak, run);
-    previous = dateOrdinal;
-  }
-  return {
-    completedToday: active.has(asOfOrdinal),
-    currentStreak,
-    longestStreak,
-  };
-};
-
 const ACHIEVEMENT_STREAK_THRESHOLDS = [3, 7] as const;
 
 export const factualAchievementActivity = (
@@ -168,7 +117,7 @@ export const factualAchievementActivity = (
   let longestStreak = 0;
   let previous: number | undefined;
   for (const [localDate, occurredAt] of ordered) {
-    const dateOrdinal = ordinal(localDate);
+    const dateOrdinal = localDateOrdinal(localDate);
     run = previous !== undefined && dateOrdinal === previous + 1 ? run + 1 : 1;
     longestStreak = Math.max(longestStreak, run);
     for (const threshold of ACHIEVEMENT_STREAK_THRESHOLDS) {
@@ -232,7 +181,11 @@ export class MongoNotificationActivityRepository
       const [journals, emotions] = await Promise.all([
         this.journals
           .find({ ownerAccountId, deleted: false })
-          .project<{ occurredAt: Date }>({ _id: 0, occurredAt: 1 })
+          .project<Pick<JournalActivityRow, "cursor">>({
+            _id: 0,
+            "cursor.sortOccurredAt": 1,
+          })
+          .sort({ "cursor.sortOccurredAt": -1 })
           .toArray(),
         this.emotions
           .find({ ownerAccountId, deleted: false })
@@ -244,7 +197,7 @@ export class MongoNotificationActivityRepository
           .toArray(),
       ]);
       return {
-        journalOccurredAt: journals.map((row) => row.occurredAt),
+        journalOccurredAt: journals.map((row) => row.cursor.sortOccurredAt),
         emotionActivity: emotions.map((row) => ({
           localDate: row.localDate,
           occurredAt: row.createdAt,
@@ -311,25 +264,26 @@ export class NotificationActivityService {
     const parsedTimezone = timezoneSchema.safeParse(timezone);
     if (!parsedTimezone.success) throw new BadRequestException();
     const now = this.clock.now();
-    const asOfLocalDate = localDateAt(now, parsedTimezone.data);
+    const toLocalDate = localDateFormatter(parsedTimezone.data);
+    const asOfLocalDate = toLocalDate(now);
     const [snapshot, firstCompanionMessageAt] = await Promise.all([
       this.repository.snapshot(ownerAccountId),
       includeCompanion
         ? this.repository.firstCompanionMessageAt(ownerAccountId)
         : null,
     ]);
-    const journalDates = snapshot.journalOccurredAt.map((occurredAt) =>
-      localDateAt(occurredAt, parsedTimezone.data),
-    );
     const journalActivity = snapshot.journalOccurredAt.map((occurredAt) => ({
-      localDate: localDateAt(occurredAt, parsedTimezone.data),
+      localDate: toLocalDate(occurredAt),
       occurredAt,
     }));
     const emotionDates = snapshot.emotionActivity.map((item) => item.localDate);
     return {
       asOfLocalDate,
       timezone: parsedTimezone.data,
-      journal: factualStreak(journalDates, asOfLocalDate),
+      journal: calculateEmotionStreak(
+        journalActivity.map((item) => item.localDate),
+        asOfLocalDate,
+      ),
       emotionCheckIn: calculateEmotionStreak(emotionDates, asOfLocalDate),
       achievementFacts: {
         ownerAccountId,

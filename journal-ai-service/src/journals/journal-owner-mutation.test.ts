@@ -53,6 +53,7 @@ class OwnerScopedStore implements JournalStore {
     expected: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ) {
     const entry = this.owned(owner, id);
@@ -62,6 +63,7 @@ class OwnerScopedStore implements JournalStore {
     entry.currentRevision += 1;
     entry.revisions.push(revision);
     entry.tags = tags;
+    entry.analysisState = analysisState;
     entry.commands.push(command);
     return Promise.resolve(entry);
   }

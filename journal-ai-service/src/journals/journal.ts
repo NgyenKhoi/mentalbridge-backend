@@ -21,7 +21,13 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import type { DynamicModule, OnApplicationShutdown } from "@nestjs/common";
-import { Binary, MongoClient, type Collection, type Filter } from "mongodb";
+import {
+  type ClientSession,
+  Binary,
+  MongoClient,
+  type Collection,
+  type Filter,
+} from "mongodb";
 import {
   createCipheriv,
   createDecipheriv,
@@ -115,8 +121,10 @@ export interface JournalStore {
     expectedRevision: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ): Promise<Entry | null>;
+  /** Also deletes every dependent analysis, in the same transaction. */
   tombstone(
     owner: string,
     id: string,
@@ -349,14 +357,16 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
     ownerAccountId: string;
     journalId: string;
   }>;
-  private readonly analysisResults: Collection<{ jobId: string }>;
+  private readonly analysisResults: Collection<{
+    userId: string;
+    entryId: string;
+  }>;
   private readonly longitudinalAnalysisJobs: Collection<{
     _id: string;
     ownerAccountId: string;
     sourceJournalRevisions: { journalId: string }[];
   }>;
   private readonly longitudinalAnalysisResults: Collection<{
-    jobId: string;
     userId: string;
     sourceJournalRevisions: { journalId: string }[];
   }>;
@@ -372,9 +382,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
       ownerAccountId: string;
       journalId: string;
     }>("analysis_jobs");
-    this.analysisResults = database.collection<{ jobId: string }>(
-      "journal_analysis_results",
-    );
+    this.analysisResults = database.collection("journal_analysis_results");
     this.longitudinalAnalysisJobs = database.collection(
       "longitudinal_analysis_jobs",
     );
@@ -445,6 +453,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
         deleted: false,
         ...cursorFilter,
       })
+      .project<Entry>({ revisions: { $slice: -1 } })
       .sort({
         "cursor.sortOccurredAt": -1,
         "cursor.sortCreatedAt": -1,
@@ -461,6 +470,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
     expectedRevision: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ) {
     return (await this.entries()).findOneAndUpdate(
@@ -472,7 +482,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
         "commands.keyHash": { $ne: command.keyHash },
       },
       {
-        $set: { tags, updatedAt: command.recordedAt, analysisState: "stale" },
+        $set: { tags, updatedAt: command.recordedAt, analysisState },
         $inc: { currentRevision: 1 },
         $push: {
           revisions: revision,
@@ -488,58 +498,57 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
     deletedAt: Date,
     command: MutationCommand,
   ) {
-    return (await this.entries()).findOneAndUpdate(
-      {
-        _id: id,
-        ownerAccountId,
-        deleted: false,
-        "commands.keyHash": { $ne: command.keyHash },
-      },
-      {
-        $set: {
-          deleted: true,
-          deletedAt,
-          deletedBy: ownerAccountId,
-          tombstoneReason: "owner_deleted",
-          updatedAt: deletedAt,
-        },
-        $push: { commands: command },
-      },
-      { returnDocument: "after" },
+    const entries = await this.entries();
+    return this.client.withSession((session) =>
+      session.withTransaction(async () => {
+        const deleted = await entries.findOneAndUpdate(
+          {
+            _id: id,
+            ownerAccountId,
+            deleted: false,
+            "commands.keyHash": { $ne: command.keyHash },
+          },
+          {
+            $set: {
+              deleted: true,
+              deletedAt,
+              deletedBy: ownerAccountId,
+              tombstoneReason: "owner_deleted",
+              updatedAt: deletedAt,
+            },
+            $push: { commands: command },
+          },
+          { returnDocument: "after", session },
+        );
+        if (deleted) await this.deleteAnalyses(ownerAccountId, id, session);
+        return deleted;
+      }),
     );
   }
-  async deleteAnalyses(ownerAccountId: string, id: string) {
+  async deleteAnalyses(
+    ownerAccountId: string,
+    id: string,
+    session?: ClientSession,
+  ) {
     await this.entries();
-    const jobs = await this.analysisJobs
-      .find({ ownerAccountId, journalId: id })
-      .project<{ _id: string }>({ _id: 1 })
-      .toArray();
-    if (jobs.length > 0)
-      await this.analysisResults.deleteMany({
-        jobId: { $in: jobs.map((job) => job._id) },
-      });
-    await this.analysisJobs.deleteMany({ ownerAccountId, journalId: id });
-    const longitudinalJobs = await this.longitudinalAnalysisJobs
-      .find({
-        ownerAccountId,
-        "sourceJournalRevisions.journalId": id,
-      })
-      .project<{ _id: string }>({ _id: 1 })
-      .toArray();
-    const longitudinalJobIds = longitudinalJobs.map((job) => job._id);
-    await this.longitudinalAnalysisResults.deleteMany({
-      userId: ownerAccountId,
-      $or: [
-        { "sourceJournalRevisions.journalId": id },
-        ...(longitudinalJobIds.length === 0
-          ? []
-          : [{ jobId: { $in: longitudinalJobIds } }]),
-      ],
-    });
-    await this.longitudinalAnalysisJobs.deleteMany({
-      ownerAccountId,
-      "sourceJournalRevisions.journalId": id,
-    });
+    const options = session ? { session } : {};
+    // Jobs go first: a result stored after this finds no job and removes itself.
+    await this.analysisJobs.deleteMany(
+      { ownerAccountId, journalId: id },
+      options,
+    );
+    await this.analysisResults.deleteMany(
+      { userId: ownerAccountId, entryId: id },
+      options,
+    );
+    await this.longitudinalAnalysisJobs.deleteMany(
+      { ownerAccountId, "sourceJournalRevisions.journalId": id },
+      options,
+    );
+    await this.longitudinalAnalysisResults.deleteMany(
+      { userId: ownerAccountId, "sourceJournalRevisions.journalId": id },
+      options,
+    );
   }
 }
 
@@ -624,7 +633,8 @@ export class JournalService {
     };
   }
   private replayEntry(entry: Entry, command: MutationCommand) {
-    if (command.response?.kind !== "entry") throw new ConflictException();
+    if (entry.deleted || command.response?.kind !== "entry")
+      throw new ConflictException();
     return this.output(
       entry,
       command.response.revision,
@@ -848,19 +858,22 @@ export class JournalService {
       contentHash: this.encryption.contentHash(text),
       analysisInvalidatedAt: now,
     };
+    const analysisState =
+      entry.analysisState === "not_requested" ? "not_requested" : "stale";
     const updated = await this.store.revise(
       ownerAccountId,
       id,
       expectedRevision,
       revision,
       tags,
+      analysisState,
       {
         ...command,
         response: {
           kind: "entry",
           revision: nextRevision,
           tags,
-          analysisState: "stale",
+          analysisState,
         },
       },
     );
@@ -882,7 +895,11 @@ export class JournalService {
       await this.store.deleteAnalyses(ownerAccountId, id);
       return this.replayTombstone(entry, replay);
     }
-    if (entry.deleted) throw new NotFoundException();
+    if (entry.deleted) {
+      // Tombstones written before deletion was transactional may have leftovers.
+      await this.store.deleteAnalyses(ownerAccountId, id);
+      throw new NotFoundException();
+    }
     const updated = await this.store.tombstone(
       ownerAccountId,
       id,
@@ -898,7 +915,6 @@ export class JournalService {
       }
       throw new NotFoundException();
     }
-    await this.store.deleteAnalyses(ownerAccountId, id);
     return this.replayTombstone(updated, {
       ...command,
       response: { kind: "tombstone" },

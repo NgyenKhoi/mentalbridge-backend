@@ -220,11 +220,13 @@ export interface AnalysisRepository {
     now: Date,
     leaseExpiresAt: Date,
     jobId?: string,
+    activeJobIds?: readonly string[],
   ): Promise<AnalysisJob | null>;
   beginAttempt(
     jobId: string,
     workerId: string,
     now: Date,
+    leaseExpiresAt: Date,
   ): Promise<AnalysisJob | null>;
   assignRoute(
     jobId: string,
@@ -475,10 +477,11 @@ export class MongoAnalysisRepository
     now: Date,
     leaseExpiresAt: Date,
     jobId?: string,
+    activeJobIds: readonly string[] = [],
   ) {
     await this.connect();
     const filter: Filter<AnalysisJob> = {
-      ...(jobId ? { _id: jobId } : {}),
+      _id: { ...(jobId ? { $eq: jobId } : {}), $nin: [...activeJobIds] },
       $or: [
         { status: "QUEUED", nextAttemptAt: { $lte: now } },
         { status: "RUNNING", leaseExpiresAt: { $lte: now } },
@@ -498,7 +501,12 @@ export class MongoAnalysisRepository
     );
   }
 
-  async beginAttempt(jobId: string, workerId: string, now: Date) {
+  async beginAttempt(
+    jobId: string,
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+  ) {
     await this.connect();
     return this.jobs.findOneAndUpdate(
       {
@@ -507,7 +515,7 @@ export class MongoAnalysisRepository
         leaseOwner: workerId,
         attemptCount: { $lt: 2 },
       },
-      { $inc: { attemptCount: 1 }, $set: { updatedAt: now } },
+      { $inc: { attemptCount: 1 }, $set: { leaseExpiresAt, updatedAt: now } },
       { returnDocument: "after" },
     );
   }
@@ -581,7 +589,7 @@ export class MongoAnalysisRepository
     } catch (error) {
       if ((error as { code?: number }).code !== 11_000) throw error;
     }
-    await this.jobs.updateOne(
+    const completed = await this.jobs.updateOne(
       { _id: job._id, status: "RUNNING", leaseOwner: workerId },
       {
         $set: {
@@ -593,6 +601,19 @@ export class MongoAnalysisRepository
           completedAt: now,
         },
       },
+    );
+    if (completed.matchedCount === 0) {
+      await this.results.deleteOne({ _id: result._id });
+      return;
+    }
+    await this.journals.updateOne(
+      {
+        _id: result.entryId,
+        ownerAccountId: result.userId,
+        deleted: false,
+        currentRevision: result.journalRevision,
+      },
+      { $set: { analysisState: "current" } },
     );
   }
 
@@ -671,7 +692,8 @@ export class CareConsentClient implements ConsentClient {
 
 @Injectable()
 export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
-  private readonly workerId = randomUUID();
+  private readonly activeJobIds = new Set<string>();
+  private readonly retryableJobIds = new Set<string>();
   private readonly authorization = new Map<
     string,
     { bearer: string; correlationId: string; expiresAt: number }
@@ -718,19 +740,34 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
 
   async run(jobId?: string): Promise<void> {
     this.purgeExpiredAuthorization();
+    const leaseOwner = randomUUID();
     const now = new Date();
     const job = await this.repository.claim(
-      this.workerId,
+      leaseOwner,
       now,
-      new Date(now.getTime() + this.configuration.ANALYSIS_LEASE_MS),
+      this.leaseExpiry(now),
       jobId,
+      [...this.activeJobIds],
     );
     if (!job) return;
+    this.activeJobIds.add(job._id);
+    try {
+      await this.execute(job, leaseOwner);
+    } finally {
+      this.activeJobIds.delete(job._id);
+    }
+  }
+
+  private leaseExpiry(now: Date): Date {
+    return new Date(now.getTime() + this.configuration.ANALYSIS_LEASE_MS);
+  }
+
+  private async execute(job: AnalysisJob, leaseOwner: string): Promise<void> {
     const recoveredResult = await this.repository.findResult(job._id);
     if (recoveredResult) {
       await this.repository.succeed(
         job,
-        this.workerId,
+        leaseOwner,
         recoveredResult,
         new Date(),
       );
@@ -739,12 +776,17 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
     }
     const context = this.authorization.get(job._id);
     if (!context) {
-      await this.finishFailure(job, "AUTHORIZATION_CONTEXT_LOST");
+      await this.finishFailure(job, leaseOwner, "AUTHORIZATION_CONTEXT_LOST");
+      return;
+    }
+    // An attempt without a recorded retryable failure may have been paid for.
+    if (job.attemptCount > 0 && !this.retryableJobIds.has(job._id)) {
+      await this.finishFailure(job, leaseOwner, "PROVIDER_UNAVAILABLE");
       return;
     }
     const denial = await this.contextDenial(context);
     if (denial) {
-      await this.finishFailure(job, denial);
+      await this.finishFailure(job, leaseOwner, denial);
       return;
     }
     const latest: { denial: AnalysisTerminalReason | null } = { denial: null };
@@ -758,12 +800,17 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
       },
     );
     if (source.state === "UNAUTHORIZED") {
-      await this.finishFailure(job, latest.denial ?? "CONSENT_REQUIRED");
+      await this.finishFailure(
+        job,
+        leaseOwner,
+        latest.denial ?? "CONSENT_REQUIRED",
+      );
       return;
     }
     if (source.state !== "CURRENT" || !source.text) {
       await this.finishFailure(
         job,
+        leaseOwner,
         source.state === "DELETED" ? "JOURNAL_DELETED" : "REVISION_STALE",
       );
       return;
@@ -776,47 +823,50 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
       );
       candidateRoute = this.router.route(entitlement);
     } catch {
-      await this.finishFailure(job, "ENTITLEMENT_UNAVAILABLE");
+      await this.finishFailure(job, leaseOwner, "ENTITLEMENT_UNAVAILABLE");
       return;
     }
     let routedJob = job;
     if (job.route) {
       if (!sameProviderRoute(job.route, candidateRoute)) {
-        await this.finishFailure(job, "ENTITLEMENT_CHANGED");
+        await this.finishFailure(job, leaseOwner, "ENTITLEMENT_CHANGED");
         return;
       }
     } else {
       const assigned = await this.repository.assignRoute(
         job._id,
-        this.workerId,
+        leaseOwner,
         candidateRoute,
         new Date(),
       );
       if (!assigned) {
-        await this.finishFailure(job, "INTERNAL_ERROR");
+        await this.finishFailure(job, leaseOwner, "INTERNAL_ERROR");
         return;
       }
       routedJob = assigned;
     }
     const route = routedJob.route;
     if (!route) {
-      await this.finishFailure(routedJob, "INTERNAL_ERROR");
-      return;
-    }
-    const activeJob = await this.repository.beginAttempt(
-      routedJob._id,
-      this.workerId,
-      new Date(),
-    );
-    if (!activeJob) {
-      await this.finishFailure(job, "PROVIDER_UNAVAILABLE");
+      await this.finishFailure(routedJob, leaseOwner, "INTERNAL_ERROR");
       return;
     }
     const finalDenial = await this.contextDenial(context);
     if (finalDenial) {
-      await this.finishFailure(activeJob, finalDenial);
+      await this.finishFailure(routedJob, leaseOwner, finalDenial);
       return;
     }
+    const attemptAt = new Date();
+    const activeJob = await this.repository.beginAttempt(
+      routedJob._id,
+      leaseOwner,
+      attemptAt,
+      this.leaseExpiry(attemptAt),
+    );
+    if (!activeJob) {
+      await this.finishFailure(job, leaseOwner, "PROVIDER_UNAVAILABLE");
+      return;
+    }
+    this.retryableJobIds.delete(job._id);
     try {
       const analysis = await this.withTimeout(
         this.provider.analyze(source.text, route),
@@ -832,14 +882,18 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
             code: issue.code,
           })),
         });
-        await this.finishFailure(activeJob, "INVALID_PROVIDER_RESULT");
+        await this.finishFailure(
+          activeJob,
+          leaseOwner,
+          "INVALID_PROVIDER_RESULT",
+        );
         return;
       }
       const completedAt = new Date();
       const analysisId = randomUUID();
       await this.repository.succeed(
         activeJob,
-        this.workerId,
+        leaseOwner,
         {
           _id: analysisId,
           analysisId,
@@ -884,14 +938,17 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
         ...failure.diagnostics,
       });
       if (failure.kind === "RETRYABLE" && activeJob.attemptCount < 2) {
-        await this.repository.requeue(activeJob._id, this.workerId, new Date());
-        queueMicrotask(() => {
+        this.retryableJobIds.add(activeJob._id);
+        await this.repository.requeue(activeJob._id, leaseOwner, new Date());
+        // Runs after this claim has left activeJobIds; a microtask would not.
+        setImmediate(() => {
           void this.runSafely(activeJob._id);
         });
         return;
       }
       await this.finishFailure(
         activeJob,
+        leaseOwner,
         failure.reason === "TIMEOUT"
           ? "PROVIDER_TIMEOUT"
           : failure.reason === "INVALID_RESULT"
@@ -956,10 +1013,12 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
 
   private async finishFailure(
     job: AnalysisJob,
+    leaseOwner: string,
     reason: AnalysisTerminalReason,
   ): Promise<void> {
-    await this.repository.fail(job._id, this.workerId, reason, new Date());
+    await this.repository.fail(job._id, leaseOwner, reason, new Date());
     this.authorization.delete(job._id);
+    this.retryableJobIds.delete(job._id);
   }
 }
 

@@ -18,13 +18,17 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
   type DynamicModule,
+  type OnApplicationShutdown,
   type OnModuleDestroy,
+  type OnModuleInit,
   type Provider,
 } from "@nestjs/common";
 import { MongoClient, type Collection } from "mongodb";
 import { z } from "zod";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { createLogger } from "../observability/logger.js";
+import { EXACT_REVISION_PROMPT_VERSION } from "../prompts/exact-revision.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 import {
   BenchmarkRunner,
@@ -39,6 +43,10 @@ import {
 
 const STORE = Symbol("BENCHMARK_ADMINISTRATION_STORE");
 const EXECUTOR = Symbol("BENCHMARK_ADMINISTRATION_EXECUTOR");
+
+// shortcut: age only, no liveness. 200 cases x 2 attempts x 30 s is 3.3 h, 5.3 h with 35 s retry waits; add a heartbeat before raising any of these.
+const STALE_RUN_MS = 6 * 60 * 60_000;
+const RECOVERY_INTERVAL_MS = 60 * 60_000;
 
 const identifier = z.string().regex(/^[A-Za-z0-9._-]{1,96}$/);
 const version = z.string().regex(/^[A-Za-z0-9._-]{1,32}$/);
@@ -153,6 +161,7 @@ export interface BenchmarkAdministrationStore {
     runId: string,
     classification: "EXECUTION_FAILED",
   ): Promise<void>;
+  recoverStaleRuns(startedBefore: Date): Promise<void>;
   listRuns(): Promise<GovernedBenchmarkRun[]>;
   findRun(runId: string): Promise<GovernedBenchmarkRun | null>;
   reserveCommand(command: CommandDocument): Promise<CommandDocument | null>;
@@ -347,6 +356,43 @@ export class MongoBenchmarkAdministrationStore
     );
   }
 
+  async recoverStaleRuns(startedBefore: Date): Promise<void> {
+    const claimed = await this.datasets
+      .find({ activeRunCount: { $gt: 0 } })
+      .project<Pick<DatasetDocument, "_id" | "datasetId" | "version">>({
+        datasetId: 1,
+        version: 1,
+      })
+      .toArray();
+    for (const { _id, datasetId, version } of claimed)
+      await this.client.withSession((session) =>
+        session.withTransaction(async () => {
+          const { modifiedCount } = await this.runs.updateMany(
+            {
+              datasetId,
+              datasetVersion: version,
+              status: "RUNNING",
+              startedAt: { $lt: startedBefore },
+            },
+            {
+              $set: {
+                status: "FAILED",
+                completedAt: new Date(),
+                failureClassification: "EXECUTION_FAILED",
+              },
+            },
+            { session },
+          );
+          if (modifiedCount > 0)
+            await this.datasets.updateOne(
+              { _id, activeRunCount: { $gte: modifiedCount } },
+              { $inc: { activeRunCount: -modifiedCount } },
+              { session },
+            );
+        }),
+      );
+  }
+
   async listRuns(): Promise<GovernedBenchmarkRun[]> {
     return this.runs.find().sort({ startedAt: -1 }).limit(100).toArray();
   }
@@ -447,11 +493,34 @@ export class ConfiguredBenchmarkAdministrationExecutor implements BenchmarkAdmin
 }
 
 @Injectable()
-export class BenchmarkAdministrationService {
+export class BenchmarkAdministrationService
+  implements OnModuleInit, OnApplicationShutdown
+{
+  private readonly logger;
+  private timer?: NodeJS.Timeout;
+
   constructor(
     private readonly store: BenchmarkAdministrationStore,
     private readonly executor: BenchmarkAdministrationExecutor,
-  ) {}
+    private readonly configuration: ServiceConfiguration,
+  ) {
+    this.logger = createLogger(configuration);
+  }
+
+  onModuleInit(): void {
+    if (!this.configuration.BENCHMARK_ENABLED) return;
+    const recover = () =>
+      void this.logFailure("benchmark_run_recovery_failed", () =>
+        this.store.recoverStaleRuns(new Date(Date.now() - STALE_RUN_MS)),
+      );
+    recover();
+    this.timer = setInterval(recover, RECOVERY_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  onApplicationShutdown(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
 
   async list(request: AdministrationRequest) {
     this.assertAdmin(request);
@@ -621,7 +690,7 @@ export class BenchmarkAdministrationService {
           datasetId: dataset.datasetId,
           datasetVersion: dataset.version,
           datasetSha256: dataset.sha256,
-          promptVersion: "exact-revision-v1",
+          promptVersion: EXACT_REVISION_PROMPT_VERSION,
           rubricVersion: BENCHMARK_RUBRIC_VERSION,
           rubricSha256: BENCHMARK_RUBRIC_SHA256,
           schemaVersion: 1,
@@ -673,9 +742,26 @@ export class BenchmarkAdministrationService {
     try {
       await this.executor.run(runId, dataset, provider, model);
     } catch {
-      await this.store.markRunFailed(runId, "EXECUTION_FAILED");
-    } finally {
-      await this.store.releaseDatasetRun(dataset.datasetId, dataset.version);
+      await this.logFailure("benchmark_run_mark_failed", () =>
+        this.store.markRunFailed(runId, "EXECUTION_FAILED"),
+      );
+    }
+    await this.logFailure("benchmark_dataset_release_failed", () =>
+      this.store.releaseDatasetRun(dataset.datasetId, dataset.version),
+    );
+  }
+
+  private async logFailure(
+    event: string,
+    action: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await action();
+    } catch (error) {
+      this.logger.error({
+        event,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
     }
   }
 
@@ -925,7 +1011,7 @@ export const registerBenchmarkAdministrationModule = (
       useFactory: (
         store: BenchmarkAdministrationStore,
         executor: BenchmarkAdministrationExecutor,
-      ) => new BenchmarkAdministrationService(store, executor),
+      ) => new BenchmarkAdministrationService(store, executor, configuration),
       inject: [STORE, EXECUTOR],
     },
   ];
