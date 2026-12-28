@@ -78,7 +78,11 @@ public class ConsultationBriefAiDraftService {
 				.param("fingerprint", fingerprint).param("sourceSet", SOURCE_SET_VERSION)
 				.param("now", Timestamp.from(now));
 		try { transactions.executeWithoutResult(status -> insert.update()); }
-		catch (DuplicateKeyException exception) { return replay(findByKey(userId, idempotencyKey), fingerprint); }
+		catch (DuplicateKeyException exception) {
+			var stored = findByKey(userId, idempotencyKey);
+			if (stored == null) throw exception;
+			return replay(stored, fingerprint);
+		}
 		worker.dispatch(jobId, userId, source, bearerToken, correlationId);
 		return view(jobId);
 	}

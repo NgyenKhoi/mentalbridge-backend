@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -97,6 +98,28 @@ class ConsultationBriefFirstWriteTests {
 			when(rows.single()).thenAnswer(ignored -> mapper.mapRow(row, 0));
 			return rows;
 		}).when(statement).query(any(RowMapper.class));
+		var worker = mock(ConsultationBriefAiDraftWorker.class);
+
+		var job = aiDrafts(worker).create(userId, "synthetic-token", UUID.randomUUID(), appointmentId, 0,
+				"synthetic-key-001");
+
+		assertThat(job.jobId()).isEqualTo(winner);
+		verifyNoInteractions(worker);
+	}
+
+	@Test
+	void duplicateThatIsNotTheIdempotencyKeyKeepsItsOriginalFailure() {
+		var none = mock(JdbcClient.MappedQuerySpec.class);
+		when(none.optional()).thenReturn(Optional.empty());
+		doAnswer(invocation -> none).when(statement).query(any(RowMapper.class));
+		var worker = mock(ConsultationBriefAiDraftWorker.class);
+
+		assertThatThrownBy(() -> aiDrafts(worker).create(userId, "synthetic-token", UUID.randomUUID(), appointmentId, 0,
+				"synthetic-key-002")).isInstanceOf(DuplicateKeyException.class);
+		verifyNoInteractions(worker);
+	}
+
+	private ConsultationBriefAiDraftService aiDrafts(ConsultationBriefAiDraftWorker worker) {
 		var briefs = mock(ConsultationBriefService.class);
 		when(briefs.aiDraftSource(any(), anyString(), any(), any(), anyLong(), any())).thenReturn(
 				new ConsultationBriefService.AiDraftSource(UUID.randomUUID(), appointmentId, 0, "Synthetic situation",
@@ -104,13 +127,7 @@ class ConsultationBriefFirstWriteTests {
 		var consents = mock(ConsentService.class);
 		when(consents.authorizeAiContextProcessing(userId)).thenReturn(new ConsentService.AiAuthorizationView(true,
 				"GRANTED", "AI_CONTEXT_PROCESSING", "ai-context-processing-capstone-v1", NOW));
-		var worker = mock(ConsultationBriefAiDraftWorker.class);
-		var service = new ConsultationBriefAiDraftService(briefs, consents, worker, jdbc, transactions,
+		return new ConsultationBriefAiDraftService(briefs, consents, worker, jdbc, transactions,
 				new ObjectMapper(), clock);
-
-		var job = service.create(userId, "synthetic-token", UUID.randomUUID(), appointmentId, 0, "synthetic-key-001");
-
-		assertThat(job.jobId()).isEqualTo(winner);
-		verifyNoInteractions(worker);
 	}
 }
