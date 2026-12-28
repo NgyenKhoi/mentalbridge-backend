@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -76,7 +77,9 @@ class CommunityAdminAuditProducerTests {
 		verify(outboxStmt).param(eq("payload"), payloadCaptor.capture());
 		verify(outboxStmt).param(eq("dedupKey"), dedupKeyCaptor.capture());
 
-		assertThat(dedupKeyCaptor.getValue()).isEqualTo("audit:moderation:" + caseId + ":2:REMOVE");
+		var actionId = ArgumentCaptor.forClass(Object.class);
+		verify(jdbc.sql("insert into community_moderation_action")).param(eq("id"), actionId.capture());
+		assertThat(dedupKeyCaptor.getValue()).isEqualTo("audit:moderation:" + actionId.getValue());
 
 		JsonNode json = objectMapper.readTree(payloadCaptor.getValue());
 		assertThat(json.path("eventId").asText()).isNotBlank();
@@ -283,6 +286,24 @@ class CommunityAdminAuditProducerTests {
 		verify(actionInsert).param("prior", "OWNER_DELETED");
 		verify(actionInsert).param("result", "OWNER_DELETED");
 		verify(outboxStmt).update();
+	}
+
+	@Test
+	void repeatedDecisionsOnAnUnchangedTargetEachKeepTheirOwnAuditKey() {
+		var caseId = UUID.randomUUID();
+		var postId = UUID.randomUUID();
+		var auditKeys = new ArrayList<String>();
+		for (var attempt = 0; attempt < 2; attempt++) {
+			var key = UUID.randomUUID().toString();
+			var outboxStmt = setupMocksForAction(UUID.randomUUID(), caseId, postId, UUID.randomUUID(),
+					UUID.randomUUID(), TargetType.POST, key, "ACTIVE");
+			service.act(UUID.randomUUID(), caseId, key,
+					new CreateModerationActionRequest(Action.NO_ACTION, "NO_VIOLATION"), UUID.randomUUID());
+			var dedupKey = ArgumentCaptor.forClass(String.class);
+			verify(outboxStmt).param(eq("dedupKey"), dedupKey.capture());
+			auditKeys.add(dedupKey.getValue());
+		}
+		assertThat(auditKeys).doesNotHaveDuplicates();
 	}
 
 	@Test

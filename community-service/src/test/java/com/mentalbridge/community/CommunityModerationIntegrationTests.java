@@ -244,6 +244,20 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
+	void repeatedDecisionsWithoutAVersionChangeEachQueueAnAuditEvent() throws Exception {
+		var postId = createPost();
+		report(postId, "SPAM", "moderation-audit-report-0001");
+		var caseId = jdbc.sql("select id from community_moderation_case").query(UUID.class).single();
+
+		act(caseId, "moderation-audit-action-0001", "NO_ACTION", "NO_VIOLATION");
+		act(caseId, "moderation-audit-action-0001", "NO_ACTION", "NO_VIOLATION");
+		act(caseId, "moderation-audit-action-0002", "NO_ACTION", "NO_VIOLATION");
+
+		assertThat(jdbc.sql("select count(*) from community_interaction_outbox where deduplication_key like 'audit:moderation:%'")
+				.query(Long.class).single()).isEqualTo(2);
+	}
+
+	@Test
 	void moderatorSensitiveWarningActionsAreAuditedIdempotentAndDoNotChangeVisibilityState() throws Exception {
 		var postId = createPost();
 		report(postId, "SEXUAL_OR_VIOLENT_CONTENT", "moderation-warning-report-0001");
