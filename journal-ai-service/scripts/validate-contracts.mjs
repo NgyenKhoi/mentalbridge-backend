@@ -202,7 +202,7 @@ const implementedResponses = new Map([
   ["GET /api/v1/admin/ai-benchmarks/datasets", new Set(["200", "401", "403"])],
   [
     "POST /api/v1/admin/ai-benchmarks/datasets",
-    new Set(["201", "400", "401", "403", "409"]),
+    new Set(["201", "400", "401", "403", "409", "413"]),
   ],
   [
     "GET /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
@@ -210,7 +210,7 @@ const implementedResponses = new Map([
   ],
   [
     "POST /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}",
-    new Set(["201", "400", "401", "403", "404", "409"]),
+    new Set(["201", "400", "401", "403", "404", "409", "413"]),
   ],
   [
     "POST /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}/archive",

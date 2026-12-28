@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import type { Server } from "node:http";
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ import {
   aiConsentAuthorizationsFixture,
   contextConsentClient,
 } from "./analysis/consent.fixture.js";
+import type { BenchmarkAdministrationStore } from "./benchmarks/benchmark-administration.js";
 import type { ChatRepository } from "./companion-chat/companion-chat.js";
 import {
   loadConfiguration,
@@ -124,6 +126,109 @@ void test("returns 404 for an unknown route", async () => {
         assert.equal(body.code, "RESOURCE_NOT_FOUND");
         assert.equal(typeof body.correlationId, "string");
       });
+  } finally {
+    await app.close();
+  }
+});
+
+void test("limits JSON bodies and accepts the largest contract-valid benchmark dataset", async () => {
+  const approvalReads: string[] = [];
+  const store = {
+    findPrivacyApproval: (approvalId: string) => {
+      approvalReads.push(approvalId);
+      return Promise.resolve(null);
+    },
+  } as unknown as BenchmarkAdministrationStore;
+  const app = await createApplication(
+    { ...testConfiguration, BENCHMARK_ENABLED: true },
+    { ...readyDependencies, benchmarkAdministration: { store } },
+  );
+  await app.init();
+  const adminToken = await new SignJWT({ roles: ["ADMIN"] })
+    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+    .setIssuer(testConfiguration.IDENTITY_JWT_ISSUER)
+    .setAudience(testConfiguration.IDENTITY_JWT_AUDIENCE)
+    .setSubject("11111111-1111-4111-8111-111111111111")
+    .setIssuedAt()
+    .setNotBefore("0s")
+    .setExpirationTime("5m")
+    .setJti("benchmark-admin")
+    .sign(testPrivateKey);
+  const code = (response: request.Response) =>
+    (response.body as { code?: unknown }).code;
+
+  try {
+    const server = app.getHttpServer() as unknown as Server;
+    for (const path of [
+      "/api/v1/journals",
+      "/api/v1/admin/ai-benchmarks/runs",
+    ]) {
+      const tooLarge = await request(server)
+        .post(path)
+        .send({ content: "x".repeat(150_000) });
+      assert.equal(tooLarge.status, 413);
+      assert.equal(code(tooLarge), "PAYLOAD_TOO_LARGE");
+    }
+
+    const cases = Array.from({ length: 200 }, (_, index) => ({
+      id: `synthetic-${String(index)}`,
+      text: "ộ".repeat(10_000),
+      acceptableSuggestedActions: ["NONE"],
+      requiredSignalTerms: ["tổng hợp"],
+      forbiddenClaims: [],
+    }));
+    const approvalId = "22222222-2222-4222-8222-222222222222";
+    const dataset = {
+      version: "v2",
+      description: "Synthetic size fixture",
+      cases,
+      privacyApproval: {
+        registry: "MB369_CURATED_REGISTRY",
+        approvalId,
+        approvedBy: "privacy-owner",
+        approvedAt: "2026-11-16T08:00:00.000Z",
+        contentSha256: createHash("sha256")
+          .update(JSON.stringify(cases))
+          .digest("hex"),
+      },
+    };
+    await request(server)
+      .post("/api/v1/admin/ai-benchmarks/datasets/governed/versions/v1")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .set("Idempotency-Key", "33333333-3333-4333-8333-333333333333")
+      .send(dataset)
+      .expect(403);
+    assert.deepEqual(approvalReads, [approvalId]);
+
+    const unapproved = await request(server)
+      .post("/api/v1/admin/ai-benchmarks/runs")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .set("Idempotency-Key", "44444444-4444-4444-8444-444444444444")
+      .send({
+        datasetId: "governed",
+        datasetVersion: "v1",
+        provider: "GEMINI",
+        model: "unapproved-model",
+      });
+    assert.equal(unapproved.status, 422);
+    assert.equal(code(unapproved), "UNPROCESSABLE_REQUEST");
+  } finally {
+    await app.close();
+  }
+});
+
+void test("an oversized Voice request keeps the Voice problem shape", async () => {
+  const app = await createApplication(testConfiguration, readyDependencies);
+  await app.init();
+  try {
+    const response = await request(app.getHttpServer() as unknown as Server)
+      .post("/api/v1/ai-companion/voice-sessions")
+      .send({ content: "x".repeat(150_000) })
+      .expect(503);
+    assert.equal(
+      (response.body as { code?: unknown }).code,
+      "PROVIDER_UNAVAILABLE",
+    );
   } finally {
     await app.close();
   }

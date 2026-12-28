@@ -73,6 +73,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
       tags: [AI benchmark administration]
   /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}:
     x-mentalbridge-status: implemented
@@ -118,6 +119,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
       tags: [AI benchmark administration]
   /api/v1/admin/ai-benchmarks/datasets/{datasetId}/versions/{version}/archive:
     x-mentalbridge-status: implemented
@@ -185,7 +187,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
-        "422": { $ref: "#/components/responses/BadRequest" }
+        "422": { $ref: "#/components/responses/UnprocessableRequest" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
       tags: [AI benchmark administration]
   /api/v1/admin/ai-benchmarks/runs/{runId}:
@@ -2349,6 +2351,18 @@ components:
             $ref: "#/components/schemas/Problem"
     Conflict:
       description: Idempotency conflict, duplicate mutation, or revision/history limit reached.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: The JSON body is over 8 MB. Every other JSON route in this service refuses bodies over 100 KB with the same problem, code PAYLOAD_TOO_LARGE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnprocessableRequest:
+      description: The provider model is not an approved benchmark candidate; code UNPROCESSABLE_REQUEST.
       content:
         application/problem+json:
           schema:
