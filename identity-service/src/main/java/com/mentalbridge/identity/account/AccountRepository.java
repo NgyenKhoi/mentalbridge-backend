@@ -41,8 +41,6 @@ public interface AccountRepository extends JpaRepository<AccountEntity, UUID>, J
 
 	long countByStatus(AccountStatus status);
 
-	long countByRole(RoleCode role);
-
 	long countByRoleAndStatusNot(RoleCode role, AccountStatus status);
 
 	@Query("""

@@ -150,7 +150,7 @@ $env:IDENTITY_DB_PASSWORD='<identity-password>'
 .\mvnw.cmd test
 ```
 
-The generated context test uses PostgreSQL, Kafka, and Redis Testcontainers and disables live Eureka registration.
+The generated context test uses PostgreSQL and Kafka Testcontainers and disables live Eureka registration.
 
 ## Runtime contract status
 
@@ -191,6 +191,6 @@ The implemented internal endpoint
 for an active account with a verified email and requires the dedicated service
 token. It is not a general account/profile read.
 
-Only OpenAPI paths marked `x-mentalbridge-status: implemented` have runtime handlers. They currently cover registration, email verification/resend, login, refresh, logout/logout-all, password recovery/reset/change, and current-account retrieval. Contract and provider tests compare this exact set with the Spring request mappings so an unavailable operation cannot silently become a frontend-facing 404.
+Only OpenAPI paths marked `x-mentalbridge-status: implemented` have runtime handlers. They currently cover registration, email verification/resend, login, refresh, logout/logout-all, password recovery/reset/change, current-account retrieval, account administration, administration audit, platform reports and schedules, retention governance, and product-journey metrics. Contract and provider tests compare this exact set with the Spring request mappings so an unavailable operation cannot silently become a frontend-facing 404.
 
-Account administration remains explicitly marked `planned`. Its forward schemas remain published for design coordination, but clients must not call it until a later Identity slice changes its status and supplies the matching implementation and tests.
+No operation is currently marked `planned`.

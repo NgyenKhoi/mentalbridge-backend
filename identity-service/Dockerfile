@@ -20,8 +20,7 @@ ENV SPRINGDOTENV_ENABLED=false
 WORKDIR /app
 
 RUN addgroup -S mentalbridge && adduser -S -G mentalbridge mentalbridge \
-    && mkdir -p /var/lib/mentalbridge/identity-verification \
-    && chown -R mentalbridge:mentalbridge /app /var/lib/mentalbridge
+    && chown -R mentalbridge:mentalbridge /app
 
 COPY --from=build --chown=mentalbridge:mentalbridge /workspace/target/identity-service-0.0.1-SNAPSHOT.jar /app/service.jar
 
