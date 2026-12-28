@@ -659,7 +659,7 @@ Assessment answer text must never be copied into outbox payloads, logs, errors, 
 | `CARE_SUPPORT_PLAN_COMPANION_PENDING_TTL` | No | Upper bound for one per-user provider request in flight; exceeds the HTTP deadline | `PT12S` |
 | `JOURNAL_AI_CONSULTATION_BRIEF_DRAFT_BASE_URL` | Local/demo only | Direct Journal/AI URL for optional ConsultationBrief suggestions | `http://localhost:3000` |
 | `JOURNAL_AI_CONSULTATION_BRIEF_DRAFT_CONNECT_TIMEOUT` | No | Bounded connection deadline for the asynchronous worker call | `PT0.5S` |
-| `JOURNAL_AI_CONSULTATION_BRIEF_DRAFT_READ_TIMEOUT` | No | Bounded provider response deadline; a timeout leaves the manual draft usable | `PT12S` |
+| `JOURNAL_AI_CONSULTATION_BRIEF_DRAFT_READ_TIMEOUT` | No | Bounded provider response deadline; a timeout leaves the manual draft usable | `PT8S` |
 | `CARE_DB_URL` | Yes | Care-owned PostgreSQL JDBC URL; production uses a TLS-capable connection | `jdbc:postgresql://localhost:5432/mentalbridge_care` |
 | `CARE_DB_USERNAME` | Yes | Care-owned PostgreSQL login | `mentalbridge_care` |
 | `CARE_DB_PASSWORD` | Yes | Care PostgreSQL password injected outside source control | `replace-with-a-local-secret` |
