@@ -10,6 +10,7 @@ import { ApplicationException } from '../../src/http/application.exception.js';
 import { MessageEncryptionService } from '../../src/messages/message-encryption.service.js';
 import type { MessageRepository } from '../../src/messages/message.repository.js';
 import { MessageService } from '../../src/messages/message.service.js';
+import type { StoredMessage } from '../../src/messages/message.types.js';
 import { createMetrics } from '../../src/observability/metrics.js';
 import type { PresenceService } from '../../src/presence/presence.service.js';
 import type { SocketCredentialService } from '../../src/security/socket-credential.service.js';
@@ -22,16 +23,29 @@ const configuration = testConfiguration('unused-public-key');
 describe('Realtime gateway commands', () => {
   const record = vi.fn<ConversationEvidence['record']>();
   const heartbeat = vi.fn<PresenceService['heartbeat']>();
+  const roomEmit = vi.fn<(event: string, payload: unknown) => void>();
+  let stored: StoredMessage | undefined;
   let gateway: RealtimeGateway;
   let socket: Parameters<RealtimeGateway['command']>[0];
 
   beforeEach(() => {
     record.mockReset().mockResolvedValue(undefined);
     heartbeat.mockReset().mockResolvedValue('connected');
+    roomEmit.mockReset();
+    stored = undefined;
     const metrics = createMetrics(configuration);
     const messages = new MessageService(
-      {} as MessageRepository,
-      { bind: () => Promise.resolve() } as unknown as ConversationRepository,
+      {
+        insert: (message: StoredMessage) => {
+          const duplicate = stored !== undefined;
+          stored ??= message;
+          return Promise.resolve({ message: stored, duplicate });
+        },
+      } as MessageRepository,
+      {
+        bind: () => Promise.resolve(),
+        recordMessage: () => Promise.resolve(),
+      } as unknown as ConversationRepository,
       new MessageEncryptionService(configuration),
       { check: () => Promise.resolve({}) } as unknown as ConversationEligibility,
       { record },
@@ -44,6 +58,7 @@ describe('Realtime gateway commands', () => {
       configuration,
       metrics,
     );
+    Object.assign(gateway, { server: { to: () => ({ emit: roomEmit }) } });
     socket = {
       id: randomUUID(),
       data: {
@@ -104,5 +119,52 @@ describe('Realtime gateway commands', () => {
     await expect(command('presence.heartbeat', {})).resolves.toMatchObject({
       code: 'EVIDENCE_WINDOW_CLOSED',
     });
+  });
+
+  it('broadcasts a stored message when the retry after an evidence failure succeeds', async () => {
+    const message = {
+      conversationId: randomUUID(),
+      clientMessageId: randomUUID(),
+      type: 'TEXT',
+      content: 'synthetic message',
+    };
+    record.mockRejectedValueOnce(
+      new ApplicationException(503, 'CHAT_EVIDENCE_UNAVAILABLE', 'Unavailable', true),
+    );
+    await expect(command('message.send', message)).resolves.toMatchObject({
+      code: 'CHAT_EVIDENCE_UNAVAILABLE',
+      retryable: true,
+    });
+    expect(roomEmit).not.toHaveBeenCalled();
+
+    const acknowledgement = await command('message.send', message);
+
+    expect(acknowledgement).toMatchObject({ status: 'duplicate' });
+    expect(roomEmit).toHaveBeenCalledExactlyOnceWith(
+      'realtime.event',
+      expect.objectContaining({
+        eventType: 'message.created',
+        payload: expect.objectContaining({
+          ...message,
+          messageId: acknowledgement.messageId,
+          state: 'VISIBLE',
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('does not broadcast a retried message that was deleted in the meantime', async () => {
+    const message = {
+      conversationId: randomUUID(),
+      clientMessageId: randomUUID(),
+      type: 'TEXT',
+      content: 'synthetic message',
+    };
+    await command('message.send', message);
+    roomEmit.mockReset();
+    if (stored) stored = { ...stored, deletedAt: new Date() };
+
+    await expect(command('message.send', message)).resolves.toMatchObject({ status: 'duplicate' });
+    expect(roomEmit).not.toHaveBeenCalled();
   });
 });

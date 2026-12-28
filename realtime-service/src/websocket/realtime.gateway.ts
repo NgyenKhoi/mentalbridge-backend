@@ -254,7 +254,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       senderId: principal.accountId,
       ...command.payload,
     });
-    if (!result.duplicate) {
+    if (result.message.state === 'VISIBLE') {
       const event = {
         schemaVersion: 1,
         eventId: randomUUID(),

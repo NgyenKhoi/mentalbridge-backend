@@ -859,7 +859,9 @@ describe('Realtime MongoDB, Redis and Socket.IO integration', { concurrent: fals
       expect(duplicate.messageId).toBe(first.messageId);
       expect(first.liveDelivery).toBe('not_applicable');
       expect(duplicate.liveDelivery).toBe('not_applicable');
-      await eventually(() => Promise.resolve(messageEvents.length === 1));
+      await eventually(() => Promise.resolve(messageEvents.length === 2));
+      expect(messageEvents[0]?.payload).toMatchObject({ messageId: first.messageId });
+      expect(messageEvents[1]?.payload).toEqual(messageEvents[0]?.payload);
 
       const conflict = await command(socket, 'message.send', {
         conversationId,
