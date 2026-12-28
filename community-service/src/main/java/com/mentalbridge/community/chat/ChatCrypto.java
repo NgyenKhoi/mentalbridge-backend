@@ -12,10 +12,13 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 class ChatCrypto {
+    private static final Logger LOG = LoggerFactory.getLogger(ChatCrypto.class);
     private final ChatProperties properties;
     private final Map<String, byte[]> keys = new HashMap<>();
     private final SecureRandom random = new SecureRandom();
@@ -51,7 +54,7 @@ class ChatCrypto {
             System.arraycopy(nonce, 0, joined, 0, nonce.length);
             System.arraycopy(encrypted, 0, joined, nonce.length, encrypted.length);
             return properties.encryptionKeyVersion() + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(joined);
-        } catch (Exception exception) { throw ChatException.unavailable(); }
+        } catch (Exception exception) { throw unavailable(exception); }
     }
     String open(String purpose, String sealed) {
         properties.requireEnabled();
@@ -65,7 +68,10 @@ class ChatCrypto {
                     new GCMParameterSpec(128, Arrays.copyOf(bytes, 12)));
             cipher.updateAAD(purpose.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(Arrays.copyOfRange(bytes, 12, bytes.length)), StandardCharsets.UTF_8);
-        } catch (Exception exception) { throw ChatException.target(); }
+        } catch (Exception exception) {
+            LOG.warn("Community dependency failure code=CHAT_CIPHERTEXT_UNREADABLE exception={}", exception.getClass().getSimpleName());
+            throw ChatException.target();
+        }
     }
     String fingerprint(String purpose, String plain) {
         return fingerprint(properties.encryptionKeyVersion(), purpose, plain);
@@ -76,7 +82,11 @@ class ChatCrypto {
             mac.init(new SecretKeySpec(keys.get(version), "HmacSHA256"));
             mac.update((purpose + "\u0000").getBytes(StandardCharsets.UTF_8));
             return version + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(plain.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception exception) { throw ChatException.unavailable(); }
+        } catch (Exception exception) { throw unavailable(exception); }
+    }
+    private static ChatException unavailable(Exception exception) {
+        LOG.warn("Community dependency failure code=CHAT_CRYPTO_UNAVAILABLE exception={}", exception.getClass().getSimpleName());
+        return ChatException.unavailable();
     }
     boolean matches(String digest, String purpose, String plain) {
         var version = digest.split("\\.", -1)[0];

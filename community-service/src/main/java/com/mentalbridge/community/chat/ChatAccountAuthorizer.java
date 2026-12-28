@@ -7,11 +7,14 @@ import java.util.Set;
 import java.util.UUID;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 public class ChatAccountAuthorizer {
+    private static final Logger LOG = LoggerFactory.getLogger(ChatAccountAuthorizer.class);
     private final ChatIdentityHttpClient client;
     private final ChatProperties properties;
     private final CircuitBreaker breaker = CircuitBreaker.of("communityChatIdentity",
@@ -41,7 +44,11 @@ public class ChatAccountAuthorizer {
                 }
                 return Set.copyOf(result.activeUserAccountIds());
             });
-        } catch (RuntimeException exception) { throw ChatException.unavailable(); }
+        } catch (RuntimeException exception) {
+            LOG.warn("Community dependency failure code=CHAT_IDENTITY_UNAVAILABLE exception={} correlationId={}",
+                    exception.getClass().getSimpleName(), correlationId);
+            throw ChatException.unavailable();
+        }
     }
 
     public void require(Collection<UUID> subjects, UUID correlationId) {

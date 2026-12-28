@@ -5,10 +5,13 @@ import java.util.UUID;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public class IdentityAccountStatusVerifier {
+	private static final Logger LOG = LoggerFactory.getLogger(IdentityAccountStatusVerifier.class);
 	private final IdentityAccountStatusHttpClient client;
 	private final IdentityAccountStatusProperties properties;
 	private final CircuitBreaker breaker = CircuitBreaker.of("communityIdentityAccountStatus",
@@ -36,6 +39,8 @@ public class IdentityAccountStatusVerifier {
 			});
 		}
 		catch (RuntimeException exception) {
+			LOG.warn("Community dependency failure code=IDENTITY_ACCOUNT_STATUS_UNAVAILABLE exception={} correlationId={}",
+					exception.getClass().getSimpleName(), correlationId);
 			throw new IdentityAccountStatusUnavailableException();
 		}
 	}

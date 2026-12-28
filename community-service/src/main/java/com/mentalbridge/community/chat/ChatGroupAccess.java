@@ -45,20 +45,26 @@ class ChatGroupAccess {
     }
     @Transactional(propagation = Propagation.MANDATORY)
     Context lock(UUID conversation, Authorization authorization, boolean memberRequired) {
-        var current = profiles.lock(authorization.profiles()).stream().collect(Collectors.toMap(Profile::id, p -> p));
+        return lock(conversation, authorization, memberRequired,
+                profiles.lock(authorization.profiles()).stream().collect(Collectors.toMap(Profile::id, p -> p)));
+    }
+    @Transactional(propagation = Propagation.MANDATORY)
+    Context lock(UUID conversation, Authorization authorization, boolean memberRequired, Map<UUID, Profile> current) {
         var actor = current.get(authorization.actor());
-        if (actor == null || !actor.active() || privacy.restricted(List.of(actor.id()))) throw ChatException.target();
+        if (actor == null || !actor.active()) throw ChatException.target();
+        var restricted = privacy.restrictedAmong(current.keySet());
+        if (restricted.contains(actor.id())) throw ChatException.target();
         var group = conversations.lock(conversation).filter(c -> c.kind.equals("GROUP")).orElseThrow(ChatException::target);
         entityManager.refresh(group);
         var roster = members.findByConversationIdAndDepartedAtIsNullOrderById(group.id);
         var membership = roster.stream().filter(m -> m.profileId.equals(actor.id())).findFirst().orElse(null);
         if (memberRequired && membership == null) throw ChatException.target();
         var eligible = current.values().stream().filter(p -> p.active() && authorization.active().contains(p.id())
-                && !privacy.restricted(List.of(p.id()))).collect(Collectors.toMap(Profile::id, p -> p));
-        return new Context(group, actor, membership, roster, eligible);
+                && !restricted.contains(p.id())).collect(Collectors.toMap(Profile::id, p -> p));
+        return new Context(group, actor, membership, roster, eligible, privacy.blockedPeers(actor.id(), current.keySet()));
     }
     boolean visible(Context context, UUID peer) {
-        return context.eligible().containsKey(peer) && !privacy.blocked(context.actor().id(), peer);
+        return context.eligible().containsKey(peer) && !context.blocked().contains(peer);
     }
     boolean messageVisible(Context context, ChatMessageEntity message) {
         return message.conversationId.equals(context.group().id) && message.serverSequence > context.member().joinedAfterSequence
@@ -79,7 +85,7 @@ class ChatGroupAccess {
     void owner(Context context) { if (!context.member().role.equals("OWNER")) throw ChatException.target(); }
     record Authorization(UUID actor, List<UUID> profiles, Set<UUID> active) {}
     record Context(ChatConversationEntity group, Profile actor, ChatMembershipEntity member,
-            List<ChatMembershipEntity> members, Map<UUID, Profile> eligible) {
+            List<ChatMembershipEntity> members, Map<UUID, Profile> eligible, Set<UUID> blocked) {
         ChatMembershipEntity member(UUID profile) { return members.stream().filter(m -> m.profileId.equals(profile)).findFirst().orElseThrow(ChatException::target); }
     }
 }

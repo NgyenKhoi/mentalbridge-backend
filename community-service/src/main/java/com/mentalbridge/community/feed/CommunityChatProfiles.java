@@ -5,6 +5,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.hibernate.Session;
+import org.hibernate.engine.spi.EntityKey;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,8 +44,11 @@ public class CommunityChatProfiles {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public List<Profile> lock(Collection<UUID> ids) {
+        var alreadyLoaded = entityManager.unwrap(Session.class).getStatistics().getEntityKeys().stream().map(EntityKey.class::cast)
+                .filter(key -> key.getEntityName().equals(CommunityProfileEntity.class.getName())).map(EntityKey::getIdentifier).collect(Collectors.toSet());
         return profiles.lockChatProfiles(ids).stream().map(profile -> {
-            entityManager.refresh(profile);
+            // The lock query does not overwrite an entity that was loaded before the lock was held.
+            if (alreadyLoaded.contains(profile.id())) entityManager.refresh(profile);
             return view(profile);
         }).toList();
     }

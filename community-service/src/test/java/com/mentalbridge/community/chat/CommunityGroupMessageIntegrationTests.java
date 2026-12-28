@@ -17,6 +17,42 @@ class CommunityGroupMessageIntegrationTests extends ChatGroupIntegrationSupport 
     @Autowired ChatGroupTransactions groupTransactions;
     @Autowired ChatGroupAccess groupAccess;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired jakarta.persistence.EntityManagerFactory entityManagers;
+    @Autowired com.mentalbridge.community.feed.CommunityChatProfiles chatProfiles;
+    @Test
+    void groupReadsAndConversationListingUseTheSameStatementCountForASmallAndALargeGroup() throws Exception {
+        var group = group(); join(b, group, bp); saved(a, group);
+        var small = readStatements(group);
+        for (int index = 0; index < 20; index++) fixtureMember(group, profile(UUID.randomUUID()));
+        assertThat(readStatements(group)).isEqualTo(small);
+    }
+    @Test
+    void lockingAProfileThatWasAlreadyLoadedReturnsItsCurrentStatus() throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var active = new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
+                assertThat(chatProfiles.byId(bp).orElseThrow().active()).isTrue();
+                try {
+                    executor.submit(() -> jdbc.sql("update community_profile set status = 'DELETED' where id = :id").param("id", bp).update()).get(10, TimeUnit.SECONDS);
+                } catch (Exception exception) { throw new AssertionError(exception); }
+                return chatProfiles.lock(List.of(ap, bp)).stream().filter(p -> p.id().equals(bp)).findFirst().orElseThrow().active();
+            });
+            assertThat(active).isFalse();
+        }
+    }
+    private List<Long> readStatements(UUID group) throws Exception {
+        var statistics = entityManagers.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            var counts = new ArrayList<Long>();
+            for (var request : List.of(get(ROOT + "/conversations/{id}", group), get(ROOT + "/conversations/{id}/messages", group),
+                    get(ROOT + "/groups/{id}/members", group), get(ROOT + "/conversations"))) {
+                statistics.clear();
+                mvc.perform(request.with(user(b))).andExpect(status().isOk());
+                counts.add(statistics.getPrepareStatementCount());
+            }
+            return counts;
+        } finally { statistics.setStatisticsEnabled(false); }
+    }
     @Test
     void invitationAloneCannotReadSendOrAcknowledgeAndOnlyCurrentMemberListsTheGroup() throws Exception {
         var group = group(); var invite = invite(a, group, bp);

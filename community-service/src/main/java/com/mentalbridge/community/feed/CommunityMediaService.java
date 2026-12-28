@@ -110,6 +110,8 @@ public class CommunityMediaService {
 			throw CommunityApiException.mediaUploadMissing();
 		}
 		catch (CommunityMediaStorage.StorageUnavailableException exception) {
+			LOG.warn("Community dependency failure code=MEDIA_STORAGE_UNAVAILABLE exception={}",
+					exception.getCause().getClass().getSimpleName());
 			throw CommunityApiException.mediaStorageUnavailable();
 		}
 		var validation = validateAsset(snapshot, asset);

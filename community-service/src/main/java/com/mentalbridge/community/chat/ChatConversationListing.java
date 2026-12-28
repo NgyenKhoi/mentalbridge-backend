@@ -49,7 +49,10 @@ class ChatConversationListing {
         if (snapshot.actor() == null) { if (cursor != null) throw ChatException.target(); return new ChatModels.Page<>(List.of(), null); }
         var current = profiles.lock(snapshot.profiles().stream().map(Profile::id).toList()).stream().collect(Collectors.toMap(Profile::id, p -> p));
         var actor = current.get(snapshot.actor());
-        if (actor == null || !actor.active() || !active.contains(actor.subject()) || privacy.restricted(List.of(actor.id()))) throw ChatException.target();
+        if (actor == null || !actor.active() || !active.contains(actor.subject())) throw ChatException.target();
+        var restricted = privacy.restrictedAmong(current.keySet());
+        if (restricted.contains(actor.id())) throw ChatException.target();
+        var blocked = privacy.blockedPeers(actor.id(), current.keySet());
         var epoch = privacy.findById(actor.id()).map(p -> p.visibilityEpoch).orElse(0L);
         var before = cursors.decode(actor.id(), "conversations", epoch, cursor);
         var authorized = new ChatGroupAccess.Authorization(actor.id(), new ArrayList<>(current.keySet()),
@@ -60,7 +63,7 @@ class ChatConversationListing {
             ChatModels.ConversationView view; Instant activity;
             if (conversation.kind.equals("GROUP")) {
                 if (memberships.findByConversationIdAndProfileIdAndDepartedAtIsNull(id, actor.id()).isEmpty()) continue;
-                var context = groups.lock(id, authorized, true);
+                var context = groups.lock(id, authorized, true, current);
                 var state = visibility.state(id, actor.id());
                 long floor = Math.max(context.member().joinedAfterSequence, state.clearedThroughSequence);
                 var recent = messages.groupActivity(id, groupMessages.visible(context), floor, clock.instant());
@@ -70,7 +73,7 @@ class ChatConversationListing {
             } else {
                 if (!conversation.state.equals("ACTIVE")) continue;
                 var peer = current.get(conversation.other(actor.id()));
-                if (peer == null || !peer.active() || !active.contains(peer.subject()) || privacy.restricted(List.of(peer.id())) || privacy.blocked(actor.id(), peer.id())) continue;
+                if (peer == null || !peer.active() || !active.contains(peer.subject()) || restricted.contains(peer.id()) || blocked.contains(peer.id())) continue;
                 var state = visibility.state(id, actor.id());
                 var recent = messages.directActivity(id, state.clearedThroughSequence, clock.instant());
                 if (state.clearedAt != null && recent.isEmpty()) continue;
