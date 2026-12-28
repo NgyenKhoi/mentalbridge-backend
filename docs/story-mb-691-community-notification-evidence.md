@@ -38,9 +38,8 @@ Content transaction. No service reads another service's database.
    and job completion are one transaction. Expiring claim tokens fence workers;
    dependency failures retry without caching a positive authorization decision.
    [Notification OpenAPI](../contracts/openapi/content-notification-service.yaml)
-   adds three kinds and closed actions. The
-   [PUSH schema](../contracts/events/community/community-push-v1.schema.json)
-   contains only an opaque notification ID and fixed generic Vietnamese body.
+   adds three kinds and closed actions. The payload-only PUSH schema of this story
+   was never sent and was removed in MB-1546; MB-675 owns push delivery.
 
 Community migration `0021-community-comment-reactions.yaml` and Content migration
 `26_add_community_notice_delivery.sql` are the executable data truth. Their

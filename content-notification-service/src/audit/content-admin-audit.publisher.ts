@@ -33,7 +33,7 @@ export interface ContentAdminAuditEvent {
 export const CONTENT_ADMIN_AUDIT_PUBLISHER_TOKEN = Symbol('CONTENT_ADMIN_AUDIT_PUBLISHER_TOKEN');
 
 export interface ContentAdminAuditPublisher {
-  publish(event: ContentAdminAuditEvent): Promise<void>;
+  publishDue(): Promise<void>;
 }
 
 @Injectable()
@@ -118,31 +118,6 @@ export class KafkaContentAdminAuditPublisher
     if (this.producer) {
       await this.producer.disconnect();
       this.producer = undefined;
-    }
-  }
-
-  async publish(event: ContentAdminAuditEvent): Promise<void> {
-    const producer = await this.ensureProducer();
-    if (!producer) {
-      this.logger.debug({ event: 'audit_producer_unavailable', eventId: event.eventId });
-      return;
-    }
-    try {
-      await producer.send({
-        topic: this.topic,
-        messages: [
-          {
-            key: event.targetIdentifier ?? event.eventId,
-            value: JSON.stringify(event),
-          },
-        ],
-      });
-    } catch (error) {
-      this.logger.error({
-        event: 'audit_publish_failed',
-        eventId: event.eventId,
-        error: (error as Error).message,
-      });
     }
   }
 

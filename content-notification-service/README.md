@@ -112,10 +112,9 @@ the descriptors, implement those routes and reauthorize in Community before
 enabling the end-user journey. A pending request/invitation never grants history.
 This slice makes no browser/mobile `ui-ready` claim.
 
-`community-push-v1.schema.json` and `communityPushPayload` define only the generic
-Vietnamese body plus opaque notification ID. MB-675 now supplies backend device
-registration and provider submission; mobile permission prompts and safe-link
-handling remain MB-679 client work. Appointment chat, message retraction and
+MB-675 supplies backend device registration and provider submission; mobile
+permission prompts and safe-link handling remain MB-679 client work. Appointment
+chat, message retraction and
 per-user conversation deletion remain independent.
 
 Roll out migrations, the authorization provider, then compatible consumers;

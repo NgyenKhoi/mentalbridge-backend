@@ -148,9 +148,8 @@ internal projections and isolated socket delivery; MB-690 adds presence-only
 foreground heartbeat, presence events and current authorized peer projections.
 MB-691 adds scoped chat notification authorization, the comment-reaction provider
 fragment and separate `community-comment-reaction-v1.schema.json` fact. Existing
-interaction-v1 producers and schemas remain compatible. The new generic
-`community-push-v1.schema.json` defines a payload only; actual PUSH provider/device
-delivery remains MB-675/679. Typing/shared receipts and ADMIN case operations
+interaction-v1 producers and schemas remain compatible. PUSH provider/device
+delivery is MB-675/679. Typing/shared receipts and ADMIN case operations
 remain future runtime work. MB-745 adds the implemented sender-retraction DELETE
 operation, structured active/retracted Message projections, minimized
 `MESSAGE_RETRACTED` owner facts and the promoted

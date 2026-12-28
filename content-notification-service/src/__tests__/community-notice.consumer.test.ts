@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CommunityNoticeConsumer,
@@ -12,7 +11,6 @@ import {
   CommunityNotificationJobs,
   CommunityNoticeIdentityConflict,
 } from '../community-notifications/community-notification.jobs.js';
-import { communityPushPayload } from '../community-notifications/community-push.js';
 import type {
   CommunityNotificationProjection,
   CommunityInteractionDeadLetter,
@@ -233,25 +231,5 @@ describe('Community notice transport and privacy contract', () => {
       Buffer.from(event.aggregateId),
     );
     expect(parked).toHaveLength(1);
-  });
-  it('builds exactly the generic PUSH payload contract without activating a provider', async () => {
-    const contract = JSON.parse(
-      await readFile(
-        new URL(
-          '../../../contracts/events/community/community-push-v1.schema.json',
-          import.meta.url,
-        ),
-        'utf8',
-      ),
-    ) as {
-      additionalProperties: boolean;
-      required: string[];
-      properties: { body: { const: string } };
-    };
-    const payload = communityPushPayload(randomUUID());
-    expect(Object.keys(payload).sort()).toEqual(contract.required.sort());
-    expect(payload.body).toBe(contract.properties.body.const);
-    expect(contract.additionalProperties).toBe(false);
-    expect(() => communityPushPayload('sender-name-or-private-text')).toThrow();
   });
 });

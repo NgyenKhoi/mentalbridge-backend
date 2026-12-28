@@ -377,51 +377,6 @@ describe('Content Administration Audit Outbox Architecture', () => {
   });
 
   describe('KafkaContentAdminAuditPublisher Relay Transport', () => {
-    it('direct publish sends event with targetIdentifier or eventId key', async () => {
-      const sendMock = vi
-        .fn()
-        .mockResolvedValue([
-          { topicName: 'mentalbridge.admin.audit-event.v1', partition: 0, errorCode: 0 },
-        ]);
-
-      const publisher = new KafkaContentAdminAuditPublisher({
-        KAFKA_BOOTSTRAP_SERVERS: 'localhost:9092',
-      } as any);
-      (publisher as any).producer = { send: sendMock };
-
-      const eventId = randomUUID();
-      const event: ContentAdminAuditEvent = {
-        eventId,
-        eventType: 'content.resource.archived',
-        occurredAt: new Date().toISOString(),
-        producer: 'content-notification-service',
-        schemaVersion: '1.0',
-        sourceService: 'CONTENT',
-        domain: 'RESOURCE_MANAGEMENT',
-        actorId,
-        actorType: 'ADMIN',
-        action: 'RESOURCE_ARCHIVED',
-        result: 'SUCCEEDED',
-        reasonCode: null,
-        correlationId,
-        targetAccountId: null,
-        targetIdentifier: null,
-      };
-
-      await publisher.publish(event);
-
-      expect(sendMock).toHaveBeenCalledTimes(1);
-      expect(sendMock).toHaveBeenCalledWith({
-        topic: 'mentalbridge.admin.audit-event.v1',
-        messages: [
-          {
-            key: eventId,
-            value: JSON.stringify(event),
-          },
-        ],
-      });
-    });
-
     it('publishDue relays pending outbox rows and marks published_at on success', async () => {
       const rowId = randomUUID();
       const eventId = randomUUID();
