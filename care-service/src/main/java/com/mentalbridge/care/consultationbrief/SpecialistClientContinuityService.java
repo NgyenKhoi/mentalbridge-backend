@@ -54,7 +54,7 @@ public class SpecialistClientContinuityService {
 			Instant now) {
 		var value = jdbc.sql("""
 				select g.id,g.status,g.access_start_at,g.access_end_at,s.snapshot_version,
-				       b.status as brief_status,b.appointment_start_at,b.appointment_end_at,b.appointment_version,
+				       b.status as brief_status,b.appointment_start_at,b.appointment_end_at,
 				       s.deleted_at
 				from consultation_brief b
 				left join consultation_brief_grant g on g.brief_id=b.id
@@ -68,15 +68,14 @@ public class SpecialistClientContinuityService {
 						rs.getTimestamp("access_end_at") == null ? null : rs.getTimestamp("access_end_at").toInstant(),
 						rs.getObject("snapshot_version") == null ? null : rs.getLong("snapshot_version"),
 						rs.getString("brief_status"), rs.getTimestamp("appointment_start_at").toInstant(),
-						rs.getTimestamp("appointment_end_at").toInstant(), rs.getLong("appointment_version"),
+						rs.getTimestamp("appointment_end_at").toInstant(),
 						rs.getTimestamp("deleted_at") == null ? null : rs.getTimestamp("deleted_at").toInstant()))
 				.optional().orElse(null);
 		if (value == null || value.grantId() == null) return Access.none("NOT_SHARED");
 		if (!"ACTIVE".equals(value.grantStatus()) || "DELETED".equals(value.briefStatus())
 				|| value.deletedAt() != null) return Access.from(value, "REVOKED");
 		if (!relationship.scheduledStartAt().equals(value.appointmentStartAt())
-				|| !relationship.scheduledEndAt().equals(value.appointmentEndAt())
-				|| relationship.appointmentVersion() != value.appointmentVersion()) return Access.from(value, "STALE");
+				|| !relationship.scheduledEndAt().equals(value.appointmentEndAt())) return Access.from(value, "STALE");
 		if (!List.of("CONFIRMED", "IN_PROGRESS").contains(relationship.status())) {
 			return Access.from(value, "UNAVAILABLE");
 		}
@@ -104,7 +103,7 @@ public class SpecialistClientContinuityService {
 			String policyVersion) { }
 	private record AccessRow(UUID grantId, String grantStatus, Instant accessStartAt, Instant accessEndAt,
 			Long snapshotVersion, String briefStatus, Instant appointmentStartAt, Instant appointmentEndAt,
-			long appointmentVersion, Instant deletedAt) { }
+			Instant deletedAt) { }
 	private record Access(UUID grantId, String state, Long snapshotVersion, Instant accessStartAt,
 			Instant accessEndAt) {
 		static Access none(String state) { return new Access(null, state, null, null, null); }

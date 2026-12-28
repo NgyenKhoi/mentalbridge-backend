@@ -285,6 +285,33 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
+	void continuityListKeepsTheBriefAvailableAfterTheSessionStartsAndStaleAfterAReschedule() throws Exception {
+		var fixture = fixture(Instant.now().plusSeconds(3_600));
+		createAndApprove(fixture);
+		var stored = jdbc.sql("""
+				select appointment_start_at, appointment_end_at, appointment_version
+				from consultation_brief where appointment_id=:appointmentId
+				""").param("appointmentId", fixture.appointmentId())
+				.query((rs, row) -> new AppointmentSchedule(
+						rs.getTimestamp("appointment_start_at").toInstant(),
+						rs.getTimestamp("appointment_end_at").toInstant(),
+						rs.getLong("appointment_version"))).single();
+
+		for (var expected : List.of("AVAILABLE", "STALE")) {
+			var shift = expected.equals("STALE") ? 3_600 : 0;
+			doReturn(new SpecialistClientRelationshipProjection(List.of(
+					new SpecialistClientRelationshipProjection.Item(fixture.appointmentId(), fixture.userId(),
+							"IN_PROGRESS", "IN_APP_CHAT", stored.startAt().plusSeconds(shift),
+							stored.endAt().plusSeconds(shift), stored.version() + 1)),
+					1, Instant.now(), Instant.now().minusSeconds(90L * 24 * 3_600),
+					"specialist-client-continuity-v1"))
+					.when(appointments).clientRelationships(anyString(), any());
+			mvc.perform(get("/api/v1/specialist/client-continuity").with(specialist(fixture.specialistId())))
+					.andExpect(status().isOk()).andExpect(jsonPath("$.items[0].briefAccessState").value(expected));
+		}
+	}
+
+	@Test
 	void approvedBriefIsReadableAtOnceAndDeletionFailsClosedWithoutLeakingDraftContent() throws Exception {
 		var fixture = fixture(Instant.now().plusSeconds(172_800));
 		createAndApprove(fixture);
