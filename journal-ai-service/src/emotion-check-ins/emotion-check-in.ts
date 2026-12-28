@@ -622,7 +622,8 @@ export class EmotionCheckInService {
     );
     if (previousByCommand) {
       const replay = this.replay(previousByCommand, command);
-      if (replay?.response.kind !== "check-in") throw new ConflictException();
+      if (previousByCommand.deleted || replay?.response.kind !== "check-in")
+        throw new ConflictException();
       return this.output(previousByCommand, replay.response.revision);
     }
     this.assertCurrentLocalDay(parsed.data.localDate, parsed.data.timezone);
@@ -666,7 +667,7 @@ export class EmotionCheckInService {
       );
       if (!raced) throw error;
       const replay = this.replay(raced, command);
-      if (replay?.response.kind !== "check-in") throw error;
+      if (raced.deleted || replay?.response.kind !== "check-in") throw error;
       return this.output(raced, replay.response.revision);
     }
   }

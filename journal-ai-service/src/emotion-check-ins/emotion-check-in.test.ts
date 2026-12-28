@@ -555,6 +555,30 @@ void test("deletion removes encrypted revisions and keeps bounded replay evidenc
   );
 });
 
+void test("replaying a create after deletion conflicts instead of reporting an outage", async () => {
+  const { repository, service } = subject();
+  await service.create(request(createBody));
+  await service.remove(
+    request({}, "emotion-delete-0009"),
+    createBody.localDate,
+  );
+  await assert.rejects(
+    () => service.create(request(createBody)),
+    ConflictException,
+  );
+
+  const findByCommand = repository.findByCommand.bind(repository);
+  repository.findByCommand = () => {
+    repository.findByCommand = findByCommand;
+    return Promise.resolve(null);
+  };
+  repository.create = () => Promise.reject(new ConflictException());
+  await assert.rejects(
+    () => service.create(request(createBody)),
+    ConflictException,
+  );
+});
+
 void test("returns note-free context only under current consent", async () => {
   const { service } = subject();
   await service.create(request(createBody));

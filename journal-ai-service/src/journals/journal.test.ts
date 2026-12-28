@@ -310,6 +310,28 @@ void test("fails closed across owners and hides tombstones", async () => {
   );
 });
 
+void test("replaying a create after deletion conflicts and returns no content", async () => {
+  const subject = service();
+  const created = await subject.value.create(request(payload));
+  await subject.value.remove(
+    request({}, owner, "deletion-key-004"),
+    created.id,
+  );
+  const refused = (error: unknown) =>
+    error instanceof ConflictException &&
+    !JSON.stringify(error.getResponse()).includes(payload.content.text);
+  await assert.rejects(() => subject.value.create(request(payload)), refused);
+
+  const findByCommand = subject.store.findByCommand.bind(subject.store);
+  subject.store.findByCommand = () => {
+    subject.store.findByCommand = findByCommand;
+    return Promise.resolve(null);
+  };
+  subject.store.findByClientId = () => Promise.resolve(null);
+  subject.store.create = () => Promise.reject(new ConflictException());
+  await assert.rejects(() => subject.value.create(request(payload)), refused);
+});
+
 void test("a later delete finishes an analysis cleanup that failed after the tombstone", async () => {
   const subject = service();
   const created = await subject.value.create(request(payload));

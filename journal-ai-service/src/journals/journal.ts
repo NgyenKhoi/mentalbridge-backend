@@ -608,7 +608,8 @@ export class JournalService {
     };
   }
   private replayEntry(entry: Entry, command: MutationCommand) {
-    if (command.response?.kind !== "entry") throw new ConflictException();
+    if (entry.deleted || command.response?.kind !== "entry")
+      throw new ConflictException();
     return this.output(
       entry,
       command.response.revision,

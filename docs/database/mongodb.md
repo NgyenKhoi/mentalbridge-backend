@@ -110,7 +110,7 @@ Rules:
 - Story 6201 mood is one of `GREAT`, `GOOD`, `OKAY`, `LOW`, or `VERY_LOW`. It is user-selected, non-clinical, versioned with the journal content, and stored in its own AES-256-GCM envelope so neither the stable label nor its UI emoji is plaintext or indexed. The field remains absent on legacy revisions; authorized responses expose `null` for those revisions. Omitting mood in a compatible revision request preserves the current encrypted value.
 - `contentHash` is a keyed digest for duplicate detection and never a raw plaintext hash.
 - Journal/AI uses one externally supplied AES-256-GCM key for the lifetime of this controlled product demo. The persisted `keyId` is the fixed `single-key` compatibility marker required by the existing envelope schema; it is not configurable and does not select a rotation keyring.
-- Raw idempotency keys are never persisted. The service stores a keyed `keyHash`, request `fingerprint`, and immutable non-plaintext response metadata; an exact retry returns the original versioned result while reuse with different input is rejected with `409`.
+- Raw idempotency keys are never persisted. The service stores a keyed `keyHash`, request `fingerprint`, and immutable non-plaintext response metadata; an exact retry returns the original versioned result while reuse with different input is rejected with `409`. A create that is retried after the owner deleted the entry is also rejected with `409` and returns no content.
 - Command records are retained for the journal document's lifetime, including its tombstone. A journal entry has at most one create, 199 revisions, and one delete command because revision history is capped at 200, so the validator bounds `commands` to 201 without evicting replay keys. The owner plus command-key index makes replay unique within the authenticated owner boundary.
 - User authorization uses the verified JWT subject matched to `ownerAccountId`; specialist access additionally checks the current Care grant and selected journal ID.
 - Cursor fields are persisted sort-key snapshots for deterministic bounded pagination and use `entryId` as the unique tie-breaker.
@@ -129,7 +129,8 @@ required `emotion` and `intensity`, an optional bounded list of stable influence
 factor codes, and optional `note`. None of those values is plaintext or indexed.
 Legacy payloads without factors are read as an empty list. Commands retain keyed
 idempotency hashes/fingerprints and non-content response metadata; raw keys,
-factors, and notes are prohibited.
+factors, and notes are prohibited. A create that is retried after the check-in
+was deleted is rejected with `409`.
 
 Required indexes are the unique owner/day identity, owner/deleted/local-date
 history, unique owner/command hash, and `purgeAfter` TTL. Direct owner deletion
