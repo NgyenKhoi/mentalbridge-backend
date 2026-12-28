@@ -1740,6 +1740,7 @@ paths:
         Returns only the authenticated user's COMPLETED, SUPERSEDED, and
         DISCARDED plans in stable newest-first order. This persisted history is
         never rebuilt from assessments, AI output, or current eligibility.
+        Native v3 plans are omitted; this v1 boundary does not represent them.
       security:
         - bearerAuth: []
       parameters:

@@ -30,6 +30,7 @@ public interface SupportPlanRepository extends JpaRepository<SupportPlanEntity, 
 			select * from support_plan
 			where user_id = :userId
 			  and status in ('COMPLETED','SUPERSEDED','DISCARDED')
+			  and (cast(:modelVersion as integer) is null or model_version = :modelVersion)
 			  and (
 			    cast(:beforeTime as timestamptz) is null
 			    or updated_at < :beforeTime
@@ -39,6 +40,7 @@ public interface SupportPlanRepository extends JpaRepository<SupportPlanEntity, 
 			limit :limit
 			""", nativeQuery = true)
 	List<SupportPlanEntity> findTerminalHistory(@Param("userId") UUID userId,
+			@Param("modelVersion") Integer modelVersion,
 			@Param("beforeTime") Instant beforeTime, @Param("beforeId") UUID beforeId,
 			@Param("limit") int limit);
 

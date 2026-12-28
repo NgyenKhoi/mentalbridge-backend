@@ -1562,6 +1562,33 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
+	void legacyHistoryOmitsTerminalNativePlans() throws Exception {
+		var userId = insertProfile();
+		var evaluationId = evaluation(userId, "MINIMAL", "MINIMAL", false);
+		var legacyId = UUID.fromString(createPlan(userId, evaluationId, "support-plan-history-legacy-create")
+				.path("supportPlanId").asText());
+		mvc.perform(put("/api/v1/support-plans/{id}/status", legacyId).with(user(userId))
+				.header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"status\":\"DISCARDED\"}"))
+				.andExpect(status().isOk());
+		var now = Instant.now().plusSeconds(60).truncatedTo(ChronoUnit.MICROS);
+		var nativePlan = SupportPlanEntity.nativeDraft(UUID.randomUUID(), userId, evaluationId,
+				"mb-support-routing-capstone-v2", now, "support-plan-policy-v3",
+				"PLUS", "DEMO", "service-entitlement-v1", 1, now,
+				"DOMAIN_AWARE_WELLBEING_SUPPORT", "Kế hoạch hỗ trợ sức khỏe tinh thần tổng quát.",
+				"NEGATIVE_SAFETY_SCREEN", "NO_ITEM9_SIGNAL", "MB-SAFETY-PHQ9-001-v1",
+				"STANDARD_SAFETY_GUIDANCE", "Tìm hỗ trợ khẩn cấp khi cần.", 2, now);
+		nativePlan.discard(now);
+		plans.saveAndFlush(nativePlan);
+
+		mvc.perform(get("/api/v1/support-plans/history?limit=1").with(user(userId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].supportPlanId").value(legacyId.toString()))
+				.andExpect(jsonPath("$.hasMore").value(false));
+	}
+
+	@Test
 	void concurrentLifecycleCommandsCommitOnlyOneValidTransition() throws Exception {
 		var userId = insertProfile();
 		var draft = createPlan(userId, evaluation(userId, "MINIMAL", "MINIMAL", false),
