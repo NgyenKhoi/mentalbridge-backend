@@ -20,9 +20,9 @@ class SchedulingConfigurationTests {
 	private final Binder binder = applicationBinder();
 
 	@Test
-	void blockedRelaysLeaveSchedulerThreadsForOtherJobs() {
+	void applicationConfiguresTwoSchedulerThreads() {
 		assertThat(binder.bindOrCreate("spring.task.scheduling", TaskSchedulingProperties.class).getPool().getSize())
-				.isEqualTo(4);
+				.isEqualTo(2);
 	}
 
 	@Test

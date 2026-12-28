@@ -4,7 +4,8 @@ spring:
   task:
     scheduling:
       pool:
-        size: 4
+        # A billing tick keeps one of the three database connections during its PayOS call.
+        size: 2
   servlet:
     multipart:
       max-file-size: 10MB
