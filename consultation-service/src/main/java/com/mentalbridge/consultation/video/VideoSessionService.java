@@ -59,7 +59,7 @@ public class VideoSessionService {
 		}
 	}
 
-	private static String error(RuntimeException exception) {
+	static String error(RuntimeException exception) {
 		return exception instanceof ApiException api ? api.code() : exception.getClass().getSimpleName();
 	}
 

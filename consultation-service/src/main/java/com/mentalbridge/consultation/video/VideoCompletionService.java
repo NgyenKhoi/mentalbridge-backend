@@ -2,12 +2,16 @@ package com.mentalbridge.consultation.video;
 
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 @Service
 class VideoCompletionService {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(VideoCompletionService.class);
 
 	private final VideoCompletionTransactions transactions;
 	private final VideoSessionService sessions;
@@ -27,7 +31,17 @@ class VideoCompletionService {
 	}
 
 	@Scheduled(fixedDelay = 5000)
-	void reconcilePending() { for (var id : transactions.pendingIds()) transactions.reconcile(id); }
+	void reconcilePending() {
+		for (var id : transactions.pendingIds()) {
+			try {
+				transactions.reconcile(id);
+			}
+			catch (RuntimeException exception) {
+				LOGGER.error("Video completion reconcile failed for appointmentId={} error={}", id,
+						VideoSessionService.error(exception));
+			}
+		}
+	}
 
 	record Result(VideoCompletionResponse response, boolean replay) { }
 }
