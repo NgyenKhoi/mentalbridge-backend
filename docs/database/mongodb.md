@@ -215,7 +215,8 @@ indexes for four Journal/AI collections:
   `messages.voiceSessionId` and the 400-message bound.
   Migration `027_companion_message_safety_reply.cjs` adds optional message
   `safetyReply` (`true` only) on an assistant reply to a server-selected SAFETY
-  TEXT turn, so clients can show the help-now action after reload.
+  TEXT turn, so clients can show the help-now action after reload. No model
+  writes that reply, so its `route` is null and its `contextKinds` are empty.
   New explicit-create, automatic and manual titles are encrypted; required
   `title` remains the neutral `Cuộc trò chuyện mới` on every new title write.
   Absence of the envelope alone allows an old document's plaintext `title`

@@ -1137,13 +1137,15 @@ void test("Mầm TEXT v3 drops any suggestion and marks the reply on a SAFETY tu
     request({ message: "Mình muốn tự sát." }, "chat-mam-safety-0001"),
     conversation.conversationId,
   );
-  assert.equal(recorder.calls[0]?.responseMode, "SAFETY");
+  assert.equal(recorder.calls.length, 0);
   assert.equal(sent.suggestion ?? null, null);
   assert.equal(sent.safetyReply, true);
   assert.equal(sent.assistant, crisisReply);
   const stored = repository.conversations[0]?.messages;
   assert.equal(stored?.[0]?.safetyReply, undefined);
   assert.equal(stored?.[1]?.safetyReply, true);
+  assert.equal(stored[1].route, null);
+  assert.deepEqual(stored[1].contextKinds, []);
   const reloaded = await service.get(
     request({}, "unused-get-key-00002"),
     conversation.conversationId,
@@ -1159,12 +1161,60 @@ void test("Mầm TEXT v3 drops any suggestion and marks the reply on a SAFETY tu
   );
   assert.equal(replayed.safetyReply, true);
   assert.equal(replayed.assistant, crisisReply);
-  assert.equal(recorder.calls.length, 1);
+  assert.equal(recorder.calls.length, 0);
   const ordinary = await service.send(
     request({ message: "Hôm nay đi làm mệt ghê." }, "chat-mam-safety-0002"),
     conversation.conversationId,
   );
   assert.equal(ordinary.safetyReply, undefined);
+});
+
+void test("the fixed crisis reply is delivered while the provider, context, catalogue, route and token budget all fail", async () => {
+  let snapshots = 0;
+  let allowedSnapshots = Infinity;
+  let calls = 0;
+  const unavailable = () => {
+    calls += 1;
+    return Promise.reject(new Error("synthetic outage"));
+  };
+  const { service, repository } = subject(
+    "FREE",
+    {
+      provider: { reply: unavailable },
+      context: { assemble: unavailable },
+      catalog: { items: unavailable },
+      consent: consentClient(() => {
+        snapshots += 1;
+        if (snapshots > allowedSnapshots) throw new ConsentUnavailableError();
+        return authorizations();
+      }),
+    },
+    {
+      ...configuration,
+      PROVIDER_MODE: "APPROVED_REAL",
+      PROVIDER_APPROVAL_VERSION: null,
+      FREE_PLUS_ROUTE: null,
+      CHAT_FREE_DAILY_TOKEN_BUDGET: 1,
+    },
+  );
+  const conversation = await create(service);
+  const stored = repository.conversations[0];
+  assert.ok(stored);
+  stored.context.sources.plan = true;
+  allowedSnapshots = snapshots + 1;
+  const sent = await service.send(
+    request({ message: "Mình muốn tự sát." }, "chat-mam-safety-0003"),
+    conversation.conversationId,
+  );
+  assert.match(sent.assistant, /Cần trợ giúp ngay/u);
+  assert.equal(sent.safetyReply, true);
+  assert.equal(sent.quota.remaining, 4);
+  assert.equal(calls, 0);
+  assert.equal(stored.messages.length, 2);
+  const quota = [...repository.quota.values()][0];
+  assert.equal(quota?.successes, 1);
+  assert.equal(quota.reservations.size, 0);
+  assert.equal(quota.tokens, 0);
 });
 
 void test("a suggestion is stored encrypted and survives reload", async () => {
@@ -4450,11 +4500,11 @@ void test("MB-846c: a SAFETY turn reads no notes; deleted or month-old conversat
   await service.delete(request({}, "unused"), deleted.conversationId);
   const current = await create(service);
   const beforeSafety = recorder.notes.length;
-  await say(current.conversationId, "Mình không muốn sống nữa.");
-  const call = recorder.replies.at(-1);
-  assert.equal(call?.responseMode, "SAFETY");
-  // The crisis reply never waits for, or carries, earlier-conversation notes.
-  assert.equal(call.friend?.previousConversations, undefined);
+  const repliesBeforeSafety = recorder.replies.length;
+  const safety = await say(current.conversationId, "Mình không muốn sống nữa.");
+  assert.equal(safety.safetyReply, true);
+  // The crisis reply never waits for the provider or for earlier-conversation notes.
+  assert.equal(recorder.replies.length, repliesBeforeSafety);
   assert.equal(recorder.notes.length, beforeSafety);
   await say(current.conversationId, "Mình vẫn đang nghĩ về chuyện deadline.");
   assert.deepEqual(

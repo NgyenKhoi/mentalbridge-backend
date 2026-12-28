@@ -200,6 +200,10 @@ newest other conversations from the last 30 days (MB-846c, migration 023),
 generating a missing or stale note with one FREE/PLUS-route call charged to
 the daily token budget below the reply headroom; a SAFETY turn reads none;
 without L2 it purges them.
+A SAFETY TEXT turn (server crisis cue) stores and returns the fixed crisis reply
+right after the consent, entitlement and quota checks: it reads no context,
+history or catalogue and calls no provider, so a provider failure cannot block
+it. It still counts as one successful answer and uses no tokens.
 
 Voice always speaks as Mầm (`companion-voice-friend-v3`, MB-846d; owner decision
 2026-11-23: enabled by default; rollback = revert; v3 2026-11-27 aligns it with Text

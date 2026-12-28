@@ -79,6 +79,7 @@ import {
   MAM_NOTE_TRANSCRIPT_LIMITS,
 } from "./conversation-history.js";
 import {
+  crisisCue,
   selectResponseMode,
   type ResponseMode,
 } from "./companion-response-mode.js";
@@ -348,6 +349,14 @@ export interface ProviderReply {
   usageSource?: "PROVIDER" | "ESTIMATED";
   suggestion?: ProviderSuggestion | null;
   title?: string;
+}
+
+interface GeneratedReply {
+  assistant: string;
+  contextKinds: ContextKind[];
+  route: ChatRoute | null;
+  suggestion: CompanionSuggestion | null;
+  title?: string | undefined;
 }
 
 export { companionMaxOutputTokens };
@@ -2846,6 +2855,7 @@ export class CompanionChatService {
       throw error;
     }
 
+    const safety = !opening && crisisCue(parsed.data.message);
     let decision: EntitlementDecision;
     try {
       const consent = await this.consent.snapshot(
@@ -2858,6 +2868,11 @@ export class CompanionChatService {
           "AI_CONSENT_REQUIRED",
           "AI processing consent is required",
         );
+      // ADR 0050: a send without L2 purges the notes; a crisis reply does not wait for it.
+      if (safety && !consent.context.authorized)
+        void this.repository.purgeMemoryNotes(owner).catch(() => {
+          this.logger.warn("CHAT_MEMORY_PURGE_FAILED");
+        });
       decision = await this.entitlement.current(
         bearer(request),
         request.id ?? randomUUID(),
@@ -2932,275 +2947,27 @@ export class CompanionChatService {
 
     let delivered: SendResult;
     try {
-      const correlationId = request.id ?? randomUUID();
-      let authorization = await this.consent.snapshot(
-        bearer(request),
-        correlationId,
-      );
-      if (!authorization.chat.authorized)
-        throw new ChatProblem(
-          403,
-          "AI_CONSENT_REQUIRED",
-          "AI processing consent is required",
-        );
-      let minimized: MinimizedContext = { kinds: [], prompt: "" };
-      if (
-        authorization.context.authorized &&
-        hasPersonalSelection(conversation.context.sources)
-      ) {
-        try {
-          minimized = await this.context.assemble(
-            owner,
-            bearer(request),
-            correlationId,
-            conversation.context.sources,
-          );
-        } catch (error) {
-          authorization = await this.consent.snapshot(
-            bearer(request),
-            correlationId,
-          );
-          if (!authorization.chat.authorized)
-            throw new ChatProblem(
-              403,
-              "AI_CONSENT_REQUIRED",
-              "AI processing consent is required",
-            );
-          if (authorization.context.authorized) throw error;
-        }
-      }
-      authorization = await this.consent.snapshot(
-        bearer(request),
-        correlationId,
-      );
-      if (!authorization.chat.authorized)
-        throw new ChatProblem(
-          403,
-          "AI_CONSENT_REQUIRED",
-          "AI processing consent is required",
-        );
-      if (!authorization.context.authorized)
-        minimized = { kinds: [], prompt: "" };
-      const route = this.route(decision);
-      const sources = authorization.context.authorized
-        ? conversation.context.sources
-        : emptySources();
-      // Owner decision 2026-11-23: TEXT always runs Mầm v3 with its friend history, catalogue and suggestion.
-      const memory = conversationMemory(
-        conversation.messages,
-        sources,
-        (message) => this.crypto.decrypt(owner, conversationId, message),
-        MAM_HISTORY_LIMITS,
-      );
-      let friend: FriendInput = {
-        history: memory.history,
-        catalog: await this.catalog.items(),
-      };
-      minimized = {
-        ...minimized,
-        kinds: [...new Set([...minimized.kinds, ...memory.kinds])],
-      };
-      const finalAuthorization = await this.consent.snapshot(
-        bearer(request),
-        correlationId,
-      );
-      if (!finalAuthorization.chat.authorized)
-        throw new ChatProblem(
-          403,
-          "AI_CONSENT_REQUIRED",
-          "AI processing consent is required",
-        );
-      if (!finalAuthorization.context.authorized) {
-        minimized = { kinds: [], prompt: "" };
-        friend = {
-          ...friend,
-          history: conversationMemory(
-            conversation.messages,
-            emptySources(),
-            (message) => this.crypto.decrypt(owner, conversationId, message),
-            MAM_HISTORY_LIMITS,
-          ).history,
-        };
-      }
       const requestTitle = !opening && canInitializeTitle(conversation);
-      const openingKind =
-        opening === "FROM_JOURNAL"
-          ? "JOURNAL"
-          : opening === "FROM_RESULT"
-            ? "REASSESSMENT"
-            : null;
-      const trustedOpeningInstruction = opening
-        ? finalAuthorization.context.authorized &&
-          openingKind !== null &&
-          minimized.kinds.includes(openingKind)
-          ? openingInstruction[opening]
-          : plainOpeningInstruction
-        : undefined;
-      const providerMessage = parsed.data.message;
-      const assistantReplyNumber =
-        conversation.messages.filter((message) => message.role === "ASSISTANT")
-          .length + 1;
-      // Count the arc on every recent message, not the byte-capped provider history; only the mode leaves the server.
-      // A message that used personal context the owner no longer allows is counted but never decrypted (ADR 0050).
-      const modeSources = finalAuthorization.context.authorized
-        ? sources
-        : emptySources();
-      const selectedMode = opening
-        ? "CLARIFY"
-        : selectResponseMode(
-            providerMessage,
-            readableTurns(
-              conversation.messages.slice(-8),
-              modeSources,
-              (message) => this.crypto.decrypt(owner, conversationId, message),
-            ),
+      // The fixed crisis text needs no model, context or catalogue, so none of them may delay or block it.
+      const generated: GeneratedReply = safety
+        ? {
+            assistant: MAM_CRISIS_REPLY,
+            contextKinds: [],
+            route: null,
+            suggestion: null,
+          }
+        : await this.generate(
+            request,
+            conversation,
+            parsed.data.message,
+            opening,
+            command,
+            decision,
+            tokenBudget,
+            sendDeadline,
+            requestTitle,
           );
-      const pauseRequested =
-        /^(?:thôi|để sau|không muốn nói nữa)(?:\s|[.!?]|$)/iu.test(
-          parsed.data.message,
-        );
-      const responseMode =
-        selectedMode === "SAFETY" || selectedMode === "BOUNDARY"
-          ? selectedMode
-          : pauseRequested
-            ? "LISTEN"
-            : assistantReplyNumber < 3
-              ? "CLARIFY"
-              : selectedMode;
-      const replyEstimate = () =>
-        estimateInputTokens(
-          companionGuidanceSystem({
-            channel: "TEXT",
-            friend: true,
-            mamTextV3: true,
-            responseMode,
-            plan: decision.packageCode,
-          }) +
-            (requestTitle ? `\n${providerTitleInstruction}` : "") +
-            (trustedOpeningInstruction ? `\n${trustedOpeningInstruction}` : ""),
-          companionUserInput({
-            message: providerMessage,
-            context: minimized,
-            friend,
-            assistantReplyNumber,
-          }),
-        );
-      // MB-846c: notes need effective L2 at the final check (without it they are purged) and never delay a SAFETY turn.
-      if (!finalAuthorization.context.authorized)
-        await this.repository.purgeMemoryNotes(owner).catch(() => {
-          this.logger.warn("CHAT_MEMORY_PURGE_FAILED");
-        });
-      else if (responseMode !== "SAFETY") {
-        // Notes reserve below what the reply itself may need, so they are skipped before the reply can hit 429.
-        const replyHeadroom =
-          replyEstimate() + companionMaxOutputTokens + MEMORY_BLOCK_TOKENS;
-        const previousConversations = await this.previousConversations(
-          owner,
-          conversationId,
-          command,
-          tokenBudget - replyHeadroom,
-          sendDeadline,
-        );
-        if (previousConversations.length > 0)
-          friend = { ...friend, previousConversations };
-      }
-      const estimate = replyEstimate();
-      const deadlineFailure = () =>
-        new ChatProblem(
-          503,
-          "CHAT_PROVIDER_UNAVAILABLE",
-          "AI provider is unavailable",
-        );
-      let reply: ProviderReply | undefined;
-      let assistant: string | undefined;
-      let firstFailure: ChatProblem | undefined;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const remainingMs = sendDeadline - Date.now();
-        if (attempt === 1 && remainingMs < 3_000)
-          throw firstFailure ?? deadlineFailure();
-        if (remainingMs <= 0) throw deadlineFailure();
-        await this.repository.reserveAttempt(command, estimate, tokenBudget);
-        const signal = AbortSignal.timeout(
-          Math.min(providerAttemptMs(true), remainingMs),
-        );
-        let usage: { input: number; output: number } | undefined;
-        let attemptedReply: ProviderReply | undefined;
-        let attemptError: unknown;
-        try {
-          attemptedReply = await Promise.race([
-            this.provider.reply(providerMessage, minimized, route, {
-              friend,
-              responseMode,
-              assistantReplyNumber,
-              ...(trustedOpeningInstruction
-                ? { openingInstruction: trustedOpeningInstruction }
-                : {}),
-              ...(requestTitle ? { requestTitle: true } : {}),
-              plan: decision.packageCode,
-              signal,
-              onUsage: (input, output) => {
-                usage = { input, output };
-              },
-            }),
-            new Promise<never>((_resolve, reject) => {
-              const timeout = () => {
-                reject(new ProviderFailure("RETRYABLE", "TIMEOUT"));
-              };
-              if (signal.aborted) timeout();
-              else signal.addEventListener("abort", timeout, { once: true });
-            }),
-          ]);
-          assistant = validatedAssistantMessage(attemptedReply.message, {
-            rejectLinks: true,
-            maxLength: MAM_TEXT_V3_MAX_CHARACTERS,
-          });
-        } catch (error) {
-          attemptError = error;
-        }
-        const actual = usage
-          ? usage.input + usage.output
-          : attemptedReply
-            ? attemptedReply.inputTokens + attemptedReply.outputTokens
-            : estimate;
-        const usedTokens = await this.repository.settleAttempt(
-          command,
-          actual - estimate,
-        );
-        if (usedTokens > tokenBudget)
-          throw new ChatProblem(
-            429,
-            "CHAT_TOKEN_BUDGET_EXHAUSTED",
-            "AI token budget is exhausted",
-          );
-        if (Date.now() >= sendDeadline) throw deadlineFailure();
-        if (!attemptError && attemptedReply && assistant) {
-          reply = attemptedReply;
-          break;
-        }
-        const retryable =
-          attemptError instanceof ProviderFailure
-            ? attemptError.kind === "RETRYABLE"
-            : attemptError instanceof ChatProblem
-              ? attemptError.code === "CHAT_PROVIDER_INVALID_RESPONSE"
-              : true;
-        const terminalFailure =
-          attemptError instanceof ChatProblem
-            ? attemptError
-            : new ChatProblem(
-                503,
-                "CHAT_PROVIDER_UNAVAILABLE",
-                "AI provider is unavailable",
-              );
-        if (attempt === 1 || !retryable) throw terminalFailure;
-        firstFailure = terminalFailure;
-      }
-      if (!reply || !assistant) throw deadlineFailure();
-      if (responseMode === "SAFETY") assistant = MAM_CRISIS_REPLY;
-      // A SAFETY turn never shows a suggestion button, whatever the model returned.
-      const suggestion =
-        !opening && responseMode !== "SAFETY"
-          ? resolveSuggestion(reply.suggestion, friend.catalog)
-          : null;
+      const { assistant, contextKinds, route, suggestion } = generated;
       const createdAt = this.clock.now();
       const userMessageId = randomUUID();
       const assistantMessageId = randomUUID();
@@ -3215,7 +2982,7 @@ export class CompanionChatService {
         ),
         createdAt,
         route: null,
-        contextKinds: minimized.kinds,
+        contextKinds,
       };
       const assistantMessage: ChatMessage = {
         messageId: assistantMessageId,
@@ -3228,8 +2995,8 @@ export class CompanionChatService {
         ),
         createdAt,
         route,
-        contextKinds: minimized.kinds,
-        ...(responseMode === "SAFETY" ? { safetyReply: true as const } : {}),
+        contextKinds,
+        ...(safety ? { safetyReply: true as const } : {}),
         ...(suggestion
           ? {
               suggestion: this.crypto.encryptSuggestion(
@@ -3251,7 +3018,7 @@ export class CompanionChatService {
         assistantMessageId,
         assistant,
         createdAt: createdAt.toISOString(),
-        contextKinds: minimized.kinds,
+        contextKinds,
         quota: {
           plan: decision.packageCode,
           policyVersion: "companion-quota-v2",
@@ -3260,10 +3027,15 @@ export class CompanionChatService {
           limitDisplayed: decision.packageCode !== "PREMIUM",
         },
         suggestion,
-        ...(responseMode === "SAFETY" ? { safetyReply: true as const } : {}),
+        ...(safety ? { safetyReply: true as const } : {}),
       };
       // The replay snapshot is plaintext; the suggestion lives only on the encrypted message.
-      if (Date.now() >= sendDeadline) throw deadlineFailure();
+      if (Date.now() >= sendDeadline)
+        throw new ChatProblem(
+          503,
+          "CHAT_PROVIDER_UNAVAILABLE",
+          "AI provider is unavailable",
+        );
       await this.repository.complete(
         command,
         opening ? null : userMessage,
@@ -3274,7 +3046,7 @@ export class CompanionChatService {
           ? this.crypto.encryptTitle(
               owner,
               conversationId,
-              normalizedProviderTitle(reply.title) ??
+              normalizedProviderTitle(generated.title) ??
                 Array.from(parsed.data.message).slice(0, 40).join(""),
             )
           : undefined,
@@ -3637,6 +3409,285 @@ export class CompanionChatService {
       MAM_MEMORY_NOTE_VERSION,
     );
     return note;
+  }
+
+  private async generate(
+    request: ChatRequest,
+    conversation: Conversation,
+    message: string,
+    opening: ConversationOpening | undefined,
+    command: ChatCommand,
+    decision: EntitlementDecision,
+    tokenBudget: number,
+    sendDeadline: number,
+    requestTitle: boolean,
+  ): Promise<GeneratedReply> {
+    const { ownerAccountId: owner, conversationId } = command;
+    const correlationId = request.id ?? randomUUID();
+    let authorization = await this.consent.snapshot(
+      bearer(request),
+      correlationId,
+    );
+    if (!authorization.chat.authorized)
+      throw new ChatProblem(
+        403,
+        "AI_CONSENT_REQUIRED",
+        "AI processing consent is required",
+      );
+    let minimized: MinimizedContext = { kinds: [], prompt: "" };
+    if (
+      authorization.context.authorized &&
+      hasPersonalSelection(conversation.context.sources)
+    ) {
+      try {
+        minimized = await this.context.assemble(
+          owner,
+          bearer(request),
+          correlationId,
+          conversation.context.sources,
+        );
+      } catch (error) {
+        authorization = await this.consent.snapshot(
+          bearer(request),
+          correlationId,
+        );
+        if (!authorization.chat.authorized)
+          throw new ChatProblem(
+            403,
+            "AI_CONSENT_REQUIRED",
+            "AI processing consent is required",
+          );
+        if (authorization.context.authorized) throw error;
+      }
+    }
+    authorization = await this.consent.snapshot(bearer(request), correlationId);
+    if (!authorization.chat.authorized)
+      throw new ChatProblem(
+        403,
+        "AI_CONSENT_REQUIRED",
+        "AI processing consent is required",
+      );
+    if (!authorization.context.authorized)
+      minimized = { kinds: [], prompt: "" };
+    const route = this.route(decision);
+    const sources = authorization.context.authorized
+      ? conversation.context.sources
+      : emptySources();
+    // Owner decision 2026-11-23: TEXT always runs Mầm v3 with its friend history, catalogue and suggestion.
+    const memory = conversationMemory(
+      conversation.messages,
+      sources,
+      (message) => this.crypto.decrypt(owner, conversationId, message),
+      MAM_HISTORY_LIMITS,
+    );
+    let friend: FriendInput = {
+      history: memory.history,
+      catalog: await this.catalog.items(),
+    };
+    minimized = {
+      ...minimized,
+      kinds: [...new Set([...minimized.kinds, ...memory.kinds])],
+    };
+    const finalAuthorization = await this.consent.snapshot(
+      bearer(request),
+      correlationId,
+    );
+    if (!finalAuthorization.chat.authorized)
+      throw new ChatProblem(
+        403,
+        "AI_CONSENT_REQUIRED",
+        "AI processing consent is required",
+      );
+    if (!finalAuthorization.context.authorized) {
+      minimized = { kinds: [], prompt: "" };
+      friend = {
+        ...friend,
+        history: conversationMemory(
+          conversation.messages,
+          emptySources(),
+          (message) => this.crypto.decrypt(owner, conversationId, message),
+          MAM_HISTORY_LIMITS,
+        ).history,
+      };
+    }
+    const openingKind =
+      opening === "FROM_JOURNAL"
+        ? "JOURNAL"
+        : opening === "FROM_RESULT"
+          ? "REASSESSMENT"
+          : null;
+    const trustedOpeningInstruction = opening
+      ? finalAuthorization.context.authorized &&
+        openingKind !== null &&
+        minimized.kinds.includes(openingKind)
+        ? openingInstruction[opening]
+        : plainOpeningInstruction
+      : undefined;
+    const assistantReplyNumber =
+      conversation.messages.filter((message) => message.role === "ASSISTANT")
+        .length + 1;
+    // Count the arc on every recent message, not the byte-capped provider history; only the mode leaves the server.
+    // A message that used personal context the owner no longer allows is counted but never decrypted (ADR 0050).
+    const modeSources = finalAuthorization.context.authorized
+      ? sources
+      : emptySources();
+    const selectedMode = opening
+      ? "CLARIFY"
+      : selectResponseMode(
+          message,
+          readableTurns(
+            conversation.messages.slice(-8),
+            modeSources,
+            (message) => this.crypto.decrypt(owner, conversationId, message),
+          ),
+        );
+    const pauseRequested =
+      /^(?:thôi|để sau|không muốn nói nữa)(?:\s|[.!?]|$)/iu.test(message);
+    const responseMode =
+      selectedMode === "BOUNDARY"
+        ? selectedMode
+        : pauseRequested
+          ? "LISTEN"
+          : assistantReplyNumber < 3
+            ? "CLARIFY"
+            : selectedMode;
+    const replyEstimate = () =>
+      estimateInputTokens(
+        companionGuidanceSystem({
+          channel: "TEXT",
+          friend: true,
+          mamTextV3: true,
+          responseMode,
+          plan: decision.packageCode,
+        }) +
+          (requestTitle ? `\n${providerTitleInstruction}` : "") +
+          (trustedOpeningInstruction ? `\n${trustedOpeningInstruction}` : ""),
+        companionUserInput({
+          message,
+          context: minimized,
+          friend,
+          assistantReplyNumber,
+        }),
+      );
+    // MB-846c: notes need effective L2 at the final check; without it they are purged.
+    if (!finalAuthorization.context.authorized)
+      await this.repository.purgeMemoryNotes(owner).catch(() => {
+        this.logger.warn("CHAT_MEMORY_PURGE_FAILED");
+      });
+    else {
+      // Notes reserve below what the reply itself may need, so they are skipped before the reply can hit 429.
+      const replyHeadroom =
+        replyEstimate() + companionMaxOutputTokens + MEMORY_BLOCK_TOKENS;
+      const previousConversations = await this.previousConversations(
+        owner,
+        conversationId,
+        command,
+        tokenBudget - replyHeadroom,
+        sendDeadline,
+      );
+      if (previousConversations.length > 0)
+        friend = { ...friend, previousConversations };
+    }
+    const estimate = replyEstimate();
+    const deadlineFailure = () =>
+      new ChatProblem(
+        503,
+        "CHAT_PROVIDER_UNAVAILABLE",
+        "AI provider is unavailable",
+      );
+    let reply: ProviderReply | undefined;
+    let assistant: string | undefined;
+    let firstFailure: ChatProblem | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const remainingMs = sendDeadline - Date.now();
+      if (attempt === 1 && remainingMs < 3_000)
+        throw firstFailure ?? deadlineFailure();
+      if (remainingMs <= 0) throw deadlineFailure();
+      await this.repository.reserveAttempt(command, estimate, tokenBudget);
+      const signal = AbortSignal.timeout(
+        Math.min(providerAttemptMs(true), remainingMs),
+      );
+      let usage: { input: number; output: number } | undefined;
+      let attemptedReply: ProviderReply | undefined;
+      let attemptError: unknown;
+      try {
+        attemptedReply = await Promise.race([
+          this.provider.reply(message, minimized, route, {
+            friend,
+            responseMode,
+            assistantReplyNumber,
+            ...(trustedOpeningInstruction
+              ? { openingInstruction: trustedOpeningInstruction }
+              : {}),
+            ...(requestTitle ? { requestTitle: true } : {}),
+            plan: decision.packageCode,
+            signal,
+            onUsage: (input, output) => {
+              usage = { input, output };
+            },
+          }),
+          new Promise<never>((_resolve, reject) => {
+            const timeout = () => {
+              reject(new ProviderFailure("RETRYABLE", "TIMEOUT"));
+            };
+            if (signal.aborted) timeout();
+            else signal.addEventListener("abort", timeout, { once: true });
+          }),
+        ]);
+        assistant = validatedAssistantMessage(attemptedReply.message, {
+          rejectLinks: true,
+          maxLength: MAM_TEXT_V3_MAX_CHARACTERS,
+        });
+      } catch (error) {
+        attemptError = error;
+      }
+      const actual = usage
+        ? usage.input + usage.output
+        : attemptedReply
+          ? attemptedReply.inputTokens + attemptedReply.outputTokens
+          : estimate;
+      const usedTokens = await this.repository.settleAttempt(
+        command,
+        actual - estimate,
+      );
+      if (usedTokens > tokenBudget)
+        throw new ChatProblem(
+          429,
+          "CHAT_TOKEN_BUDGET_EXHAUSTED",
+          "AI token budget is exhausted",
+        );
+      if (Date.now() >= sendDeadline) throw deadlineFailure();
+      if (!attemptError && attemptedReply && assistant) {
+        reply = attemptedReply;
+        break;
+      }
+      const retryable =
+        attemptError instanceof ProviderFailure
+          ? attemptError.kind === "RETRYABLE"
+          : attemptError instanceof ChatProblem
+            ? attemptError.code === "CHAT_PROVIDER_INVALID_RESPONSE"
+            : true;
+      const terminalFailure =
+        attemptError instanceof ChatProblem
+          ? attemptError
+          : new ChatProblem(
+              503,
+              "CHAT_PROVIDER_UNAVAILABLE",
+              "AI provider is unavailable",
+            );
+      if (attempt === 1 || !retryable) throw terminalFailure;
+      firstFailure = terminalFailure;
+    }
+    if (!reply || !assistant) throw deadlineFailure();
+    return {
+      assistant,
+      contextKinds: minimized.kinds,
+      route,
+      suggestion: opening
+        ? null
+        : resolveSuggestion(reply.suggestion, friend.catalog),
+      title: reply.title,
+    };
   }
 
   private async withTitle(
