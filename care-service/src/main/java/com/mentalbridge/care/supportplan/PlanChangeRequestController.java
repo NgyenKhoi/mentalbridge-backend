@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 import com.mentalbridge.care.supportplan.PlanChangeRequestService.PlanChangeRequestView;
 
 import jakarta.validation.Valid;
@@ -78,7 +79,8 @@ class PlanChangeRequestController {
 	}
 
 	private long version(String ifMatch) {
-		return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1));
+		return IfMatchVersion.parse(ifMatch, () -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+				"If-Match must contain a valid plan change request version"));
 	}
 
 	private UUID subject(Jwt jwt) {

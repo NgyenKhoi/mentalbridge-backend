@@ -27,6 +27,7 @@ import com.mentalbridge.care.reassessment.ReassessmentSummaryView.Period;
 import com.mentalbridge.care.reassessment.ReassessmentSymptomCatalog.CatalogView;
 import com.mentalbridge.care.reassessment.ReassessmentSymptomCatalog.Selection;
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -97,7 +98,8 @@ public class ReassessmentSelfReportController {
 	}
 
 	private long version(String ifMatch) {
-		return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1));
+		return IfMatchVersion.parse(ifMatch, () -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+				"If-Match must contain a valid self-report version"));
 	}
 
 	private String etag(long version) {

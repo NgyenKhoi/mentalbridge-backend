@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 import com.mentalbridge.care.supportplan.AdaptiveSupportPlanReviewView.Confirmation;
 
 import jakarta.validation.Valid;
@@ -47,9 +48,7 @@ public class AdaptiveSupportPlanReviewController {
 	}
 
 	private long version(String value) {
-		if (value == null || !value.matches("^\"[0-9]+\"$")) throw invalidVersion();
-		try { return Long.parseLong(value.substring(1, value.length() - 1)); }
-		catch (NumberFormatException exception) { throw invalidVersion(); }
+		return IfMatchVersion.parse(value, this::invalidVersion);
 	}
 	private ApiException invalidVersion() { return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "If-Match must contain a valid plan version"); }
 	private UUID subject(Jwt jwt) {

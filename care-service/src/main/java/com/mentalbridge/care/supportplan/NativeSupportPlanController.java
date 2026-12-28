@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -132,9 +133,7 @@ public class NativeSupportPlanController {
 	}
 	private UUID correlation(UUID value) { return value == null ? UUID.randomUUID() : value; }
 	private long version(String match) {
-		if (match == null || !match.matches("^\"[0-9]+\"$")) throw invalidVersion();
-		try { return Long.parseLong(match.substring(1, match.length() - 1)); }
-		catch (NumberFormatException exception) { throw invalidVersion(); }
+		return IfMatchVersion.parse(match, this::invalidVersion);
 	}
 	private ApiException invalidVersion() {
 		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "If-Match must contain a valid plan version");

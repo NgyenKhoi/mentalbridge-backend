@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 
 @RestController
 @Validated
@@ -37,12 +38,6 @@ public class ResourceReconciliationController {
 	}
 
 	private long version(String ifMatch) {
-		try {
-			if (!ifMatch.matches("^\"[0-9]+\"$")) throw new NumberFormatException();
-			return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1));
-		}
-		catch (NumberFormatException exception) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "If-Match must contain a valid occurrence version");
-		}
+		return IfMatchVersion.parse(ifMatch, () -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "If-Match must contain a valid occurrence version"));
 	}
 }

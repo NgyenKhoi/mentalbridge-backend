@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 import com.mentalbridge.care.supportplan.SupportPlanService.ProposeCommand;
 import com.mentalbridge.care.supportplan.SupportPlanService.ReplaceChoicesCommand;
 import com.mentalbridge.care.supportplan.SupportPlanService.ReplacePlanCommand;
@@ -156,7 +157,8 @@ public class SupportPlanController {
 	}
 
 	private long version(String ifMatch) {
-		return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1));
+		return IfMatchVersion.parse(ifMatch, () -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+				"If-Match must contain a valid plan version"));
 	}
 
 	public record ProposeRequest(@NotNull UUID sourceSupportEvaluationId) { }

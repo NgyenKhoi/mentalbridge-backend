@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 
 @RestController
 @RequestMapping("/api/v1/profile")
@@ -53,11 +54,8 @@ public class ProfileController {
 
 	private Long version(String ifMatch) {
 		if (ifMatch == null) return null;
-		if (!ifMatch.matches("\"[0-9]+\"")) {
-			throw new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "INVALID_IF_MATCH",
-					"If-Match must be a quoted non-negative profile version");
-		}
-		return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1));
+		return IfMatchVersion.parse(ifMatch, () -> new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+				"INVALID_IF_MATCH", "If-Match must be a quoted non-negative profile version"));
 	}
 
 	private UUID subject(Jwt jwt) {
