@@ -53,3 +53,5 @@ databaseChangeLog:
       file: db/changelog/changes/0026-community-supportive-reactions.yaml
   - include:
       file: db/changelog/changes/0027-community-post-kind.yaml
+  - include:
+      file: db/changelog/changes/0028-community-default-display-name.yaml

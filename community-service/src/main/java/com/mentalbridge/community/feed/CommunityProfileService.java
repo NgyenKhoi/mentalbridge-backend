@@ -14,6 +14,7 @@ import com.mentalbridge.community.shared.CommunityApiException;
 @Service
 public class CommunityProfileService {
 
+	public static final String DEFAULT_DISPLAY_NAME = "Thành viên MentalBridge";
 	private static final int MAX_DISPLAY_NAME_CODE_POINTS = 80;
 
 	private final CommunityProfileRepository profiles;

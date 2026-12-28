@@ -16,8 +16,6 @@ import com.mentalbridge.community.shared.CommunityApiException;
 @Service
 class CommunityInteractionService {
 
-	private static final String DEFAULT_DISPLAY_NAME = "Thành viên MentalBridge";
-
 	private final CommunityProfileRepository profiles;
 	private final CommunityPostRepository posts;
 	private final CommunityPostReactionRepository reactions;
@@ -125,7 +123,7 @@ class CommunityInteractionService {
 
 	private CommunityProfileEntity activeProfile(UUID subject) {
 		var now = Instant.now();
-		profiles.createIfAbsent(UUID.randomUUID(), subject, DEFAULT_DISPLAY_NAME, now);
+		profiles.createIfAbsent(UUID.randomUUID(), subject, CommunityProfileService.DEFAULT_DISPLAY_NAME, now);
 		return profiles.findByAccountSubjectForUpdate(subject)
 				.filter(profile -> profile.status() == CommunityProfileEntity.Status.ACTIVE)
 				.orElseThrow(CommunityApiException::communityAccessUnavailable);

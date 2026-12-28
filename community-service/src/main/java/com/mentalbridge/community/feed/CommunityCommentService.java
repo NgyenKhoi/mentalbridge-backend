@@ -26,7 +26,6 @@ import com.mentalbridge.community.shared.CommunityApiException;
 @Service
 class CommunityCommentService {
 
-	private static final String DEFAULT_DISPLAY_NAME = "Thành viên MentalBridge";
 	private static final String DELETED_AUTHOR_NAME = "Thành viên đã rời cộng đồng";
 	private static final String DELETED_COMMENT_CONTENT = "Bình luận đã được người viết xóa.";
 
@@ -67,7 +66,7 @@ class CommunityCommentService {
 		var key = validateIdempotencyKey(idempotencyKey);
 		var content = validateContent(request.content());
 		var now = Instant.now();
-		profiles.createIfAbsent(UUID.randomUUID(), subject, DEFAULT_DISPLAY_NAME, now);
+		profiles.createIfAbsent(UUID.randomUUID(), subject, CommunityProfileService.DEFAULT_DISPLAY_NAME, now);
 		var author = profiles.findByAccountSubjectForUpdate(subject)
 				.filter(profile -> profile.status() == CommunityProfileEntity.Status.ACTIVE)
 				.orElseThrow(CommunityApiException::communityAccessUnavailable);

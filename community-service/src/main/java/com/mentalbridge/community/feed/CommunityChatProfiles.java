@@ -35,7 +35,7 @@ public class CommunityChatProfiles {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Profile ensure(UUID subject) {
-        profiles.createIfAbsent(UUID.randomUUID(), subject, "Thành viên MentalBridge", clock.instant());
+        profiles.createIfAbsent(UUID.randomUUID(), subject, CommunityProfileService.DEFAULT_DISPLAY_NAME, clock.instant());
         return view(profiles.findByAccountSubject(subject).orElseThrow());
     }
 
