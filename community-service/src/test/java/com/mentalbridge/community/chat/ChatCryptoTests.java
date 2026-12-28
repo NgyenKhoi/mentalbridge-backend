@@ -6,7 +6,11 @@ import java.util.Base64;
 import java.util.Map;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ChatCryptoTests {
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     private final String firstKey = Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -33,6 +37,18 @@ class ChatCryptoTests {
         assertThat(rotated.matches(digest, "SEND_MESSAGE", "changed input")).isFalse();
         assertThat(rotated.matches(digest, "START_DIRECT", "normalized input")).isFalse();
         assertThat(rotated.seal("new", "synthetic")).startsWith("v2.");
+    }
+    @Test
+    void aMissingKeyAfterRotationIsReportedWithoutPurposeContentOrKeyMaterial(CapturedOutput output) {
+        var sealed = new ChatCrypto(properties(firstKey, "v1", "{}"), mapper).seal("message:exact-target", "synthetic old content");
+        var rotated = new ChatCrypto(properties(secondKey, "v2", "{}"), mapper);
+        assertThatThrownBy(() -> rotated.open("message:exact-target", sealed))
+                .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.status).isEqualTo(404));
+        assertThatThrownBy(() -> rotated.fingerprint("v1", "SEND_MESSAGE", "synthetic new content"))
+                .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.status).isEqualTo(503));
+        assertThat(output).contains("code=CHAT_CIPHERTEXT_UNREADABLE exception=IllegalArgumentException")
+                .contains("code=CHAT_CRYPTO_UNAVAILABLE exception=IllegalArgumentException")
+                .doesNotContain("exact-target", "SEND_MESSAGE", "synthetic", sealed, firstKey, secondKey);
     }
     @Test
     void rejectsMalformedKeyRingsOrReusingAVersionWithAnotherKey() throws Exception {

@@ -18,8 +18,11 @@ import feign.Retryer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.cloud.openfeign.support.SpringMvcContract;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,6 +36,7 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 import com.mentalbridge.community.shared.SecurityProblemSupport;
 
+@ExtendWith(OutputCaptureExtension.class)
 class IdentityAccountStatusVerifierHttpTests {
 	private static final String TOKEN = "synthetic-account-status-token-at-least-32-characters";
 	private final AtomicInteger calls = new AtomicInteger();
@@ -103,6 +107,18 @@ class IdentityAccountStatusVerifierHttpTests {
 		filter.doFilterInternal(new MockHttpServletRequest("GET", "/protected"), response, new MockFilterChain());
 		assertThat(response.getStatus()).isEqualTo(503);
 		assertThat(response.getContentAsString()).contains("authentication_dependency_unavailable");
+	}
+
+	@Test
+	void unavailableIdentityIsReportedWithoutAccountIdOrCredential(CapturedOutput output) {
+		responseBody = "{\"active\":null}";
+		var accountId = UUID.randomUUID();
+		var correlationId = UUID.randomUUID();
+		assertThatThrownBy(() -> verifier(Duration.ofMillis(250), Duration.ofMillis(750)).isActive(accountId, correlationId))
+				.isInstanceOf(IdentityAccountStatusVerifier.IdentityAccountStatusUnavailableException.class);
+		assertThat(output).contains("code=IDENTITY_ACCOUNT_STATUS_UNAVAILABLE "
+				+ "exception=IdentityAccountStatusUnavailableException correlationId=" + correlationId)
+				.doesNotContain(accountId.toString(), TOKEN);
 	}
 
 	@Test

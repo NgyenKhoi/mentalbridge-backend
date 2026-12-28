@@ -7,8 +7,12 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ChatAccountAuthorizerTests {
     private final ChatIdentityHttpClient http = mock(ChatIdentityHttpClient.class);
     private final ChatProperties properties = new ChatProperties(true, "", "synthetic-service-token-at-least-32-characters",
@@ -24,6 +28,15 @@ class ChatAccountAuthorizerTests {
         assertThatThrownBy(() -> client.require(List.of(actor), correlation)).isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.status).isEqualTo(404));
         for (int i = 0; i < 3; i++) assertThatThrownBy(() -> client.require(List.of(actor), correlation))
                 .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.status).isEqualTo(503));
+    }
+    @Test
+    void aFailedIdentityCallIsReportedWithoutAccountIdsOrCredentials(CapturedOutput output) {
+        var actor = UUID.randomUUID(); var correlation = UUID.randomUUID();
+        when(http.authorize(anyString(), anyString(), any())).thenThrow(new IllegalStateException("private detail " + actor));
+        assertThatThrownBy(() -> new ChatAccountAuthorizer(http, properties).active(List.of(actor), correlation))
+                .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.status).isEqualTo(503));
+        assertThat(output).contains("code=CHAT_IDENTITY_UNAVAILABLE exception=IllegalStateException correlationId=" + correlation)
+                .doesNotContain(actor.toString(), "private detail", properties.identityServiceToken());
     }
     @Test
     void refusesRemoteAuthorizationInsideALocalTransaction() {
