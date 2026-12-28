@@ -693,6 +693,7 @@ export class CareConsentClient implements ConsentClient {
 @Injectable()
 export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
   private readonly activeJobIds = new Set<string>();
+  private readonly retryableJobIds = new Set<string>();
   private readonly authorization = new Map<
     string,
     { bearer: string; correlationId: string; expiresAt: number }
@@ -778,6 +779,11 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
       await this.finishFailure(job, leaseOwner, "AUTHORIZATION_CONTEXT_LOST");
       return;
     }
+    // An attempt without a recorded retryable failure may have been paid for.
+    if (job.attemptCount > 0 && !this.retryableJobIds.has(job._id)) {
+      await this.finishFailure(job, leaseOwner, "PROVIDER_UNAVAILABLE");
+      return;
+    }
     const denial = await this.contextDenial(context);
     if (denial) {
       await this.finishFailure(job, leaseOwner, denial);
@@ -860,6 +866,7 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
       await this.finishFailure(job, leaseOwner, "PROVIDER_UNAVAILABLE");
       return;
     }
+    this.retryableJobIds.delete(job._id);
     try {
       const analysis = await this.withTimeout(
         this.provider.analyze(source.text, route),
@@ -931,6 +938,7 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
         ...failure.diagnostics,
       });
       if (failure.kind === "RETRYABLE" && activeJob.attemptCount < 2) {
+        this.retryableJobIds.add(activeJob._id);
         await this.repository.requeue(activeJob._id, leaseOwner, new Date());
         // Runs after this claim has left activeJobIds; a microtask would not.
         setImmediate(() => {
@@ -1010,6 +1018,7 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
   ): Promise<void> {
     await this.repository.fail(job._id, leaseOwner, reason, new Date());
     this.authorization.delete(job._id);
+    this.retryableJobIds.delete(job._id);
   }
 }
 

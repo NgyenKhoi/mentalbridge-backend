@@ -552,7 +552,10 @@ the fixed 30-second provider timeout. `leaseOwner` is a new UUID for every claim
 and the lease restarts right before the provider call, after the last Care check,
 so a stale run cannot write to a job that was claimed again. Startup rejects a
 lease shorter than the Care timeout plus the provider timeout plus one second. A worker never reclaims a job it is still
-running. At most two attempts are allowed. The
+running. At most two attempts are allowed, and only the process that recorded a
+retryable provider failure starts the second one. A job reclaimed after a crash
+during its provider call ends with `PROVIDER_UNAVAILABLE`, because that call may
+already have been paid for. The
 forwarded end-user bearer JWT is held only in process memory and is never a job
 field; a reclaimed job without that context fails closed with
 `AUTHORIZATION_CONTEXT_LOST`. Request-time and pre-attempt Care checks use the

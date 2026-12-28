@@ -1164,3 +1164,28 @@ void test("exact analysis reauthorizes L2 after a paused source read and decrypt
     );
   }
 });
+
+void test("a job reclaimed after a crash during its provider call never calls the provider again", async () => {
+  const { provider, call } = pausedProvider();
+  const crashed = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+    provider,
+  );
+  const accepted = await crashed.service.create(request(), journalId, "1");
+  await call.started;
+  const job = crashed.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(Date.now() - 1);
+
+  const restarted = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+  );
+  restarted.repository.jobs.push(job);
+  const replayed = await restarted.service.create(request(), journalId, "1");
+  await waitForTerminal(restarted.repository);
+
+  assert.equal(replayed.jobId, accepted.jobId);
+  assert.equal(job.terminalReason, "PROVIDER_UNAVAILABLE");
+  assert.equal(job.attemptCount, 1);
+  assert.equal(restarted.provider.calls, 0);
+});
