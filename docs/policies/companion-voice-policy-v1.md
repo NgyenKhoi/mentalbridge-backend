@@ -119,8 +119,11 @@ No transaction or data-owner lock spans the remote authorization reads.
 | Package | Successful sessions per local day | Maximum admitted session ceiling | Daily ACTIVE seconds |
 | ------- | --------------------------------: | -------------------------------: | -------------------: |
 | FREE    |                                 0 |                                0 |                    0 |
-| PLUS    |                                 2 |                              300 |                  600 |
-| PREMIUM |                                 3 |                              600 |                1,800 |
+| PLUS    |                                10 |                              600 |                  600 |
+| PREMIUM |                                10 |                            1,800 |                1,800 |
+
+Since 2026-11-27 minutes are the budget ([ADR 0046](../adr/0046-ai-voice-companion-contract.md#quotas-and-current-session-limits)):
+one call may use whatever is left of the day, and the session count only matches the start cap.
 
 These counters never consume, provision, release or refund text answers or
 consultation credits. Server-side fair-use, request, token, provider cost and
@@ -128,7 +131,7 @@ capacity controls may reject work safely; no client derives unlimited access
 from a package or a missing displayed counter.
 
 Non-replay start attempts are additionally capped at three per USER per minute
-and ten per USER per local day. These guards are independent of the two/three
+and ten per USER per local day. These guards are independent of the
 successful-session quota. Exact replay of the same accepted start does not
 consume an additional attempt, quota reservation or successful session.
 

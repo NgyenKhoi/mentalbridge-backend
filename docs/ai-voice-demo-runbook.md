@@ -376,8 +376,8 @@ an enablement gate:
 | Rule             | Target                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------- |
 | `FREE`           | No voice calls                                                                     |
-| `PLUS`           | At most 2 successful sessions/day, 5 minutes/session, 10 ACTIVE minutes/day total  |
-| `PREMIUM`        | At most 3 successful sessions/day, 10 minutes/session, 30 ACTIVE minutes/day total |
+| `PLUS`           | At most 10 successful sessions/day, 10 minutes/session, 10 ACTIVE minutes/day      |
+| `PREMIUM`        | At most 10 successful sessions/day, 30 minutes/session, 30 ACTIVE minutes/day      |
 | Day boundary     | `Asia/Ho_Chi_Minh`, enforced by owner time                                         |
 | Idle / reconnect | 60-second idle cutoff; at most 30-second reconnect grace                           |
 | Concurrency      | 2 reserved/live calls globally, 1 per user across devices                          |

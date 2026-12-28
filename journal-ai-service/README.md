@@ -299,8 +299,8 @@ transaction as the global capacity write. Each allowlisted owner has at most
 one admission in that window even after a refund; the campaign still has two
 total admissions. Replays do not allocate again. The
 session deadline is frozen at admission, bounded by the configured pilot cap,
-remaining daily quota and window end. Product policy still limits PLUS to 300
-seconds and PREMIUM to 600 seconds per session;
+remaining daily quota and window end. Product policy still limits PLUS to 600
+seconds and PREMIUM to 1,800 seconds per session;
 daily Text/Voice policy and financial credits are unchanged. No new collection
 or migration is introduced.
 

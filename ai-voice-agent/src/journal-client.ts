@@ -132,7 +132,7 @@ export class JournalClient {
       Date.parse(value.validUntil) <= this.clock() ||
       Date.parse(value.validUntil) > this.clock() + 10500 ||
       Date.parse(value.validUntil) > Date.parse(value.hardStopAt) ||
-      Date.parse(value.hardStopAt) > this.clock() + 600000
+      Date.parse(value.hardStopAt) > this.clock() + 1800500
     )
       throw new AgentFailure("INVALID_RESPONSE");
     const measurement = value.measurement;
