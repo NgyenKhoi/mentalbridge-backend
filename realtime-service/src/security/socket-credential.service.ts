@@ -48,7 +48,13 @@ export class SocketCredentialService {
       principal.expiresAtEpochSeconds,
       now + TICKET_TTL_SECONDS,
     );
-    if (expiresAtEpochSeconds <= now) throw new Error('Identity bearer has expired');
+    if (expiresAtEpochSeconds <= now) {
+      throw new ApplicationException(
+        HttpStatus.UNAUTHORIZED,
+        'AUTHENTICATION_EXPIRED',
+        'Authentication has expired',
+      );
+    }
     const record: TicketRecord = {
       accountId: principal.accountId,
       role: principal.role,

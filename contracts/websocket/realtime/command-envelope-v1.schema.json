@@ -42,6 +42,7 @@
       }
     },
     "heartbeat": {
+      "description": "A heartbeat sent before the appointment evidence window opens is accepted but records no attendance evidence.",
       "allOf": [
         { "$ref": "#/$defs/base" },
         {

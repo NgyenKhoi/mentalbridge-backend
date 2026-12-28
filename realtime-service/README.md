@@ -34,7 +34,7 @@ Consultation is authoritative for appointment participants, status and server-ti
 
 The browser exchanges its server-owned Identity session through a same-origin BFF for a random one-use ticket. Realtime stores a hashed ticket key and AES-GCM encrypted bearer in Redis, atomically consumes it with `GETDEL`, then retains the bearer only in socket memory through the original JWT expiry boundary. The gateway rejects commands at or after expiry, emits `AUTHENTICATION_EXPIRED`, and disconnects the socket. Revocation before expiry is deferred to a separately contracted Identity integration.
 
-Message acknowledgements use `liveDelivery: not_applicable` because this baseline cannot prove recipient delivery. An idempotent duplicate returns the original message acknowledgement without emitting another `message.created` event.
+Message acknowledgements use `liveDelivery: not_applicable` because this baseline cannot prove recipient delivery. An idempotent duplicate returns the original message acknowledgement and emits `message.created` again with the same payload and a new `eventId`, because the first attempt may have failed after persistence; receivers deduplicate by message ID. A duplicate of a deleted message emits nothing.
 
 ## Appointment inbox signals (MB-800, MB-891)
 

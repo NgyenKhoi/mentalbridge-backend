@@ -62,6 +62,7 @@
       ]
     },
     "messageCreated": {
+      "description": "May repeat for the same messageId with a new eventId when a send is retried; receivers deduplicate by messageId.",
       "allOf": [
         { "$ref": "#/$defs/base" },
         {
