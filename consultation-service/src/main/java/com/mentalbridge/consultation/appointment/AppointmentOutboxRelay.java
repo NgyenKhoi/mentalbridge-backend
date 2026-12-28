@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -46,44 +45,49 @@ public class AppointmentOutboxRelay {
 
 	@Scheduled(fixedDelayString = "${mentalbridge.consultation.appointment-notifications.relay-interval}")
 	public void publishDue() {
-		for (var event : transactions.execute(ignored -> claim())) publish(event);
+		// One row per claim: a slow broker must not outlast the lease of rows that still wait for their send.
+		for (var attempts = 0; attempts < properties.batchSize(); attempts++) {
+			var event = transactions.execute(ignored -> claim());
+			if (event == null || !publish(event)) return;
+		}
 	}
 
-	private List<PendingEvent> claim() {
+	private PendingEvent claim() {
 		var now = clock.instant();
-		var events = jdbc.sql("""
+		var event = jdbc.sql("""
 				select id, appointment_id, appointment_version, correlation_id,
 				       payload::text, occurred_at, attempt_count
 				from appointment_outbox_event
 				where published_at is null and coalesce(next_attempt_at, occurred_at)<=:now
 				order by coalesce(next_attempt_at, occurred_at), occurred_at, id
-				for update skip locked limit :limit
-				""").param("now", database(now)).param("limit", properties.batchSize())
+				for update skip locked limit 1
+				""").param("now", database(now))
 				.query((row, ignored) -> new PendingEvent(row.getObject("id", UUID.class),
 						row.getObject("appointment_id", UUID.class), row.getLong("appointment_version"),
 						row.getObject("correlation_id", UUID.class), row.getString("payload"),
-						row.getTimestamp("occurred_at").toInstant(), row.getInt("attempt_count") + 1)).list();
-		for (var event : events) {
-			jdbc.sql("update appointment_outbox_event set attempt_count=:attempt, next_attempt_at=:lease where id=:id")
-					.param("attempt", event.attempt()).param("lease", database(now.plus(properties.sendTimeout()).plusSeconds(5)))
-					.param("id", event.id()).update();
-		}
-		return events;
+						row.getTimestamp("occurred_at").toInstant(), row.getInt("attempt_count") + 1)).optional().orElse(null);
+		if (event == null) return null;
+		jdbc.sql("update appointment_outbox_event set attempt_count=:attempt, next_attempt_at=:lease where id=:id")
+				.param("attempt", event.attempt()).param("lease", database(now.plus(properties.sendTimeout()).plusSeconds(5)))
+				.param("id", event.id()).update();
+		return event;
 	}
 
-	private void publish(PendingEvent event) {
+	private boolean publish(PendingEvent event) {
 		try {
 			var value = serialize(event);
 			kafka.send(properties.topic(), event.appointmentId().toString(), value)
 					.get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
 			jdbc.sql("update appointment_outbox_event set published_at=:now, next_attempt_at=null where id=:id and published_at is null")
 					.param("now", database(clock.instant())).param("id", event.id()).update();
+			return true;
 		}
 		catch (Exception exception) {
 			var delay = retryDelay(event.attempt());
 			jdbc.sql("update appointment_outbox_event set next_attempt_at=:next where id=:id and published_at is null")
 					.param("next", database(clock.instant().plus(delay))).param("id", event.id()).update();
 			LOGGER.warn("Appointment outbox publish failed messageId={} attempt={}", event.id(), event.attempt());
+			return false;
 		}
 	}
 
