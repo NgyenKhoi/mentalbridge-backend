@@ -48,7 +48,7 @@ public class ConsultationBriefAiDraftWorker {
 				var request = new DraftProviderRequest(source.appointmentId(), source.briefId(), source.briefVersion(),
 						source.supportEvaluationId(), source.currentSituation(), source.userGoals(), source.screeningContext(),
 						ConsultationBriefAiDraftService.SOURCE_SET_VERSION);
-				markAttempt(jobId, attempt);
+				if (!markAttempt(jobId, attempt)) return;
 				if (!consents.authorizeAiContextProcessing(userId).authorized()) {
 					fail(jobId, "CONSENT_REQUIRED");
 					return;
@@ -65,9 +65,9 @@ public class ConsultationBriefAiDraftWorker {
 		}
 	}
 
-	private void markAttempt(UUID jobId, int attempt) {
-		jdbc.sql("update consultation_brief_ai_draft_job set attempt_count=:attempt,updated_at=:now where id=:id and status='RUNNING'")
-				.param("attempt", attempt).param("now", Timestamp.from(clock.instant())).param("id", jobId).update();
+	private boolean markAttempt(UUID jobId, int attempt) {
+		return jdbc.sql("update consultation_brief_ai_draft_job set attempt_count=:attempt,updated_at=:now where id=:id and status='RUNNING'")
+				.param("attempt", attempt).param("now", Timestamp.from(clock.instant())).param("id", jobId).update() == 1;
 	}
 
 	private void complete(UUID jobId, AiDraftSource source,

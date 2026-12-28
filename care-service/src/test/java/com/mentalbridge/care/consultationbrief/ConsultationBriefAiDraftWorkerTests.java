@@ -1,6 +1,9 @@
 package com.mentalbridge.care.consultationbrief;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,10 +27,38 @@ import com.mentalbridge.care.consent.ConsentService;
 
 class ConsultationBriefAiDraftWorkerTests {
 	private final ConsultationBriefAiDraftClient client = mock(ConsultationBriefAiDraftClient.class);
-	private final JdbcClient jdbc = mock(JdbcClient.class, Answers.RETURNS_DEEP_STUBS);
+	private final JdbcClient jdbc = mock(JdbcClient.class);
+	private final JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class, Answers.RETURNS_SELF);
 	private final ConsentService consents = mock(ConsentService.class);
 	private final ConsultationBriefAiDraftWorker worker = new ConsultationBriefAiDraftWorker(client, jdbc,
 			mock(TransactionTemplate.class), new ObjectMapper(), Clock.fixed(Instant.parse("2026-11-06T00:00:00Z"), ZoneOffset.UTC), consents);
+
+	@BeforeEach
+	void jobIsStillRunning() {
+		when(jdbc.sql(anyString())).thenReturn(statement);
+		doReturn(1).when(statement).update();
+	}
+
+	@Test
+	void jobFailedBeforeTheAttemptNeverReachesTheProvider() {
+		var owner = UUID.randomUUID();
+		when(consents.authorizeAiContextProcessing(owner)).thenReturn(authority(true));
+		doReturn(0).when(statement).update();
+		worker.dispatch(UUID.randomUUID(), owner, source(), "synthetic-bearer", UUID.randomUUID());
+		verify(client, never()).draft(any(), any(), any());
+	}
+
+	@Test
+	void jobFailedDuringTheFirstAttemptIsNotSentAgain() {
+		var owner = UUID.randomUUID();
+		when(consents.authorizeAiContextProcessing(owner)).thenReturn(authority(true));
+		doAnswer(invocation -> {
+			doReturn(0).when(statement).update();
+			throw new IllegalStateException("Synthetic provider unavailable");
+		}).when(client).draft(any(), any(), any());
+		worker.dispatch(UUID.randomUUID(), owner, source(), "synthetic-bearer", UUID.randomUUID());
+		verify(client).draft(any(), any(), any());
+	}
 
 	@Test
 	void queuedJobWithLostContextCannotForwardPersonalPayload() {
