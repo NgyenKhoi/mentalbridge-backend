@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +19,7 @@ import com.mentalbridge.care.shared.ApiException;
 
 @Service
 public class SafetyDirectoryService {
+	private static final Logger LOGGER = LoggerFactory.getLogger(SafetyDirectoryService.class);
 	static final String AREA_WORDING = "Cơ sở trong khu vực đã chọn";
 	static final String NEAR_WORDING = "Cơ sở gần vị trí bạn chia sẻ";
 	static final String SAFETY_GUIDANCE = "Nếu bạn cảm thấy mình không an toàn hoặc có nguy cơ gây hại cho bản thân, hãy chủ động liên hệ dịch vụ khẩn cấp hoặc cơ sở y tế phù hợp tại khu vực của bạn.";
@@ -42,7 +45,9 @@ public class SafetyDirectoryService {
 			if (state == State.RESULTS && entries.isEmpty()) state = State.UNAVAILABLE;
 			return response(request, state, entries);
 		}
-		catch (RuntimeException ignored) {
+		catch (RuntimeException exception) {
+			LOGGER.warn("safety_directory_lookup_failed correlationId={} category={}",
+					validUuid(correlationId) ? correlationId : "invalid", exception.getClass().getSimpleName());
 			return response(request, State.UNAVAILABLE, List.of());
 		}
 	}

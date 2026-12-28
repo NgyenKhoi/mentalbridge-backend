@@ -7,6 +7,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -132,7 +133,7 @@ public class ConsultationBriefService {
 		if (existing == null) {
 			if (expectedVersion != null) throw versionMismatch();
 			var id = UUID.randomUUID();
-			jdbc.sql("""
+			var insert = jdbc.sql("""
 					insert into consultation_brief (
 					 id,appointment_id,user_id,specialist_id,appointment_start_at,appointment_end_at,
 					 appointment_version,status,current_situation,support_evaluation_id,user_goals,
@@ -145,7 +146,9 @@ public class ConsultationBriefService {
 					.param("endAt", Timestamp.from(context.scheduledEndAt()))
 					.param("appointmentVersion", context.version()).param("situation", command.currentSituation().trim())
 					.param("evaluationId", command.supportEvaluationId()).param("goals", encode(command.userGoals()))
-					.param("now", Timestamp.from(now)).update();
+					.param("now", Timestamp.from(now));
+			try { insert.update(); }
+			catch (DuplicateKeyException exception) { throw versionMismatch(); }
 			audit(context.appointmentId(), null, userId, "USER", "DRAFT_SAVED", "ALLOWED", "DRAFT_CREATED",
 					correlationId, now);
 			return view(id, screening);

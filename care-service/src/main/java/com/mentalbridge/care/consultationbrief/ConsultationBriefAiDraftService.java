@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -28,6 +30,7 @@ import com.mentalbridge.care.shared.ApiException;
 public class ConsultationBriefAiDraftService {
 
 	public static final String SOURCE_SET_VERSION = "consultation-brief-ai-source-v1";
+	private static final Duration STALLED_AFTER = Duration.ofMinutes(5);
 	private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() { };
 	private final ConsultationBriefService briefs;
 	private final ConsentService consents;
@@ -60,16 +63,10 @@ public class ConsultationBriefAiDraftService {
 				() -> requireAiContextConsent(userId));
 		var fingerprint = fingerprint(source);
 		var existing = findByKey(userId, idempotencyKey);
-		if (existing != null) {
-			if (!existing.requestFingerprint().equals(fingerprint)) {
-				throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
-						"Idempotency-Key was reused for a different consultation brief version");
-			}
-			return view(existing.id());
-		}
+		if (existing != null) return replay(existing, fingerprint);
 		var jobId = UUID.randomUUID();
 		var now = clock.instant();
-		transactions.executeWithoutResult(status -> jdbc.sql("""
+		var insert = jdbc.sql("""
 				insert into consultation_brief_ai_draft_job (
 				 id,appointment_id,brief_id,user_id,brief_version,support_evaluation_id,idempotency_key,
 				 request_fingerprint,source_set_version,status,attempt_count,created_at,updated_at
@@ -79,9 +76,23 @@ public class ConsultationBriefAiDraftService {
 				.param("userId", userId).param("briefVersion", source.briefVersion())
 				.param("evaluationId", source.supportEvaluationId()).param("key", idempotencyKey)
 				.param("fingerprint", fingerprint).param("sourceSet", SOURCE_SET_VERSION)
-				.param("now", Timestamp.from(now)).update());
+				.param("now", Timestamp.from(now));
+		try { transactions.executeWithoutResult(status -> insert.update()); }
+		catch (DuplicateKeyException exception) {
+			var stored = findByKey(userId, idempotencyKey);
+			if (stored == null) throw exception;
+			return replay(stored, fingerprint);
+		}
 		worker.dispatch(jobId, userId, source, bearerToken, correlationId);
 		return view(jobId);
+	}
+
+	private JobView replay(JobRow existing, String fingerprint) {
+		if (!existing.requestFingerprint().equals(fingerprint)) {
+			throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+					"Idempotency-Key was reused for a different consultation brief version");
+		}
+		return view(existing.id());
 	}
 
 	private void requireAiContextConsent(UUID userId) {
@@ -105,6 +116,13 @@ public class ConsultationBriefAiDraftService {
 	}
 
 	private JobView view(UUID id) {
+		var now = clock.instant();
+		jdbc.sql("""
+				update consultation_brief_ai_draft_job set status='FAILED',terminal_reason='PROVIDER_UNAVAILABLE',
+				 completed_at=:now,updated_at=:now
+				where id=:id and status='RUNNING' and updated_at<:stalledBefore
+				""").param("now", Timestamp.from(now)).param("id", id)
+				.param("stalledBefore", Timestamp.from(now.minus(STALLED_AFTER))).update();
 		return jdbc.sql("""
 				select id,appointment_id,brief_id,brief_version,support_evaluation_id,source_set_version,status,
 				 attempt_count,terminal_reason,suggested_current_situation,suggested_user_goals::text,

@@ -14,6 +14,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import com.mentalbridge.care.safetydirectory.SafetyDirectoryContract.LookupRequest;
 import com.mentalbridge.care.safetydirectory.SafetyDirectoryContract.ProviderResponse;
@@ -73,6 +76,19 @@ class SafetyDirectoryServiceTests {
 			assertThat(result.safetyGuidance()).isNotBlank();
 			assertThat(result.toString()).doesNotContain("private provider payload");
 		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void logsOnlyCategoryAndCorrelationWhenTheLookupFails(CapturedOutput output) {
+		when(client.lookup(any(), any())).thenThrow(new IllegalStateException("private provider payload"));
+		var correlationId = "123e4567-e89b-42d3-a456-426614174001";
+		service.lookup(new LookupRequest(Trigger.HELP_NOW, null, null, "Synthetic manual area", null), correlationId);
+		service.lookup(new LookupRequest(Trigger.HELP_NOW, null, null, null, new Location(10.77777, 106.66666)),
+				"10.77777,106.66666");
+		assertThat(output.getAll()).contains("safety_directory_lookup_failed correlationId=" + correlationId
+				+ " category=IllegalStateException", "correlationId=invalid")
+				.doesNotContain("private provider payload", "Synthetic manual area", "10.7", "106.6");
 	}
 
 	@Test

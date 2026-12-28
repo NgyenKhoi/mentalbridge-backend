@@ -24,7 +24,7 @@ public class UserProfileEntity {
 	private Instant createdAt;
 	private Instant updatedAt;
 	@Version
-	private long version;
+	private Long version;
 
 	protected UserProfileEntity() {
 	}
@@ -55,5 +55,5 @@ public class UserProfileEntity {
 	boolean reminderEnabled() { return reminderEnabled; }
 	Instant createdAt() { return createdAt; }
 	Instant updatedAt() { return updatedAt; }
-	long version() { return version; }
+	long version() { return version == null ? 0 : version; }
 }

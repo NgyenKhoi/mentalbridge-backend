@@ -16,6 +16,7 @@ import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
@@ -33,7 +34,7 @@ public class VoiceConsentSecurityConfiguration {
 	SecurityFilterChain voiceConsentSecurityFilterChain(HttpSecurity http,
 			Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter,
 			VoiceConsentProperties properties, SupportPlanCompanionClientProperties companionProperties,
-			VoiceProblemSupport problems) throws Exception {
+			VoiceProblemSupport problems, IdentityAccountStatusVerifier accountStatus) throws Exception {
 		properties.requireDistinctCredential(companionProperties.serviceToken());
 		http.securityMatcher("/api/v1/ai-voice-processing-disclosure", "/api/v1/consents/ai-voice-processing",
 				AUTHORIZATION_PATH)
@@ -47,6 +48,8 @@ public class VoiceConsentSecurityConfiguration {
 						chain.doFilter(request, response);
 					}
 				}, SecurityContextHolderFilter.class)
+				.addFilterAfter(new AccountStatusEnforcementFilter(accountStatus, problems, AUTHORIZATION_PATH),
+						BearerTokenAuthenticationFilter.class)
 				.addFilterAfter(new OncePerRequestFilter() {
 					@Override
 					protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
