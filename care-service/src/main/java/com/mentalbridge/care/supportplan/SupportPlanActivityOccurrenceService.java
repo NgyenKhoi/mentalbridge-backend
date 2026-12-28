@@ -475,55 +475,6 @@ public class SupportPlanActivityOccurrenceService {
 		return completion(occurrence);
 	}
 
-	/**
-	 * Authoritative lifecycle boundary for ending one native PlanAction. Ending the
-	 * action, its schedules, and its future open occurrences is one transaction so
-	 * callers cannot leave a partially ended action behind.
-	 */
-	@Transactional
-	public ActionEndResult endAction(UUID userId, UUID actionId) {
-		var planId = actions.findSupportPlanIdByIdAndUserId(actionId, userId).orElseThrow(() ->
-				new ApiException(HttpStatus.NOT_FOUND, "PLAN_ACTION_NOT_FOUND", "PlanAction was not found"));
-		var plan = plans.findByIdAndUserIdForUpdate(planId, userId).orElseThrow(() ->
-				new ApiException(HttpStatus.NOT_FOUND, "SUPPORT_PLAN_NOT_FOUND", "SupportPlan was not found"));
-		var action = actions.findByIdAndUserIdForUpdate(actionId, userId).orElseThrow(() ->
-				new ApiException(HttpStatus.NOT_FOUND, "PLAN_ACTION_NOT_FOUND", "PlanAction was not found"));
-		if ("DRAFT".equals(action.status())) {
-			throw new ApiException(HttpStatus.CONFLICT, "PLAN_ACTION_NOT_ACTIVE",
-					"A draft PlanAction cannot be ended");
-		}
-		if (!List.of("ACTIVE", "PAUSED").contains(plan.status())) {
-			throw new ApiException(HttpStatus.CONFLICT, "SUPPORT_PLAN_NOT_MUTABLE",
-					"A terminal SupportPlan does not accept action lifecycle changes");
-		}
-		if (!List.of("ACTIVE", "ENDED").contains(action.status())) {
-			throw new ApiException(HttpStatus.CONFLICT, "PLAN_ACTION_STATE_INVALID",
-					"PlanAction state does not support ending");
-		}
-
-		Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-		boolean actionChanged = false;
-		if ("ACTIVE".equals(action.status())) {
-			action.end(now);
-			actionChanged = true;
-		}
-		int endedSchedules = 0;
-		for (var schedule : schedules.findBySourceActionIdAndUserIdForUpdate(actionId, userId)) {
-			if (!"ENDED".equals(schedule.status())) {
-				LocalDate last = now.atZone(zone(schedule.timezone())).toLocalDate().minusDays(1);
-				schedule.end(last, now);
-				endedSchedules++;
-			}
-		}
-		if (actionChanged || endedSchedules > 0) {
-			plan.actionChanged(now);
-			plans.saveAndFlush(plan);
-		}
-		int cancelledOccurrences = occurrences.cancelFutureForEndedAction(actionId, userId, now);
-		return new ActionEndResult(action.id(), action.version(), action.status(), action.endedAt(),
-				endedSchedules, cancelledOccurrences);
-	}
-
 	@Transactional(readOnly = true)
 	public OccurrenceView detail(UUID userId, UUID occurrenceId) {
 		return view(required(userId, occurrenceId), clock.instant());
@@ -1002,8 +953,6 @@ public class SupportPlanActivityOccurrenceService {
 			OwnerFact fact) { }
 	public record ActionOccurrenceCompletion(UUID occurrenceId, long version, String state,
 			Instant completedAt, OwnerFact ownerFact) { }
-	public record ActionEndResult(UUID actionId, long actionVersion, String status, Instant endedAt,
-			int endedScheduleCount, int cancelledOccurrenceCount) { }
 	private record ActionOrchestrationEvent(String state, String displayState, String stateReason,
 			Instant outcomeRecordedAt, String interpretationCode) { }
 	private record ActionOccurrenceEventPayload(UUID supportPlanId, UUID userId, long planVersion,

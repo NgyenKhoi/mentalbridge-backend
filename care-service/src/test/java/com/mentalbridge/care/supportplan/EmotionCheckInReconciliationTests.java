@@ -138,7 +138,7 @@ class EmotionCheckInReconciliationTests {
 		var verified = NOW.minusSeconds(5);
 		occurrence.completeWithEvidence(new EvidenceReference("JOURNAL_AI", "EMOTION_CHECK_IN", FACT.toString(),
 				"1", NOW.minusSeconds(10), verified), verified);
-		action.end(NOW.minusSeconds(2));
+		action.end(NOW.minusSeconds(2), NOW.minusSeconds(2));
 		var context = writer.context(USER, OCCURRENCE);
 
 		var result = writer.accept(USER, context, absent("DELETED"), CORRELATION);
@@ -172,7 +172,7 @@ class EmotionCheckInReconciliationTests {
 	@Test
 	void actionEndedDuringTheRemoteReadFailsClosed() {
 		var context = writer.context(USER, OCCURRENCE);
-		action.end(NOW);
+		action.end(NOW, NOW);
 		assertThatThrownBy(() -> writer.accept(USER, context, recorded(), CORRELATION))
 				.isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code())
 						.isEqualTo("SUPPORT_PLAN_NOT_ACTIVE"));
