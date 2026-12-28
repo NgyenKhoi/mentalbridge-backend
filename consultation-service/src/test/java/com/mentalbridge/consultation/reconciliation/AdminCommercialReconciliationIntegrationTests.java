@@ -230,7 +230,7 @@ class AdminCommercialReconciliationIntegrationTests extends ConsultationTestProp
 
 		mvc.perform(get("/api/v1/admin/commercial/discrepancies").with(role(UUID.randomUUID(), "ROLE_ADMIN")))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.payouts[?(@.id == '%s')]", payoutId).exists())
+				.andExpect(jsonPath("$.payouts[?(@.payoutId == '%s')]", payoutId).exists())
 				.andExpect(jsonPath("$.totalDiscrepancies").value(baseline + 1));
 	}
 
