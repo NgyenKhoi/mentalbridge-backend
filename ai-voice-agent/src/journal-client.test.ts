@@ -328,6 +328,71 @@ void test("measurement claim binds Agent policy and effective TTS reservation be
     AgentFailure,
   );
 });
+void test("a claim accepts the full PREMIUM hard stop and rejects a longer one", async () => {
+  const now = Date.now();
+  const client = (seconds: number) =>
+    new JournalClient(
+      configuration(),
+      () =>
+        Promise.resolve(
+          Response.json(
+            {
+              voiceSessionId: dispatch.voiceSessionId,
+              attemptId: dispatch.attemptId,
+              leaseId: randomUUID(),
+              validUntil: new Date(now + 9000).toISOString(),
+              hardStopAt: new Date(now + seconds * 1000).toISOString(),
+              policyVersion,
+            },
+            { headers: { "cache-control": "no-store" } },
+          ),
+        ),
+      () => now,
+    );
+  assert.equal(
+    Date.parse((await client(1800).claim(dispatch)).hardStopAt),
+    now + 1_800_000,
+  );
+  await assert.rejects(client(1801).claim(dispatch), AgentFailure);
+});
+void test("only a refused final transcript is reported apart from other 4xx turn answers", async () => {
+  const turn = {
+    attemptId: dispatch.attemptId,
+    leaseId: randomUUID(),
+    turnId: randomUUID(),
+    sequence: 1,
+    language: "vi-VN" as const,
+    isFinal: true as const,
+    finalTranscript: "Câu thử tổng hợp.",
+  };
+  for (const [status, body, failure] of [
+    [
+      422,
+      JSON.stringify({ code: "INVALID_FINAL_TRANSCRIPT" }),
+      "TRANSCRIPT_REFUSED",
+    ],
+    [422, JSON.stringify({ code: "INVALID_REQUEST" }), "HTTP_4XX"],
+    [422, "{PRIVATE", "HTTP_4XX"],
+    [409, JSON.stringify({ code: "INVALID_FINAL_TRANSCRIPT" }), "HTTP_4XX"],
+  ] as const) {
+    const client = new JournalClient(configuration(), () =>
+      Promise.resolve(new Response(body, { status })),
+    );
+    const signal = AbortSignal.timeout(1000);
+    const refused = (error: unknown) =>
+      error instanceof AgentFailure && error.failure === failure;
+    await assert.rejects(
+      client.turn(dispatch, turn, randomUUID(), signal),
+      refused,
+    );
+    await assert.rejects(
+      client.turnSpeechUnits(dispatch, turn, randomUUID(), signal, () => {
+        assert.fail("no unit expected");
+      }),
+      refused,
+    );
+  }
+});
 void test("Journal HTTP timeout/refusal/malformed responses fail closed without retry", async () => {
   let calls = 0;
   let mode = "timeout";

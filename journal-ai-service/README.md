@@ -200,6 +200,10 @@ newest other conversations from the last 30 days (MB-846c, migration 023),
 generating a missing or stale note with one FREE/PLUS-route call charged to
 the daily token budget below the reply headroom; a SAFETY turn reads none;
 without L2 it purges them.
+A SAFETY TEXT turn (server crisis cue) stores and returns the fixed crisis reply
+right after the consent, entitlement and quota checks: it reads no context,
+history or catalogue and calls no provider, so a provider failure cannot block
+it. It still counts as one successful answer and uses no tokens.
 
 Voice always speaks as Mầm (`companion-voice-friend-v3`, MB-846d; owner decision
 2026-11-23: enabled by default; rollback = revert; v3 2026-11-27 aligns it with Text
@@ -299,8 +303,8 @@ transaction as the global capacity write. Each allowlisted owner has at most
 one admission in that window even after a refund; the campaign still has two
 total admissions. Replays do not allocate again. The
 session deadline is frozen at admission, bounded by the configured pilot cap,
-remaining daily quota and window end. Product policy still limits PLUS to 300
-seconds and PREMIUM to 600 seconds per session;
+remaining daily quota and window end. Product policy still limits PLUS to 600
+seconds and PREMIUM to 1,800 seconds per session;
 daily Text/Voice policy and financial credits are unchanged. No new collection
 or migration is introduced.
 
@@ -546,7 +550,9 @@ Migration [`014_companion_voice_media.cjs`](migrations/014_companion_voice_media
 persists only bounded media progress, sequencing and keyed connection/end
 bindings. It must follow 013 before starting this revision. Unknown create or
 dispatch outcomes reconcile the original references without duplicate dispatch;
-unverified cleanup retains capacity. A one-second non-overlapping maintenance
+unverified cleanup retains capacity. A room or dispatch that never appears is
+torn down 45 seconds after its last recorded attempt, and capacity is freed only
+when LiveKit confirms that the room is absent. A one-second non-overlapping maintenance
 loop enforces deadlines, current-owner revocation and cleanup retries. Before
 claim it can renew authorized setup for at most 45 seconds; after claim it
 observes revocation without renewing worker liveness. Heartbeats never reset

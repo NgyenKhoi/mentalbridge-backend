@@ -16,8 +16,23 @@ import {
   speechUnitCapability,
   speechUnitMaxCharacters,
 } from "./speech-units.js";
+const refusedTranscript = z.object({
+  code: z.literal("INVALID_FINAL_TRANSCRIPT"),
+});
 /** Upper bound for one speech-unit turn stream, playback of both units included. */
 export const speechUnitsTimeoutMs = 90_000;
+async function refusal(response: Response): Promise<AgentFailure> {
+  const problem: unknown =
+    response.status === 422 ? await response.json().catch(() => null) : null;
+  return new AgentFailure(
+    "JOURNAL_UNAVAILABLE",
+    response.status >= 500
+      ? "HTTP_5XX"
+      : refusedTranscript.safeParse(problem).success
+        ? "TRANSCRIPT_REFUSED"
+        : "HTTP_4XX",
+  );
+}
 export class JournalClient {
   constructor(
     private readonly configuration: AgentConfiguration,
@@ -63,11 +78,7 @@ export class JournalClient {
         },
       );
       received = true;
-      if (!response.ok)
-        throw new AgentFailure(
-          "JOURNAL_UNAVAILABLE",
-          response.status >= 500 ? "HTTP_5XX" : "HTTP_4XX",
-        );
+      if (!response.ok) throw await refusal(response);
       if (
         response.headers.get("cache-control") !== "no-store" ||
         !response.headers.get("content-type")?.startsWith("application/json")
@@ -132,7 +143,7 @@ export class JournalClient {
       Date.parse(value.validUntil) <= this.clock() ||
       Date.parse(value.validUntil) > this.clock() + 10500 ||
       Date.parse(value.validUntil) > Date.parse(value.hardStopAt) ||
-      Date.parse(value.hardStopAt) > this.clock() + 600000
+      Date.parse(value.hardStopAt) > this.clock() + 1800500
     )
       throw new AgentFailure("INVALID_RESPONSE");
     const measurement = value.measurement;
@@ -289,11 +300,7 @@ export class JournalClient {
         },
       );
       received = true;
-      if (!response.ok)
-        throw new AgentFailure(
-          "JOURNAL_UNAVAILABLE",
-          response.status >= 500 ? "HTTP_5XX" : "HTTP_4XX",
-        );
+      if (!response.ok) throw await refusal(response);
       if (
         response.headers.get("cache-control") !== "no-store" ||
         response.headers.get("content-type")?.split(";")[0]?.trim() !==

@@ -563,14 +563,20 @@ void test("official LiveKit SDK sends bounded AI-only room/explicit-dispatch cal
     turnSequence: 3,
   });
   const inspection = await provider.inspect(ref, trace);
+  const operations = profiling.map((event) => event.operation);
+  // inspect() starts its three reads together, so only their completion order is free.
   assert.deepEqual(
-    profiling.map((event) => event.operation),
+    [
+      ...operations.slice(0, 2),
+      ...operations.slice(2, 5).sort(),
+      ...operations.slice(5),
+    ],
     [
       "CREATE_ROOM",
       "CREATE_DISPATCH",
-      "ROOMS",
       "DISPATCHES",
       "PARTICIPANTS",
+      "ROOMS",
       "PRESENCE",
     ],
   );

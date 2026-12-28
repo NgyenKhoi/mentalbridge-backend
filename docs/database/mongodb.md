@@ -215,7 +215,8 @@ indexes for four Journal/AI collections:
   `messages.voiceSessionId` and the 400-message bound.
   Migration `027_companion_message_safety_reply.cjs` adds optional message
   `safetyReply` (`true` only) on an assistant reply to a server-selected SAFETY
-  TEXT turn, so clients can show the help-now action after reload.
+  TEXT turn, so clients can show the help-now action after reload. No model
+  writes that reply, so its `route` is null and its `contextKinds` are empty.
   New explicit-create, automatic and manual titles are encrypted; required
   `title` remains the neutral `Cuộc trò chuyện mới` on every new title write.
   Absence of the envelope alone allows an old document's plaintext `title`
@@ -245,7 +246,13 @@ indexes for four Journal/AI collections:
 Conversation append, quota consumption, and command completion use a MongoDB
 transaction, so the deployed MongoDB must support replica-set transactions.
 Provider/context failures release their reservation and do not consume a
-success allowance. Consultation remains authoritative for the current service
+success allowance. A storage fault while reserving is 503
+`CHAT_LIMIT_UNAVAILABLE`; 429 is only for a used-up limit. A send ends within 24
+seconds, so a `RUNNING` command older than 48 seconds is abandoned: a request
+with its key records 503 `CHAT_PROVIDER_UNAVAILABLE`, and a send that would be
+refused for quota first removes reservations without a live command. Completion
+needs both the reservation and the `RUNNING` state, so a late send cannot charge
+or change that result. Consultation remains authoritative for the current service
 plan, and Care remains authoritative for the atomic current L1/L2 snapshot and SupportPlan
 context. Under [ADR 0050](../adr/0050-two-level-ai-consent.md), existing current
 `AI_PROCESSING` v2 is L1-only and new `AI_CONTEXT_PROCESSING` v1 is dependent L2.
@@ -479,6 +486,10 @@ outcome. Duplicate or reordered reports cannot charge or release twice.
 Lease expiry, idle timeout, reconnect timeout, or the frozen hard deadline ends
 authorization and closes accounting at the applicable cut. Possibly issued
 media remains held in ENDING until trusted provider teardown is confirmed.
+A room or dispatch that never appeared is held for 45 seconds after its last
+recorded attempt, longer than any create request can stay in flight; then the
+same teardown revokes tokens, deletes the room and must confirm its absence
+before the slot is freed. A failed teardown keeps the slot held.
 An unissued dispatch can be settled and released safely. At creation plus
 10 seconds, an unissued session expires even if a replay obtained fresh owner
 authority; reauthorization cannot extend this dispatch cutoff. At creation plus

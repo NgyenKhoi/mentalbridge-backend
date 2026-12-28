@@ -228,7 +228,10 @@ starts without delay, and a stop or barge-in drops the remaining sentences.
 TTS requests Cartesia `speed: 0.9` through Inference `modelOptions`.
 Final speech arriving while a Journal request is unresolved stays in the bounded
 pending buffer. A later turn starts only after the current request and playback
-finish; a failed or cancelled request discards pending speech. There are no automatic REST,
+finish; a failed or cancelled request discards pending speech. When Journal refuses
+the transcript itself (422 `INVALID_FINAL_TRANSCRIPT`), the worker drops that
+utterance and keeps listening; the turn number stays free because Journal has not
+claimed it. Other 4xx answers still end the call. There are no automatic REST,
 STT/TTS or dispatch retries after an unknown outcome.
 
 Claim requests time out after 2 seconds and turns after 30 seconds. Control
@@ -238,7 +241,8 @@ failures stop safely. Renew every 5 seconds against Journal's 10-second lease,
 or sooner to retain 4.5 seconds of lease headroom after a delayed acknowledgement.
 The previous acknowledged lease and original hard stop remain authoritative
 while renewal is in flight; neither can be extended locally. Muting clears
-pending speech and input; owner disconnect between turns permits the same owner
+pending speech and input and cuts a reply that is playing; a reply still being
+generated is played with the microphone off. Owner disconnect between turns permits the same owner
 to return within 30 seconds after fresh authorization. Agent network loss or
 disconnect during generation/playback ends the attempt. Reconnect creates no
 new quota or extended duration.
@@ -302,6 +306,8 @@ contains only valid numeric confidence and language-match booleans, never raw
 language or transcript. Media errors expose a closed component enum, optional
 recoverability and HTTP status class, never error messages, response bodies or
 headers. The first failure survives shutdown; a later SDK close cannot replace it.
+Output stops at 512 records per call, except for the failure, lease-expiry and
+stop phases, which are always written.
 
 `input_audio_level` contains only approximately one-second numeric RMS, peak
 amplitude and duration aggregates. Frames are forwarded unchanged and are not

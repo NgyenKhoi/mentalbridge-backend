@@ -109,6 +109,8 @@ const terminal = (session: VoiceSession) =>
 const closed = (session: VoiceSession) =>
   terminal(session) || session.state === "ENDING";
 const inspectionReuseMs = 5000;
+// Longer than any in-flight create request, so stop() sees a room that appears late.
+const unresolvedMediaGraceMs = 45_000;
 const mediaIdentity = (ref: VoiceMediaDocument) =>
   [
     ref.voiceSessionId,
@@ -579,6 +581,7 @@ export class VoiceSessionsService {
     if (session.state !== "ENDING") return;
     let document = await this.store.find(session.voiceSessionId, this.clock());
     try {
+      // No row means no room: CREATING is stored before createRoom, and settle() re-checks the absence.
       if (!document) {
         if (session.dispatchState === "UNISSUED")
           await this.ledger.settle(
@@ -613,7 +616,10 @@ export class VoiceSessionsService {
               this.clock(),
               observed.providerDispatchId,
             )) ?? document;
-        } else {
+        } else if (
+          this.clock().getTime() <
+          document.updatedAt.getTime() + unresolvedMediaGraceMs
+        ) {
           return;
         }
       }

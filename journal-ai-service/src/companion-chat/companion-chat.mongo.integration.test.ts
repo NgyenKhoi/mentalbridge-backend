@@ -4,7 +4,7 @@ import test from "node:test";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import { exportSPKI, generateKeyPair, SignJWT } from "jose";
-import { BSON, MongoClient } from "mongodb";
+import { BSON, MongoClient, MongoServerError } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import request from "supertest";
 
@@ -14,8 +14,10 @@ import { ConsentUnavailableError } from "../analysis/analysis.js";
 import {
   ChatCrypto,
   MongoChatRepository,
+  type ChatCommand,
   type ChatProvider,
   type Conversation,
+  type SendResult,
 } from "./companion-chat.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { ServicePlan } from "../model-routing/model-routing.js";
@@ -1878,6 +1880,163 @@ void test("MB-846c: migration 023 stores encrypted memory notes; the repository 
   }
 });
 
+void test("an abandoned send frees its quota reservation and can neither charge nor change a settled command", async () => {
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  const client = new MongoClient(mongo.getUri());
+  const databaseName = "companion_abandoned_send";
+  const database = client.db(databaseName);
+  const repository = new MongoChatRepository({
+    MONGODB_URI: mongo.getUri(),
+    MONGODB_DATABASE: databaseName,
+    MONGODB_CONNECTION_TIMEOUT_MS: 2_000,
+  } as ServiceConfiguration);
+  try {
+    for (const migration of migrations) await migration.up(database);
+    const owner = randomUUID();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 86_400_000);
+    const abandonedBefore = new Date(now.getTime() - 48_000);
+    const conversation = await repository.createConversation({
+      _id: randomUUID(),
+      ownerAccountId: owner,
+      title: "Cuộc trò chuyện mới",
+      context: {
+        sources: {
+          plan: false,
+          diary: false,
+          screening: false,
+          resourceIds: [],
+        },
+        updatedAt: now,
+      },
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+      expiresAt,
+    });
+    const begin = async (ageMs: number, key: string): Promise<ChatCommand> => {
+      const createdAt = new Date(now.getTime() - ageMs);
+      const command: ChatCommand = {
+        _id: randomUUID(),
+        ownerAccountId: owner,
+        conversationId: conversation._id,
+        keyHash: key.repeat(43),
+        fingerprint: "f".repeat(43),
+        state: "RUNNING",
+        response: null,
+        failureCode: null,
+        failureStatus: null,
+        failureTitle: null,
+        createdAt,
+        updatedAt: createdAt,
+        expiresAt,
+      };
+      await repository.beginCommand(command);
+      return command;
+    };
+    const reserve = (command: ChatCommand) =>
+      repository.reserve(
+        owner,
+        command._id,
+        "2026-09-20",
+        "2026-09-20T17:00",
+        "FREE",
+        2,
+        20,
+        1_000_000,
+        expiresAt,
+        abandonedBefore,
+      );
+    const complete = (command: ChatCommand) => {
+      const messageId = randomUUID();
+      return repository.complete(
+        command,
+        null,
+        {
+          messageId,
+          role: "ASSISTANT",
+          content: {
+            ciphertext: Buffer.from("sealed"),
+            iv: Buffer.alloc(12, 1),
+            tag: Buffer.alloc(16, 2),
+            algorithm: "AES-256-GCM",
+            keyId: "single-key",
+          },
+          createdAt: now,
+          route: null,
+          contextKinds: [],
+        },
+        { createdAt: now.toISOString() } as SendResult,
+        Date.now() + 10_000,
+      );
+    };
+    const ledger = () =>
+      database
+        .collection<{ reservations: string[]; successfulAnswers: number }>(
+          "ai_companion_quota_ledgers",
+        )
+        .findOne({ ownerAccountId: owner });
+    const abandoned = await begin(60_000, "a");
+    const running = await begin(1_000, "b");
+    const next = await begin(0, "c");
+    await reserve(abandoned);
+    await reserve(running);
+    await reserve(next);
+    assert.deepEqual((await ledger())?.reservations, [running._id, next._id]);
+    await assert.rejects(
+      reserve(await begin(0, "d")),
+      (error: unknown) =>
+        (error as { code: string }).code === "CHAT_QUOTA_EXHAUSTED",
+    );
+
+    // The abandoned send wakes up late: no answer is charged or stored, before or after it is failed.
+    await assert.rejects(
+      complete(abandoned),
+      (error: unknown) =>
+        (error as { code: string }).code === "CHAT_PROVIDER_UNAVAILABLE",
+    );
+    await repository.fail(
+      abandoned,
+      "CHAT_PROVIDER_UNAVAILABLE",
+      503,
+      "AI provider is unavailable",
+    );
+    await assert.rejects(complete(abandoned));
+    assert.equal(
+      (await repository.findCommand(owner, abandoned.keyHash))?.state,
+      "FAILED",
+    );
+    assert.equal((await ledger())?.successfulAnswers, 0);
+    assert.equal(
+      (await repository.findConversation(owner, conversation._id))?.messages
+        .length,
+      0,
+    );
+
+    // A failure that cannot be recorded keeps the reservation, so the running send still delivers.
+    await assert.rejects(
+      repository.fail(running, "CHAT_PROVIDER_UNAVAILABLE", 200, "Invalid"),
+      MongoServerError,
+    );
+    await complete(running);
+    await repository.fail(running, "CHAT_PROVIDER_UNAVAILABLE", 503, "Late");
+    const settled = await repository.findCommand(owner, running.keyHash);
+    assert.equal(settled?.state, "SUCCEEDED");
+    assert.equal(settled.failureCode, null);
+    assert.equal((await ledger())?.successfulAnswers, 1);
+
+    // Deleting the conversation removes the command; the send must still give its reservation back.
+    await repository.deleteConversation(owner, conversation._id);
+    assert.equal(await repository.findCommand(owner, next.keyHash), null);
+    await repository.fail(next, "CHAT_PROVIDER_UNAVAILABLE", 503, "Deleted");
+    assert.deepEqual((await ledger())?.reservations, []);
+  } finally {
+    await repository.onApplicationShutdown();
+    await client.close();
+    await mongo.stop();
+  }
+});
+
 void test("concurrent first requests in a fresh minute share the rate bucket instead of a false CHAT_RATE_LIMITED", async () => {
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const client = new MongoClient(mongo.getUri());
@@ -1904,6 +2063,7 @@ void test("concurrent first requests in a fresh minute share the rate bucket ins
           rateLimit,
           1_000_000,
           expiresAt,
+          new Date(0),
         )
         .then(
           () => "OK",
@@ -1918,6 +2078,52 @@ void test("concurrent first requests in a fresh minute share the rate bucket ins
     assert.deepEqual(
       (await Promise.all([0, 1].map(() => reserve(30, 1)))).sort(),
       ["CHAT_RATE_LIMITED", "OK"],
+    );
+
+    // A storage fault is rethrown, never reported as a used-up limit, and gives the request count back.
+    const reject = async (
+      collection: string,
+      action: () => Promise<unknown>,
+    ) => {
+      const { validator } = await database.collection(collection).options();
+      await database.command({
+        collMod: collection,
+        validator: { neverPresent: true },
+      });
+      try {
+        await assert.rejects(
+          action(),
+          (error: unknown) => error instanceof MongoServerError,
+        );
+      } finally {
+        await database.command({
+          collMod: collection,
+          validator: validator as object,
+        });
+      }
+    };
+    const fault = (minute: string) =>
+      repository.reserve(
+        randomUUID(),
+        randomUUID(),
+        "2026-09-21",
+        minute,
+        "FREE",
+        5,
+        20,
+        1_000_000,
+        expiresAt,
+        new Date(0),
+      );
+    await reject("ai_companion_rate_ledgers", () => fault("2026-09-21T01:00"));
+    await reject("ai_companion_quota_ledgers", () => fault("2026-09-21T01:01"));
+    assert.equal(
+      (
+        await database
+          .collection("ai_companion_rate_ledgers")
+          .findOne({ minuteBucket: "2026-09-21T01:01" })
+      )?.count,
+      0,
     );
   } finally {
     await repository.onApplicationShutdown();

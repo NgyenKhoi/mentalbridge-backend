@@ -180,7 +180,8 @@ Migration `024_companion_voice_message_channel.cjs` adds optional message
 `channel` (`VOICE`) and `voiceSessionId` for Voice pairs written back once to
 the Text conversation a handed-off Voice session came from.
 Migration `027_companion_message_safety_reply.cjs` adds optional message
-`safetyReply` (`true`) on an assistant reply to a SAFETY TEXT turn.
+`safetyReply` (`true`) on an assistant reply to a SAFETY TEXT turn; that fixed
+reply has no assistant route provenance (`route` is null).
 Under [ADR 0050](../../adr/0050-two-level-ai-consent.md),
 MB-806 changes no persisted shape or validator and needs no Mongo migration. New
 conversations select no sources; stored selections remain preferences and require

@@ -449,7 +449,6 @@ export class VoiceWorker {
           if (
             !this.live() ||
             !this.connected ||
-            this.muted ||
             Date.parse(reply.expiresAt) <= this.clock()
           )
             throw new AgentFailure("AUTHORITY_EXPIRED");
@@ -472,15 +471,7 @@ export class VoiceWorker {
       this.echoUntil = this.clock() + 1000;
       this.speaking = null;
       this.playback = null;
-      this.setState(
-        this.muted
-          ? "MUTED"
-          : !this.connected
-            ? "DISCONNECTED"
-            : this.pending
-              ? "TRANSCRIBING"
-              : "LISTENING",
-      );
+      this.settle();
     } catch (error) {
       this.diagnostic({
         phase: "turn_failed",
@@ -492,13 +483,35 @@ export class VoiceWorker {
                 : "INVALID_RESPONSE"))
             : "PROVIDER_FAILED",
       });
-      if (this.life.signal.aborted) return;
+      if (this.life.signal.aborted || this.refused(error)) return;
       if (!this.playback?.signal.aborted) await this.fail();
     } finally {
       this.busy = false;
       this.speaking = null;
       this.playback = null;
     }
+  }
+  private settle() {
+    this.setState(
+      this.muted
+        ? "MUTED"
+        : !this.connected
+          ? "DISCONNECTED"
+          : this.pending
+            ? "TRANSCRIBING"
+            : "LISTENING",
+    );
+  }
+  /** Journal refuses a transcript before it claims the turn, so the number stays free. */
+  private refused(error: unknown) {
+    if (
+      !(error instanceof AgentFailure) ||
+      error.failure !== "TRANSCRIPT_REFUSED"
+    )
+      return false;
+    this.turnSequence--;
+    this.settle();
+    return true;
   }
   private async bargeIn() {
     const reply = this.speaking;
@@ -604,7 +617,6 @@ export class VoiceWorker {
                 if (
                   !this.live() ||
                   !this.connected ||
-                  this.muted ||
                   signal.aborted ||
                   Date.parse(reply.expiresAt) <= this.clock()
                 )
@@ -660,15 +672,7 @@ export class VoiceWorker {
       await queue;
       if (failure.playback) throw failure.playback;
       this.echoUntil = this.clock() + 1000;
-      this.setState(
-        this.muted
-          ? "MUTED"
-          : !this.connected
-            ? "DISCONNECTED"
-            : this.pending
-              ? "TRANSCRIBING"
-              : "LISTENING",
-      );
+      this.settle();
     } catch (error) {
       playback.abort();
       this.media.interrupt();
@@ -683,8 +687,8 @@ export class VoiceWorker {
               ? (error.failure ?? "INVALID_RESPONSE")
               : "PROVIDER_FAILED",
       });
-      if (!this.life.signal.aborted && (!interrupted() || failure.playback))
-        await this.fail();
+      if (this.life.signal.aborted || this.refused(error)) return;
+      if (!interrupted() || failure.playback) await this.fail();
     } finally {
       this.streamCurrent = null;
       this.streamCancellation = undefined;
@@ -702,7 +706,10 @@ export class VoiceWorker {
     this.pendingInterim = false;
     this.media.input(this.ready && this.live() && this.connected && !value);
     if (value && this.speaking) await this.bargeIn();
-    if (this.ready && !this.life.signal.aborted)
+    if (!this.ready || this.life.signal.aborted) return;
+    if (!value && this.busy && !this.interrupted) {
+      if (this.state === "MUTED") this.setState("WAITING_FOR_REPLY");
+    } else
       this.setState(
         !this.connected ? "DISCONNECTED" : this.muted ? "MUTED" : "LISTENING",
       );

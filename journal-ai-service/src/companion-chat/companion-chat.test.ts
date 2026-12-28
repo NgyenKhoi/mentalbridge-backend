@@ -240,6 +240,8 @@ class MemoryRepository implements ChatRepository {
     answerLimit: number,
     rateLimit: number,
     tokenBudget: number,
+    _expiresAt: Date,
+    abandonedBefore: Date,
   ) {
     const rateKey = `${owner}:${minute}`;
     const rate = this.rates.get(rateKey) ?? 0;
@@ -252,6 +254,16 @@ class MemoryRepository implements ChatRepository {
       tokens: 0,
       reservations: new Set<string>(),
     };
+    for (const id of quota.reservations)
+      if (
+        !this.commands.some(
+          (row) =>
+            row._id === id &&
+            row.state === "RUNNING" &&
+            row.createdAt >= abandonedBefore,
+        )
+      )
+        quota.reservations.delete(id);
     if (
       quota.successes + quota.reservations.size >= answerLimit ||
       quota.tokens >= tokenBudget
@@ -354,6 +366,7 @@ class MemoryRepository implements ChatRepository {
   fail(command: ChatCommand, code: string, status: number, title: string) {
     for (const quota of this.quota.values())
       quota.reservations.delete(command._id);
+    if (command.state !== "RUNNING") return Promise.resolve();
     command.state = "FAILED";
     command.failureCode = code;
     command.failureStatus = status;
@@ -1137,13 +1150,15 @@ void test("Mầm TEXT v3 drops any suggestion and marks the reply on a SAFETY tu
     request({ message: "Mình muốn tự sát." }, "chat-mam-safety-0001"),
     conversation.conversationId,
   );
-  assert.equal(recorder.calls[0]?.responseMode, "SAFETY");
+  assert.equal(recorder.calls.length, 0);
   assert.equal(sent.suggestion ?? null, null);
   assert.equal(sent.safetyReply, true);
   assert.equal(sent.assistant, crisisReply);
   const stored = repository.conversations[0]?.messages;
   assert.equal(stored?.[0]?.safetyReply, undefined);
   assert.equal(stored?.[1]?.safetyReply, true);
+  assert.equal(stored[1].route, null);
+  assert.deepEqual(stored[1].contextKinds, []);
   const reloaded = await service.get(
     request({}, "unused-get-key-00002"),
     conversation.conversationId,
@@ -1159,12 +1174,117 @@ void test("Mầm TEXT v3 drops any suggestion and marks the reply on a SAFETY tu
   );
   assert.equal(replayed.safetyReply, true);
   assert.equal(replayed.assistant, crisisReply);
-  assert.equal(recorder.calls.length, 1);
+  assert.equal(recorder.calls.length, 0);
   const ordinary = await service.send(
     request({ message: "Hôm nay đi làm mệt ghê." }, "chat-mam-safety-0002"),
     conversation.conversationId,
   );
   assert.equal(ordinary.safetyReply, undefined);
+});
+
+void test("the fixed crisis reply is delivered while the provider, context, catalogue, route and token budget all fail", async () => {
+  let snapshots = 0;
+  let allowedSnapshots = Infinity;
+  let calls = 0;
+  const unavailable = () => {
+    calls += 1;
+    return Promise.reject(new Error("synthetic outage"));
+  };
+  const { service, repository } = subject(
+    "FREE",
+    {
+      provider: { reply: unavailable },
+      context: { assemble: unavailable },
+      catalog: { items: unavailable },
+      consent: consentClient(() => {
+        snapshots += 1;
+        if (snapshots > allowedSnapshots) throw new ConsentUnavailableError();
+        return authorizations();
+      }),
+    },
+    {
+      ...configuration,
+      PROVIDER_MODE: "APPROVED_REAL",
+      PROVIDER_APPROVAL_VERSION: null,
+      FREE_PLUS_ROUTE: null,
+      CHAT_FREE_DAILY_TOKEN_BUDGET: 1,
+    },
+  );
+  const conversation = await create(service);
+  const stored = repository.conversations[0];
+  assert.ok(stored);
+  stored.context.sources.plan = true;
+  allowedSnapshots = snapshots + 1;
+  const sent = await service.send(
+    request({ message: "Mình muốn tự sát." }, "chat-mam-safety-0003"),
+    conversation.conversationId,
+  );
+  assert.match(sent.assistant, /Cần trợ giúp ngay/u);
+  assert.equal(sent.safetyReply, true);
+  assert.equal(sent.quota.remaining, 4);
+  assert.equal(calls, 0);
+  assert.equal(stored.messages.length, 2);
+  const quota = [...repository.quota.values()][0];
+  assert.equal(quota?.successes, 1);
+  assert.equal(quota.reservations.size, 0);
+  assert.equal(quota.tokens, 0);
+});
+
+void test("a storage fault while reserving quota is 503 and never a quota answer, even when recording it fails", async () => {
+  for (const recordingFails of [false, true]) {
+    const { service, repository } = subject();
+    const conversation = await create(service);
+    repository.reserve = () =>
+      Promise.reject(new Error("primary stepped down"));
+    if (recordingFails)
+      repository.fail = () => Promise.reject(new Error("primary stepped down"));
+    await assert.rejects(
+      service.send(
+        request({ message: "Mình hơi mệt." }, "chat-limit-fault-0001"),
+        conversation.conversationId,
+      ),
+      chatProblem(503, "CHAT_LIMIT_UNAVAILABLE"),
+    );
+    assert.equal(
+      repository.commands[0]?.failureCode,
+      recordingFails ? null : "CHAT_LIMIT_UNAVAILABLE",
+    );
+  }
+});
+
+void test("a send abandoned by a crash fails on its own key and gives its answer back after the bound", async () => {
+  const { service, repository, setNow } = subject();
+  const conversation = await create(service);
+  const send = (index: number) =>
+    service.send(
+      request(
+        { message: "Mình hơi mệt." },
+        `chat-abandoned-000${String(index)}`,
+      ),
+      conversation.conversationId,
+    );
+
+  const crash = () => Promise.reject(new Error("process killed"));
+  repository.complete = crash;
+  repository.fail = crash;
+  for (let index = 1; index <= 5; index += 1)
+    await assert.rejects(send(index), /process killed/u);
+  Reflect.deleteProperty(repository, "complete");
+  Reflect.deleteProperty(repository, "fail");
+
+  // The longest legal send is 24 s; until the bound the command may still be running.
+  setNow("2026-09-20T16:59:47.000Z");
+  await assert.rejects(send(1), chatProblem(409, "CHAT_REQUEST_IN_PROGRESS"));
+  await assert.rejects(send(6), chatProblem(429, "CHAT_QUOTA_EXHAUSTED"));
+
+  setNow("2026-09-20T16:59:49.000Z");
+  await assert.rejects(send(1), chatProblem(503, "CHAT_PROVIDER_UNAVAILABLE"));
+  assert.equal(repository.commands[0]?.state, "FAILED");
+  const quota = [...repository.quota.values()][0];
+  assert.equal(quota?.reservations.has(repository.commands[0]._id), false);
+  assert.equal((await send(7)).quota.remaining, 4);
+  assert.equal(quota.successes, 1);
+  await assert.rejects(send(1), chatProblem(503, "CHAT_PROVIDER_UNAVAILABLE"));
 });
 
 void test("a suggestion is stored encrypted and survives reload", async () => {
@@ -2659,6 +2779,61 @@ void test("the real assembler omits absent plans and fails closed for bad Care r
         assembler.assemble(ownerId, "token", "corr", selection),
         chatProblem(503, "CHAT_CONTEXT_UNAVAILABLE"),
       );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await assembler.onApplicationShutdown();
+  }
+});
+
+void test("broken screening, progress and resource answers are 503 and only an absent resource is 404", async () => {
+  const originalFetch = globalThis.fetch;
+  const assembler = new OwnerVerifiedContextAssembler(configuration, granted);
+  const html = () => new Response("<html>", { status: 200 });
+  const stalled = () =>
+    new Response(
+      new ReadableStream({
+        start: (controller) => {
+          controller.error(new DOMException("timed out", "TimeoutError"));
+        },
+      }),
+    );
+  const status = (value: number) => () => new Response(null, { status: value });
+  const owned = () =>
+    Response.json({ items: [{ resourceId: breathing.resourceId }] });
+  try {
+    for (const [source, answers, expected] of [
+      ["screening", [html], 503],
+      ["screening", [stalled], 503],
+      ["resource", [html], 503],
+      ["resource", [stalled], 503],
+      ["resource", [owned, html], 503],
+      ["resource", [owned, stalled], 503],
+      ["resource", [owned, status(500)], 503],
+      ["resource", [owned, status(429)], 503],
+      ["resource", [owned, status(404)], 404],
+    ] as const) {
+      let read = 0;
+      globalThis.fetch = () => {
+        const answer = answers[read++];
+        assert.ok(answer);
+        return Promise.resolve(answer());
+      };
+      await assert.rejects(
+        assembler.assemble(ownerId, "token", "corr", {
+          plan: false,
+          diary: false,
+          screening: source === "screening",
+          resourceIds: source === "resource" ? [breathing.resourceId] : [],
+        }),
+        chatProblem(
+          expected,
+          expected === 404
+            ? "CHAT_CONTEXT_NOT_FOUND"
+            : "CHAT_CONTEXT_UNAVAILABLE",
+        ),
+      );
+      assert.equal(read, answers.length);
     }
   } finally {
     globalThis.fetch = originalFetch;
@@ -4450,11 +4625,11 @@ void test("MB-846c: a SAFETY turn reads no notes; deleted or month-old conversat
   await service.delete(request({}, "unused"), deleted.conversationId);
   const current = await create(service);
   const beforeSafety = recorder.notes.length;
-  await say(current.conversationId, "Mình không muốn sống nữa.");
-  const call = recorder.replies.at(-1);
-  assert.equal(call?.responseMode, "SAFETY");
-  // The crisis reply never waits for, or carries, earlier-conversation notes.
-  assert.equal(call.friend?.previousConversations, undefined);
+  const repliesBeforeSafety = recorder.replies.length;
+  const safety = await say(current.conversationId, "Mình không muốn sống nữa.");
+  assert.equal(safety.safetyReply, true);
+  // The crisis reply never waits for the provider or for earlier-conversation notes.
+  assert.equal(recorder.replies.length, repliesBeforeSafety);
   assert.equal(recorder.notes.length, beforeSafety);
   await say(current.conversationId, "Mình vẫn đang nghĩ về chuyện deadline.");
   assert.deepEqual(

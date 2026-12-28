@@ -373,16 +373,35 @@ abstract class HttpLlmProvider {
           signal ?? AbortSignal.timeout(this.configuration.PROVIDER_TIMEOUT_MS),
       });
     } catch (error) {
-      const name = error instanceof Error ? error.name : "";
+      throw this.transportFailure(error);
+    }
+  }
+
+  // shortcut: usage is lost with the body, so callers charge their estimate for this attempt too; upgrade if providers report usage in headers.
+  protected async readJson(response: Response): Promise<unknown> {
+    try {
+      return await response.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw this.transportFailure(error);
       throw new ProviderFailure(
-        "RETRYABLE",
-        name === "TimeoutError" || name === "AbortError"
-          ? "TIMEOUT"
-          : "UNAVAILABLE",
-        {},
+        "PERMANENT",
+        "INVALID_RESULT",
+        { schemaIssues: ["response:invalid_json"] },
         { cause: error },
       );
     }
+  }
+
+  private transportFailure(error: unknown) {
+    const name = error instanceof Error ? error.name : "";
+    return new ProviderFailure(
+      "RETRYABLE",
+      name === "TimeoutError" || name === "AbortError"
+        ? "TIMEOUT"
+        : "UNAVAILABLE",
+      {},
+      { cause: error },
+    );
   }
 
   protected async requireSuccess(
@@ -471,17 +490,7 @@ export class GeminiProvider extends HttpLlmProvider implements LlmProvider {
       signal,
     );
     await this.requireSuccess(response);
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch (error) {
-      throw new ProviderFailure(
-        "PERMANENT",
-        "INVALID_RESULT",
-        { schemaIssues: ["response:invalid_json"] },
-        { cause: error },
-      );
-    }
+    const body = await this.readJson(response);
     const parsed = geminiResponseSchema.safeParse(body);
     if (!parsed.success) {
       const finishReason = safeFinishReason(body);
@@ -568,17 +577,7 @@ export class OpenAiProvider extends HttpLlmProvider implements LlmProvider {
       signal,
     );
     await this.requireSuccess(response);
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch (error) {
-      throw new ProviderFailure(
-        "PERMANENT",
-        "INVALID_RESULT",
-        { schemaIssues: ["response:invalid_json"] },
-        { cause: error },
-      );
-    }
+    const body = await this.readJson(response);
     const parsed = openAiResponseSchema.safeParse(body);
     if (!parsed.success || parsed.data.status !== "completed")
       throw new ProviderFailure("PERMANENT", "INVALID_RESULT", {
@@ -651,17 +650,7 @@ export class BedrockProvider extends HttpLlmProvider implements LlmProvider {
         response.status === 408 ||
         providerErrorCode === "ModelTimeoutException",
     });
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch (error) {
-      throw new ProviderFailure(
-        "PERMANENT",
-        "INVALID_RESULT",
-        { schemaIssues: ["response:invalid_json"] },
-        { cause: error },
-      );
-    }
+    const body = await this.readJson(response);
     const parsed = parseBedrockConverseResponse(body);
     if (!parsed)
       throw new ProviderFailure("PERMANENT", "INVALID_RESULT", {

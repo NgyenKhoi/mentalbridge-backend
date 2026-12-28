@@ -776,9 +776,9 @@ export class MongoVoiceLedger {
     return this.atomic(async (transaction) => {
       const value = await this.load(voiceSessionId, transaction);
       if (!this.guard(value, guard)) return publicSession(value);
-      await this.live(value, now, transaction);
+      const at = await this.live(value, now, transaction);
       value.lastSequence = guard.sequence;
-      value.updatedAt = now;
+      value.updatedAt = at;
       return this.save(value, transaction);
     });
   }
@@ -849,14 +849,16 @@ export class MongoVoiceLedger {
     value: VoiceSession,
     now: Date,
     transaction: ClientSession,
-  ) {
+  ): Promise<Date> {
     assertDate(now);
-    if (now < value.updatedAt) throw new VoiceLedgerError("STALE_ATTEMPT");
+    // A retried transaction keeps its first clock read, which a concurrent commit can pass.
+    const at = now < value.updatedAt ? value.updatedAt : now;
     if (terminal(value.state) || value.state === "ENDING")
       throw new VoiceLedgerError("INVALID_SESSION_STATE");
-    if (value.expiresAt <= now || dueReason(value, now))
+    if (value.expiresAt <= at || dueReason(value, at))
       throw new VoiceLedgerError("SESSION_EXPIRED");
-    await this.measurements.authorize(value.voiceSessionId, now, transaction);
+    await this.measurements.authorize(value.voiceSessionId, at, transaction);
+    return at;
   }
 
   async transition(
@@ -868,22 +870,22 @@ export class MongoVoiceLedger {
     return this.atomic(async (transaction) => {
       const value = await this.load(voiceSessionId, transaction);
       if (!this.guard(value, guard)) return publicSession(value);
-      await this.live(value, now, transaction);
+      const at = await this.live(value, now, transaction);
       if (!transitions[value.state].includes(state))
         throw new VoiceLedgerError("INVALID_SESSION_STATE");
-      closeActive(value, closingCut(value, now));
+      closeActive(value, closingCut(value, at));
       value.state = state;
       value.lastSequence = guard.sequence;
-      value.updatedAt = now;
+      value.updatedAt = at;
       if (state === "RECONNECTING")
         value.reconnectDeadline = new Date(
-          Math.min(now.getTime() + 30_000, value.hardStopAt.getTime()),
+          Math.min(at.getTime() + 30_000, value.hardStopAt.getTime()),
         );
       else {
         value.reconnectDeadline = null;
         value.connectDeadline = null;
-        value.lastActivityAt = now;
-        if (value.deliveredSession) value.openActiveSince = now;
+        value.lastActivityAt = at;
+        if (value.deliveredSession) value.openActiveSince = at;
       }
       return this.save(value, transaction);
     });
@@ -897,7 +899,7 @@ export class MongoVoiceLedger {
     return this.atomic(async (transaction) => {
       const value = await this.load(voiceSessionId, transaction);
       if (!this.guard(value, guard)) return publicSession(value);
-      await this.live(value, now, transaction);
+      const at = await this.live(value, now, transaction);
       if (value.state !== "ACTIVE")
         throw new VoiceLedgerError("INVALID_SESSION_STATE");
       if (!value.deliveredSession) {
@@ -912,11 +914,11 @@ export class MongoVoiceLedger {
         if (updated.modifiedCount !== 1)
           throw new Error("Voice session reservation is missing");
         value.deliveredSession = true;
-        value.openActiveSince = now;
+        value.openActiveSince = at;
       }
-      value.lastActivityAt = now;
+      value.lastActivityAt = at;
       value.lastSequence = guard.sequence;
-      value.updatedAt = now;
+      value.updatedAt = at;
       return this.save(value, transaction);
     });
   }
@@ -929,12 +931,12 @@ export class MongoVoiceLedger {
     return this.atomic(async (transaction) => {
       const value = await this.load(voiceSessionId, transaction);
       if (!this.guard(value, guard)) return publicSession(value);
-      await this.live(value, now, transaction);
+      const at = await this.live(value, now, transaction);
       if (value.state !== "ACTIVE")
         throw new VoiceLedgerError("INVALID_SESSION_STATE");
-      value.lastActivityAt = now;
+      value.lastActivityAt = at;
       value.lastSequence = guard.sequence;
-      value.updatedAt = now;
+      value.updatedAt = at;
       return this.save(value, transaction);
     });
   }
@@ -952,36 +954,11 @@ export class MongoVoiceLedger {
         value.capacityGeneration !== guard.generation
       )
         throw new VoiceLedgerError("STALE_ATTEMPT");
-      await this.live(value, now, transaction);
+      const at = await this.live(value, now, transaction);
       if (value.state !== "ACTIVE")
         throw new VoiceLedgerError("INVALID_SESSION_STATE");
-      value.lastActivityAt = now;
-      value.updatedAt = now;
-      return this.save(value, transaction);
-    });
-  }
-
-  async renewLease(
-    voiceSessionId: string,
-    guard: VoiceGuard,
-    now: Date,
-    entitlement: VoiceEntitlementSnapshot,
-  ): Promise<VoiceSession> {
-    assertEntitlement(entitlement, now);
-    return this.atomic(async (transaction) => {
-      const value = await this.load(voiceSessionId, transaction);
-      if (!this.guard(value, guard)) return publicSession(value);
-      await this.live(value, now, transaction);
-      value.authorityExpiresAt = new Date(
-        Math.min(
-          entitlement.checkedAt.getTime() + VOICE_LEASE_MS,
-          value.hardStopAt.getTime(),
-          entitlement.validUntil?.getTime() ?? 0,
-        ),
-      );
-      value.leaseExpiresAt = value.authorityExpiresAt;
-      value.lastSequence = guard.sequence;
-      value.updatedAt = now;
+      value.lastActivityAt = at;
+      value.updatedAt = at;
       return this.save(value, transaction);
     });
   }
@@ -996,7 +973,7 @@ export class MongoVoiceLedger {
       const value = await this.load(voiceSessionId, transaction);
       if (value.ownerId !== ownerId)
         throw new VoiceLedgerError("SESSION_NOT_FOUND");
-      await this.live(value, now, transaction);
+      const at = await this.live(value, now, transaction);
       const expiresAt = new Date(
         Math.min(
           now.getTime() + VOICE_LEASE_MS,
@@ -1008,7 +985,7 @@ export class MongoVoiceLedger {
         throw new VoiceLedgerError("SESSION_EXPIRED");
       value.authorityExpiresAt = expiresAt;
       if (value.dispatchState === "ISSUED") value.leaseExpiresAt = expiresAt;
-      value.updatedAt = now;
+      value.updatedAt = at;
       return this.save(value, transaction);
     });
   }

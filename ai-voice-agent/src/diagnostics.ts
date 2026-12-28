@@ -6,6 +6,7 @@ export type FailureCode =
   | "ABORTED"
   | "HTTP_4XX"
   | "HTTP_5XX"
+  | "TRANSCRIPT_REFUSED"
   | "INVALID_RESPONSE"
   | "TRANSPORT"
   | "AUTHORITY_EXPIRED"
@@ -113,6 +114,14 @@ export interface AgentDiagnostic {
   ttsFirstByteMs?: number;
   synthesisDurationMs?: number;
 }
+const uncappedPhases: ReadonlySet<AgentDiagnostic["phase"]> = new Set([
+  "startup_failed",
+  "turn_failed",
+  "media_failed",
+  "heartbeat_fail",
+  "lease_expired",
+  "agent_stopped",
+]);
 export function agentDiagnostics(
   attemptId: string,
   write: (value: object) => void = (value) => {
@@ -123,7 +132,7 @@ export function agentDiagnostics(
   const started = monotonic();
   let sequence = 0;
   return (value: AgentDiagnostic) => {
-    if (sequence >= 512) return;
+    if (sequence >= 512 && !uncappedPhases.has(value.phase)) return;
     write({
       event: "voice_agent",
       attemptId,
