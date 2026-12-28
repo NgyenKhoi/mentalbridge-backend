@@ -50,11 +50,11 @@ const semanticFields = {
   cooldownDays: z.number().int().min(0).max(30).optional(),
   recommendedFrequencyPerWeek: z.number().int().min(1).max(7).optional(),
   planTags: z.array(z.string().min(1).max(64)).min(1).max(12).optional(),
-  structuredContent: z.record(z.string(), z.unknown()).default({}),
-  interactionConfig: z.record(z.string(), z.unknown()).default({}),
-  safetyNotes: z.array(z.string().min(1).max(500)).max(12).default([]),
-  catalogueVisibility: z.enum(['LISTED', 'DIRECT_ONLY']).default('DIRECT_ONLY'),
-  contentVersionLabel: z.string().min(1).max(64).default('draft-v1'),
+  structuredContent: z.record(z.string(), z.unknown()).optional(),
+  interactionConfig: z.record(z.string(), z.unknown()).optional(),
+  safetyNotes: z.array(z.string().min(1).max(500)).max(12).optional(),
+  catalogueVisibility: z.enum(['LISTED', 'DIRECT_ONLY']).optional(),
+  contentVersionLabel: z.string().min(1).max(64).optional(),
 };
 
 function categoryDefaults(category: z.infer<typeof ResourceCategorySchema>) {
@@ -197,6 +197,11 @@ export const CreateResourceDtoSchema = z
       cooldownDays: data.cooldownDays ?? 0,
       recommendedFrequencyPerWeek: data.recommendedFrequencyPerWeek ?? 1,
       planTags: data.planTags ?? ['DEPRESSIVE_SYMPTOMS', 'ANXIETY_SYMPTOMS'],
+      structuredContent: data.structuredContent ?? {},
+      interactionConfig: data.interactionConfig ?? {},
+      safetyNotes: data.safetyNotes ?? [],
+      catalogueVisibility: data.catalogueVisibility ?? ('DIRECT_ONLY' as const),
+      contentVersionLabel: data.contentVersionLabel ?? 'draft-v1',
     };
   });
 

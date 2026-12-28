@@ -68,7 +68,10 @@ export class ExpoPushProvider implements PushProvider {
     if (response.status === 408 || response.status === 429 || response.status >= 500)
       throw new TransientPushProviderError(`EXPO_${String(response.status)}`);
     if (!response.ok) throw new Error(`EXPO_${String(response.status)}`);
-    const payload = (await response.json()) as {
+    // Expo has already answered 2xx, so an unreadable body may still mean the push was accepted.
+    const payload = (await response.json().catch(() => {
+      throw new UnknownPushProviderOutcomeError();
+    })) as {
       data?: { status?: string; id?: string; details?: { error?: string } };
     };
     if (payload.data?.details?.error === 'DeviceNotRegistered') throw new InvalidPushTokenError();

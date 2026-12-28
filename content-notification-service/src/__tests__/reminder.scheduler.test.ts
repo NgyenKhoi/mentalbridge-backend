@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ServiceConfiguration } from '../configuration/configuration.js';
@@ -124,6 +125,24 @@ describe('ReminderScheduler', () => {
       preferences,
       expect.any(String),
     );
+  });
+
+  it('logs a warning with counts only when a scheduled run reports failures', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const owner = candidate('11111111-1111-4111-8111-111111111111');
+    const materialize = vi.fn().mockRejectedValueOnce(new Error('private dependency detail'));
+    const scheduler = new ReminderScheduler(
+      configuration,
+      { listReminderCandidates: vi.fn(async () => [owner]) } as never,
+      { materialize, materializeSupportPlan: async () => 0 } as never,
+    );
+
+    scheduler.onModuleInit();
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('Reminder scheduler run had 1 failures for 1 candidates');
+    });
+    scheduler.onApplicationShutdown();
+    warn.mockRestore();
   });
 
   it('does not overlap scheduler runs in one process', async () => {

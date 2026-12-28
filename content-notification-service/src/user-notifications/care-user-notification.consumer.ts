@@ -13,7 +13,10 @@ import {
   CONFIGURATION_TOKEN,
 } from '../application.tokens.js';
 import type { ServiceConfiguration } from '../configuration/configuration.js';
-import { UserNotificationRepository } from './user-notification.repository.js';
+import {
+  UserNotificationDedupeConflictError,
+  UserNotificationRepository,
+} from './user-notification.repository.js';
 import {
   CARE_USER_NOTIFICATION_DEAD_LETTER_TOPIC,
   CARE_USER_NOTIFICATION_TOPIC,
@@ -145,6 +148,11 @@ export class CareUserNotificationConsumer implements OnModuleInit, OnApplication
       logLevel: logLevel.NOTHING,
     });
     this.consumer = kafka.consumer({ groupId: CONSUMER_GROUP });
+    this.consumer.on(this.consumer.events.CRASH, ({ payload }) => {
+      this.logger.error(
+        `Care user notification consumer crashed (${payload.error.name}), restart=${String(payload.restart)}`,
+      );
+    });
     await this.consumer.connect();
     await this.consumer.subscribe({ topic: CARE_USER_NOTIFICATION_TOPIC, fromBeginning: true });
     void this.consumer
@@ -180,6 +188,10 @@ export class CareUserNotificationConsumer implements OnModuleInit, OnApplication
         await this.projector.project(event.data);
         return;
       } catch (error) {
+        if (error instanceof UserNotificationDedupeConflictError) {
+          await this.park(topic, partition, offset, value, 'INVALID_EVENT');
+          return;
+        }
         if (attempt === MAX_ATTEMPTS) throw error;
         await wait(100 * 2 ** (attempt - 1));
       }

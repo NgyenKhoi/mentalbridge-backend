@@ -165,6 +165,11 @@ export class CommunityNoticeConsumer implements OnModuleInit, OnApplicationShutd
       logLevel: logLevel.NOTHING,
     });
     this.consumer = kafka.consumer({ groupId: 'content-notification-community-notices-v1' });
+    this.consumer.on(this.consumer.events.CRASH, ({ payload }) => {
+      this.logger.error(
+        `Community notice consumer crashed (${payload.error.name}), restart=${String(payload.restart)}`,
+      );
+    });
     await this.consumer.connect();
     await this.consumer.subscribe({
       topics: [COMMUNITY_CHAT_TOPIC, COMMUNITY_COMMENT_REACTION_TOPIC],

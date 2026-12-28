@@ -163,6 +163,7 @@ export class WellbeingDigestService {
         subject: 'Những bước nhỏ dành cho bạn hôm nay',
         text: `MentalBridge đã tổng hợp các việc đang chờ của bạn:\n\n${lines.map((line) => `• ${line}`).join('\n')}\n\nBạn có thể làm theo nhịp phù hợp với mình.`,
         html: `<h1>Những bước nhỏ dành cho bạn hôm nay</h1><p>MentalBridge đã tổng hợp các việc đang chờ của bạn:</p><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul><p>Bạn có thể làm theo nhịp phù hợp với mình.</p>`,
+        idempotencyKey: claim.id,
       });
       await this.repository.delivered(claim.id, result.providerMessageId);
       return 1;
@@ -198,6 +199,7 @@ export class WellbeingDigestService {
         subject: 'Một tài nguyên đang chờ bạn',
         text: `${resource.title}\n\nMở MentalBridge khi bạn sẵn sàng. Email này chỉ được gửi một lần trong ngày.`,
         html: `<h1>Một tài nguyên đang chờ bạn</h1><p>${escapeHtml(resource.title)}</p><p>Mở MentalBridge khi bạn sẵn sàng. Email này chỉ được gửi một lần trong ngày.</p>`,
+        idempotencyKey: claim.id,
       });
       await this.repository.delivered(claim.id, result.providerMessageId);
       return 1;

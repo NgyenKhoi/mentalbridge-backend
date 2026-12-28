@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mentalbridge.local/contracts/events/content/appointment-status-dead-letter-v1.schema.json",
+  "title": "Appointment status dead letter",
+  "description": "Digest-only diagnostics for malformed or permanently unprocessable appointment status records. Valid events with a transient persistence failure keep their original Kafka offset and are retried, never parked.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "failedAt",
+    "sourceTopic",
+    "sourcePartition",
+    "sourceOffset",
+    "sourceMessageDigest",
+    "errorCode"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "failedAt": { "type": "string", "format": "date-time" },
+    "sourceTopic": { "const": "mentalbridge.consultation.appointment-status.v1" },
+    "sourcePartition": { "type": "integer", "minimum": 0 },
+    "sourceOffset": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+    "sourceMessageDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "errorCode": { "enum": ["INVALID_JSON", "INVALID_EVENT"] }
+  }
+}

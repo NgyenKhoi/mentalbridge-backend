@@ -141,6 +141,11 @@ export class AccountLifecycleConsumer implements OnModuleInit, OnApplicationShut
       groupId: ACCOUNT_LIFECYCLE_GROUP,
       retry: { initialRetryTime: 1000, maxRetryTime: 30_000, retries: 5 },
     });
+    this.consumer.on(this.consumer.events.CRASH, ({ payload }) => {
+      this.logger.error(
+        `Account lifecycle consumer crashed (${payload.error.name}), restart=${String(payload.restart)}`,
+      );
+    });
     this.deadLetters = kafka.producer({ allowAutoTopicCreation: false, idempotent: true });
     await Promise.all([this.consumer.connect(), this.deadLetters.connect()]);
     await this.consumer.subscribe({ topic: ACCOUNT_LIFECYCLE_TOPIC, fromBeginning: true });

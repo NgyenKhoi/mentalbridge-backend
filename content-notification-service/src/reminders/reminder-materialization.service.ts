@@ -9,6 +9,7 @@ import {
   REMINDER_CLOCK_TOKEN,
 } from '../application.tokens.js';
 import type { NotificationPreferences } from '../notification-preferences/notification-preference.types.js';
+import { NotificationDedupeConflictError } from '../notifications/notification.repository.js';
 import type { NotificationService } from '../notifications/notification.service.js';
 import type { NotificationCreate, NotificationKind } from '../notifications/notification.types.js';
 import { SUPPORT_PLAN_REMINDER_COPY } from '../push-delivery/push-copy.js';
@@ -183,7 +184,7 @@ export class ReminderMaterializationService {
       this.planChecked.set(ownerId, localDate);
       return 0;
     }
-    await this.notifications.create({
+    await this.createForLocalDay({
       ownerId,
       kind: 'SUPPORT_PLAN_DAILY_REMINDER',
       ...SUPPORT_PLAN_REMINDER_COPY,
@@ -227,7 +228,7 @@ export class ReminderMaterializationService {
     );
     const commands = this.commands(ownerId, activity, occurredAt, preferences, timing);
     for (const notification of commands) {
-      await this.notifications.create(notification);
+      await this.createForLocalDay(notification);
     }
     const achievements = await this.notifyAchievements(
       ownerId,
@@ -255,6 +256,15 @@ export class ReminderMaterializationService {
     const activity = await this.currentActivity(ownerId, preferences, now, correlationId);
     if (!activity) return 0;
     return this.notifyAchievements(ownerId, activity, preferences, correlationId);
+  }
+
+  private async createForLocalDay(notification: NotificationCreate): Promise<void> {
+    try {
+      await this.notifications.create(notification);
+    } catch (error) {
+      // The identity is one owner, kind and local day; an edited reminder time or zone only redates it.
+      if (!(error instanceof NotificationDedupeConflictError)) throw error;
+    }
   }
 
   private async currentActivity(

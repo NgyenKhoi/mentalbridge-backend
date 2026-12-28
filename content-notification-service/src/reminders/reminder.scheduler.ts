@@ -107,8 +107,15 @@ export class ReminderScheduler implements OnModuleInit, OnApplicationShutdown {
   }
 
   private executeScheduledRun(): void {
-    void this.runOnce().catch(() => {
-      this.logger.error('Reminder scheduler run failed');
-    });
+    void this.runOnce()
+      .then(({ candidates, failures }) => {
+        if (failures > 0)
+          this.logger.warn(
+            `Reminder scheduler run had ${String(failures)} failures for ${String(candidates)} candidates`,
+          );
+      })
+      .catch(() => {
+        this.logger.error('Reminder scheduler run failed');
+      });
   }
 }

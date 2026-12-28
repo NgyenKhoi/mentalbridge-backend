@@ -22,7 +22,10 @@ import { notificationAction } from '../notifications/notification.repository.js'
 import { AppointmentPushReminderService } from '../appointment-reminders/appointment-push-reminder.service.js';
 import { DailyReminderPushGate } from './daily-reminder-push.gate.js';
 import type { PushDeviceRepository } from './push-device.repository.js';
+import type { PushDeliveryClaim } from './push-device.types.js';
 import { PushTokenCrypto } from './push-token.crypto.js';
+
+type DeliveryStage = 'PREPARING' | 'SENDING' | 'SENT';
 
 @Injectable()
 export class PushDeliveryWorker implements OnModuleInit, OnApplicationShutdown {
@@ -62,6 +65,7 @@ export class PushDeliveryWorker implements OnModuleInit, OnApplicationShutdown {
       const claims = await this.repository.claim(this.config.CONTENT_PUSH_DELIVERY_BATCH_SIZE);
       const crypto = new PushTokenCrypto(this.config.CONTENT_PUSH_TOKEN_ENCRYPTION_KEY ?? '');
       for (const claim of claims) {
+        let stage: DeliveryStage = 'PREPARING';
         try {
           if (!(await this.repository.isDeliverable(claim.id))) {
             await this.repository.suppressClaim(claim.id, 'NOTIFICATION_UNAVAILABLE');
@@ -102,30 +106,26 @@ export class PushDeliveryWorker implements OnModuleInit, OnApplicationShutdown {
             await this.repository.suppressClaim(claim.id, 'NOTIFICATION_UNAVAILABLE');
             continue;
           }
+          const token = crypto.decrypt(claim.tokenCiphertext, claim.tokenIv, claim.tokenAuthTag);
+          stage = 'SENDING';
           const ticketId = await this.provider.send({
-            token: crypto.decrypt(claim.tokenCiphertext, claim.tokenIv, claim.tokenAuthTag),
+            token,
             notificationId: claim.notificationId,
             kind: claim.kind,
             title: claim.title,
             body: claim.body,
             action: notificationAction(claim.actionType, claim.actionTargetId),
           });
+          stage = 'SENT';
           await this.repository.accepted(
             claim.id,
             ticketId,
             this.config.CONTENT_PUSH_RECEIPT_INITIAL_DELAY_SECONDS,
           );
         } catch (error) {
-          if (error instanceof InvalidPushTokenError) {
-            await this.repository.invalidateDevice(claim.deviceId);
-            await this.repository.failed(claim.id, 'DEVICE_NOT_REGISTERED', false);
-          } else if (error instanceof TransientPushProviderError) {
-            await this.repository.failed(claim.id, 'PROVIDER_TRANSIENT', true);
-          } else if (error instanceof UnknownPushProviderOutcomeError) {
-            await this.repository.unknown(claim.id, 'PROVIDER_OUTCOME_UNKNOWN');
-          } else {
-            await this.repository.failed(claim.id, 'PROVIDER_REJECTED', false);
-          }
+          await this.settleFailure(claim, stage, error).catch(() => {
+            this.logger.error('Push delivery failure could not be recorded');
+          });
         }
       }
       const receiptClaims = await this.repository.claimReceipts(
@@ -158,6 +158,25 @@ export class PushDeliveryWorker implements OnModuleInit, OnApplicationShutdown {
       this.logger.error('Push delivery worker run failed');
     } finally {
       this.running = false;
+    }
+  }
+
+  private async settleFailure(
+    claim: PushDeliveryClaim,
+    stage: DeliveryStage,
+    error: unknown,
+  ): Promise<void> {
+    if (stage === 'PREPARING') {
+      await this.repository.failed(claim.id, 'WORKER_INTERNAL_ERROR', true);
+    } else if (stage === 'SENT' || error instanceof UnknownPushProviderOutcomeError) {
+      await this.repository.unknown(claim.id, 'PROVIDER_OUTCOME_UNKNOWN');
+    } else if (error instanceof InvalidPushTokenError) {
+      await this.repository.invalidateDevice(claim.deviceId);
+      await this.repository.failed(claim.id, 'DEVICE_NOT_REGISTERED', false);
+    } else if (error instanceof TransientPushProviderError) {
+      await this.repository.failed(claim.id, 'PROVIDER_TRANSIENT', true);
+    } else {
+      await this.repository.failed(claim.id, 'PROVIDER_REJECTED', false);
     }
   }
 }

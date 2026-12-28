@@ -26,6 +26,7 @@ export class IdentityWellbeingRecipientClient implements WellbeingRecipientClien
         'X-MentalBridge-Service-Token': token,
         'X-Correlation-Id': correlationId,
       },
+      signal: AbortSignal.timeout(this.config.APPOINTMENT_REMINDER_HTTP_TIMEOUT_MS),
     });
     if (response.status === 404) throw new WellbeingRecipientUnavailableError();
     if (!response.ok) throw new ServiceUnavailableException();
@@ -59,7 +60,9 @@ export class BrevoWellbeingEmailDelivery implements WellbeingEmailDelivery {
         subject: message.subject,
         textContent: message.text,
         htmlContent: message.html,
+        headers: { idempotencyKey: message.idempotencyKey },
       }),
+      signal: AbortSignal.timeout(this.config.APPOINTMENT_REMINDER_HTTP_TIMEOUT_MS),
     });
     if (!response.ok) throw new ServiceUnavailableException();
     const body: unknown = await response.json().catch(() => null);

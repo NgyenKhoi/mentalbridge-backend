@@ -15,6 +15,7 @@ const configuration = {
   BREVO_API_KEY: 'brevo-test-key',
   BREVO_SENDER_EMAIL: 'care@example.test',
   BREVO_SENDER_NAME: 'MentalBridge',
+  APPOINTMENT_REMINDER_HTTP_TIMEOUT_MS: 20,
 } as ServiceConfiguration;
 
 afterEach(() => vi.unstubAllGlobals());
@@ -37,6 +38,42 @@ describe('wellbeing delivery clients', () => {
     );
   });
 
+  it.each([
+    [
+      'Identity',
+      () => new IdentityWellbeingRecipientClient(configuration).getEmail('owner-1', 'correlation'),
+    ],
+    [
+      'Brevo',
+      () =>
+        new BrevoWellbeingEmailDelivery(configuration).send({
+          recipientEmail: 'owner@example.test',
+          subject: 'subject',
+          text: 'text',
+          html: '<p>text</p>',
+          idempotencyKey: 'delivery-1',
+        }),
+    ],
+  ])(
+    'aborts a stalled %s call at the configured timeout',
+    async (_name, call) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: URL, init?: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                reject(new Error('aborted'));
+              });
+            }),
+        ),
+      );
+
+      await expect(call()).rejects.toThrow('aborted');
+    },
+    1_000,
+  );
+
   it('sends only approved rendered content to Brevo and bounds the provider id', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ messageId: 'p'.repeat(200) }));
     vi.stubGlobal('fetch', fetch);
@@ -46,6 +83,7 @@ describe('wellbeing delivery clients', () => {
       subject: 'Những bước nhỏ hôm nay',
       text: 'Một lời nhắc dịu dàng.',
       html: '<p>Một lời nhắc dịu dàng.</p>',
+      idempotencyKey: 'delivery-1',
     });
 
     const [url, request] = fetch.mock.calls[0] as [URL, RequestInit];
@@ -56,6 +94,7 @@ describe('wellbeing delivery clients', () => {
       subject: 'Những bước nhỏ hôm nay',
       textContent: 'Một lời nhắc dịu dàng.',
       htmlContent: '<p>Một lời nhắc dịu dàng.</p>',
+      headers: { idempotencyKey: 'delivery-1' },
     });
     expect(result.providerMessageId).toHaveLength(160);
   });
@@ -68,6 +107,7 @@ describe('wellbeing delivery clients', () => {
         subject: 'subject',
         text: 'text',
         html: '<p>text</p>',
+        idempotencyKey: 'delivery-1',
       }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });

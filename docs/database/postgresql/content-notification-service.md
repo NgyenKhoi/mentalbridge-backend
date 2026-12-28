@@ -271,7 +271,7 @@ and email choices cannot drift across web, email, inbox, or future mobile consum
 
 ### `content.wellbeing_email_delivery`
 
-MB-514's auditable email-delivery ledger. The unique owner/local-date/kind key guarantees at-most-once successful delivery for each daily digest or capped resource reminder. `content_counts` stores aggregate non-sensitive counts only; recipient email and Journal, assessment, chat, or provider payload content are never stored. State, bounded attempt count, safe failure code, provider message identifier, and timestamps support retry/audit without duplicating the authoritative preference aggregate.
+MB-514's auditable email-delivery ledger. The unique owner/local-date/kind key guarantees at-most-once successful delivery for each daily digest or capped resource reminder. `content_counts` stores aggregate non-sensitive counts only; recipient email and Journal, assessment, chat, or provider payload content are never stored. State, bounded attempt count, safe failure code, provider message identifier, and timestamps support retry/audit without duplicating the authoritative preference aggregate. The row `id` is the provider idempotency key of every attempt.
 
 ### `content.notification`
 
@@ -374,7 +374,7 @@ response.
 | `available_at` | Earliest UTC retry/claim instant; quiet hours remain an additional live eligibility check. |
 | `claimed_at` / `last_attempt_at` | UTC worker-claim and most recent provider-submission evidence. |
 | `provider_ticket_id` | Bounded Expo acknowledgement identifier; it is not delivery proof. |
-| `failure_code` | Coarse safe classification such as preference disabled, invalid device, transient outage, or unknown outcome. |
+| `failure_code` | Coarse safe classification such as preference disabled, invalid device, transient outage, internal error before the provider call (`WORKER_INTERNAL_ERROR`, retried), or unknown outcome. |
 | `accepted_at` | UTC provider-ticket acceptance instant retained through later `CONFIRMED` or terminal receipt outcomes. |
 | `receipt_attempt_count` | Bounded Expo receipt lookups, database constrained to at most three. |
 | `receipt_checked_at` | UTC instant of the latest receipt lookup; null until the first lookup. |
