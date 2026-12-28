@@ -344,6 +344,9 @@ outcome or releasing user credit; a terminal credit release appends an explicit
   SupportEvaluation through a narrow OpenFeign adapter. It reduces the response
   to domain/pathway priorities in memory; unavailable or malformed context
   produces explained neutral ranking and never exposes raw assessment data.
+  `CARE_SERVICE_BASE_URL` sets the Care address (Compose uses
+  `http://care:8081`); empty resolves `care-service` through Eureka. A failed
+  call logs only its exception class.
   Other consent/authorization integrations remain separately gated.
 - Async: appointment lifecycle changes are written to the Consultation-owned
   transactional outbox and relayed to

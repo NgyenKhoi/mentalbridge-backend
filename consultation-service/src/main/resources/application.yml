@@ -57,6 +57,8 @@ spring:
 
 mentalbridge:
   consultation:
+    care-support-evaluation:
+      base-url: ${CARE_SERVICE_BASE_URL:}
     identity-account-status:
       base-url: ${IDENTITY_SERVICE_BASE_URL:}
       service-token: ${CONSULTATION_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN:}

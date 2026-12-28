@@ -6,12 +6,16 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.mentalbridge.consultation.specialist.SupportArea;
 
 @Component
 class ScreeningContextResolver {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(ScreeningContextResolver.class);
 
 	private static final Set<String> SCREENING_LEVELS = Set.of(
 			"MINIMAL", "MILD", "MODERATE", "MODERATELY_SEVERE", "SEVERE");
@@ -46,6 +50,7 @@ class ScreeningContextResolver {
 					: Optional.of(new ScreeningContext(evaluation.policyVersion(), Map.copyOf(priorities)));
 		}
 		catch (RuntimeException exception) {
+			LOGGER.warn("Screening context unavailable, ranking stays neutral error={}", exception.getClass().getSimpleName());
 			return Optional.empty();
 		}
 	}
