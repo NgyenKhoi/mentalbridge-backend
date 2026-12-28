@@ -1435,10 +1435,12 @@ components:
           description: REVIEW_COMPLETED is reserved for restoration; the other values are suspension reasons.
     AuditSourceService:
       type: string
-      enum: [IDENTITY, CONSULTATION, CONTENT, COMMUNITY]
+      enum: [IDENTITY, CARE, CONSULTATION, JOURNAL_AI, CONTENT, COMMUNITY]
+      description: Service that owns the audited fact. Consumers must tolerate values added later.
     AuditDomain:
       type: string
-      enum: [ACCOUNT_ADMINISTRATION, SPECIALIST_REVIEW, RESOURCE_MANAGEMENT, COMMUNITY_MODERATION]
+      enum: [ACCOUNT_ADMINISTRATION, SPECIALIST_REVIEW, RESOURCE_MANAGEMENT, COMMUNITY_MODERATION, DATA_RETENTION]
+      description: Administrative domain. DATA_RETENTION covers retention sweeps, deletion retries and deletion holds. Consumers must tolerate values added later.
     AuditActorType:
       type: string
       enum: [ADMIN, SYSTEM]

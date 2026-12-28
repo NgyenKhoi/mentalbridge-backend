@@ -3,11 +3,15 @@ package com.mentalbridge.identity.contract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+
+import com.mentalbridge.identity.account.AdministrationAuditService;
+import com.mentalbridge.identity.retention.RetentionOwnerService;
 
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.parser.OpenAPIV3Parser;
@@ -210,12 +214,22 @@ class IdentityOpenApiContractTests {
 		var retentionFailureCode = (Schema<?>) result.getOpenAPI().getComponents().getSchemas().get("RetentionFailureCode");
 		assertThat(retentionFailureCode.getEnum()).extracting(Object::toString).containsExactly(
 				"PRIOR_EXECUTION_STALE", "SWEEP_EXECUTION_FAILED");
+		assertThat(result.getOpenAPI().getComponents().getSchemas().get("AuditDomain").getEnum())
+				.extracting(Object::toString).contains("DATA_RETENTION")
+				.containsExactlyInAnyOrder(names(AdministrationAuditService.AuditDomain.values()));
+		assertThat(result.getOpenAPI().getComponents().getSchemas().get("AuditSourceService").getEnum())
+				.extracting(Object::toString).contains(names(RetentionOwnerService.values()))
+				.containsExactlyInAnyOrder(names(AdministrationAuditService.AuditSourceService.values()));
 		var deletionFailureReason = (Schema<?>) result.getOpenAPI().getComponents().getSchemas().get("DeletionFailureReason");
 		assertThat(deletionFailureReason.getEnum()).extracting(Object::toString).containsExactly(
 				"ACCOUNT_NOT_FOUND");
 		var deletionFailureCode = (Schema<?>) result.getOpenAPI().getComponents().getSchemas().get("DeletionFailureCode");
 		assertThat(deletionFailureCode.getEnum()).extracting(Object::toString).containsExactly(
 				"ACCOUNT_NOT_FOUND", "RETRY_LIMIT_EXHAUSTED");
+	}
+
+	private static String[] names(Enum<?>[] values) {
+		return Arrays.stream(values).map(Enum::name).toArray(String[]::new);
 	}
 
 }

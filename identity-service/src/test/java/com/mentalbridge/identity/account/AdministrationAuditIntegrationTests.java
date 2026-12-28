@@ -95,6 +95,24 @@ class AdministrationAuditIntegrationTests extends IdentityTestProperties {
     }
 
     @Test
+    void domainFilterFindsOnlyRetentionEvents() throws Exception {
+        UUID adminId = insertAccount("admin-retention-audit@example.com", RoleCode.ADMIN);
+        UUID userId = insertAccount("user-retention-audit@example.com", RoleCode.USER);
+        Instant now = Instant.now().minusSeconds(5);
+        UUID retention = insertAudit(userId, adminId, "DATA_DELETION_RETRY_REQUESTED", "DENIED", "HOLD_ACTIVE",
+                "IDENTITY", "DATA_RETENTION", now.minusSeconds(60));
+        insertAudit(userId, adminId, "ACCOUNT_DISABLED", "SUCCEEDED", "POLICY_VIOLATION", now.minusSeconds(90));
+
+        mvc.perform(get("/api/v1/admin/audit-events")
+                        .header("Authorization", "Bearer " + token(adminId, RoleCode.ADMIN))
+                        .param("domain", "DATA_RETENTION").param("targetIdentifier", "account:" + userId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].eventId").value(retention.toString()))
+                .andExpect(jsonPath("$.items[0].reasonCode").value("HOLD_ACTIVE"));
+    }
+
+    @Test
     void onlyAdminCanBrowseOrExportAndInvalidFiltersFailClosed() throws Exception {
         UUID userId = insertAccount("user-no-audit@example.com", RoleCode.USER);
         String userToken = token(userId, RoleCode.USER);
