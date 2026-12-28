@@ -44,7 +44,7 @@ import {
 const STORE = Symbol("BENCHMARK_ADMINISTRATION_STORE");
 const EXECUTOR = Symbol("BENCHMARK_ADMINISTRATION_EXECUTOR");
 
-// The largest dataset (200 cases, two attempts each) finishes in under six hours.
+// shortcut: age only, no liveness. 200 cases x 2 attempts x 30 s is 3.3 h, 5.3 h with 35 s retry waits; add a heartbeat before raising any of these.
 const STALE_RUN_MS = 6 * 60 * 60_000;
 const RECOVERY_INTERVAL_MS = 60 * 60_000;
 
