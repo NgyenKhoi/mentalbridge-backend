@@ -888,6 +888,44 @@ void test("Voice media lifecycle remains atomic, fenced and content-free on real
   );
 
   await t.test(
+    "a room or dispatch that never existed frees its slot only after the hard stop and a confirmed stop",
+    async () => {
+      for (const failure of ["CREATE_ROOM", "CREATE_DISPATCH"] as const) {
+        const f = await fixture();
+        if (failure === "CREATE_ROOM") f.media.failCreate = true;
+        else f.media.failDispatch = true;
+        await assert.rejects(f.start(), VoiceMediaError);
+        f.media.rooms.clear();
+        const doc = (await f.store.pending(f.clock()))[0];
+        assert.ok(doc);
+        assert.equal(
+          doc.phase,
+          failure === "CREATE_ROOM" ? "CREATING" : "DISPATCHING",
+        );
+        const occupied = async () =>
+          (await f.ledger.availability(f.owner, f.clock())).globalOccupied;
+        f.advance(doc.hardStopAt.getTime() - f.clock().getTime() - 1);
+        await f.service.reconcile();
+        assert.equal(await occupied(), 1);
+        assert.equal(f.media.stops, 0);
+        f.advance(1);
+        f.media.failStop = true;
+        await f.service.reconcile();
+        assert.equal(f.media.stops, 1);
+        assert.equal(await occupied(), 1);
+        f.media.failStop = false;
+        await f.right.service.reconcile();
+        assert.equal((await f.current(doc.voiceSessionId)).state, "FAILED");
+        assert.equal((await f.document(doc.voiceSessionId)).phase, "STOPPED");
+        assert.equal(await occupied(), 0);
+        const usage = await f.ledger.snapshot(f.owner, "PLUS", f.clock());
+        assert.equal(usage.usedSessions, 0);
+        assert.equal(usage.reservedSeconds, 0);
+      }
+    },
+  );
+
+  await t.test(
     "worker claim is dispatch-bound, callback replay cannot double bill or replay allow after revocation",
     async () => {
       const f = await fixture();
