@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { readFileSync } from 'fs';
@@ -6,7 +6,8 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'node:crypto';
 import type { PlanResourceActions } from '../../resources/resource-engagement.types.js';
-import type { DatabaseClient, DatabaseService } from '../../database/database.service.js';
+import { DatabaseService, type DatabaseClient } from '../../database/database.service.js';
+import type { ServiceConfiguration } from '../../configuration/configuration.js';
 import { AppointmentReminderRepository } from '../../appointment-reminders/appointment-reminder.repository.js';
 import {
   SpecialistAppointmentNotificationDedupeConflictError,
@@ -2952,6 +2953,28 @@ describe('Database Integration', () => {
         [disabledOwner, disabledProjection.sourceIdentity],
       );
       expect(cancelled.rows[0]).toEqual({ count: '1', delivery_state: 'CANCELLED' });
+    });
+
+    it('recovers after the server terminates an idle pooled connection', async () => {
+      const service = new DatabaseService({
+        DATABASE_URL: `postgres://test_user:test_password@${container.getHost()}:${String(container.getMappedPort(5432))}/test_db`,
+        DB_POOL_MAX: 1,
+        DB_IDLE_TIMEOUT_MS: 30_000,
+        DB_CONNECT_TIMEOUT_MS: 10_000,
+      } as ServiceConfiguration);
+      try {
+        const idle = await service.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        await pool.query('SELECT pg_terminate_backend($1)', [idle.rows[0].pid]);
+        await vi.waitFor(
+          async () => {
+            const next = await service.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+            expect(next.rows[0].pid).not.toBe(idle.rows[0].pid);
+          },
+          { timeout: 5_000 },
+        );
+      } finally {
+        await service.onModuleDestroy();
+      }
     });
 
     it('paginates newest first with an opaque cursor and isolates owners', async () => {
