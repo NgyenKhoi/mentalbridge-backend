@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { EXACT_REVISION_PROMPT_VERSION } from "../prompts/exact-revision.js";
 import {
   BENCHMARK_RUBRIC_SHA256,
   BENCHMARK_RUBRIC_VERSION,
@@ -299,6 +300,7 @@ void test("accepts a slow run immediately, pins the rubric and replays one autho
   assert.equal(first.status, "RUNNING");
   assert.deepEqual(replay, first);
   assert.equal(executor.calls, 1);
+  assert.equal(first.promptVersion, EXACT_REVISION_PROMPT_VERSION);
   assert.equal(first.rubricVersion, BENCHMARK_RUBRIC_VERSION);
   assert.equal(first.rubricSha256, BENCHMARK_RUBRIC_SHA256);
   assert.equal(store.runs.size, 1);

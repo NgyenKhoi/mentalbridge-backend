@@ -25,6 +25,7 @@ import { MongoClient, type Collection } from "mongodb";
 import { z } from "zod";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { EXACT_REVISION_PROMPT_VERSION } from "../prompts/exact-revision.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 import {
   BenchmarkRunner,
@@ -621,7 +622,7 @@ export class BenchmarkAdministrationService {
           datasetId: dataset.datasetId,
           datasetVersion: dataset.version,
           datasetSha256: dataset.sha256,
-          promptVersion: "exact-revision-v1",
+          promptVersion: EXACT_REVISION_PROMPT_VERSION,
           rubricVersion: BENCHMARK_RUBRIC_VERSION,
           rubricSha256: BENCHMARK_RUBRIC_SHA256,
           schemaVersion: 1,
