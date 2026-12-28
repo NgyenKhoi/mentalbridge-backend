@@ -4,7 +4,7 @@ import test from "node:test";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import { exportSPKI, generateKeyPair, SignJWT } from "jose";
-import { BSON, MongoClient } from "mongodb";
+import { BSON, MongoClient, MongoServerError } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import request from "supertest";
 
@@ -1918,6 +1918,51 @@ void test("concurrent first requests in a fresh minute share the rate bucket ins
     assert.deepEqual(
       (await Promise.all([0, 1].map(() => reserve(30, 1)))).sort(),
       ["CHAT_RATE_LIMITED", "OK"],
+    );
+
+    // A storage fault is rethrown, never reported as a used-up limit, and gives the request count back.
+    const reject = async (
+      collection: string,
+      action: () => Promise<unknown>,
+    ) => {
+      const { validator } = await database.collection(collection).options();
+      await database.command({
+        collMod: collection,
+        validator: { neverPresent: true },
+      });
+      try {
+        await assert.rejects(
+          action(),
+          (error: unknown) => error instanceof MongoServerError,
+        );
+      } finally {
+        await database.command({
+          collMod: collection,
+          validator: validator as object,
+        });
+      }
+    };
+    const fault = (minute: string) =>
+      repository.reserve(
+        randomUUID(),
+        randomUUID(),
+        "2026-09-21",
+        minute,
+        "FREE",
+        5,
+        20,
+        1_000_000,
+        expiresAt,
+      );
+    await reject("ai_companion_rate_ledgers", () => fault("2026-09-21T01:00"));
+    await reject("ai_companion_quota_ledgers", () => fault("2026-09-21T01:01"));
+    assert.equal(
+      (
+        await database
+          .collection("ai_companion_rate_ledgers")
+          .findOne({ minuteBucket: "2026-09-21T01:01" })
+      )?.count,
+      0,
     );
   } finally {
     await repository.onApplicationShutdown();

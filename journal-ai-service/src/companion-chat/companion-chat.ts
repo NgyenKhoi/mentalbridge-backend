@@ -1223,16 +1223,17 @@ export class MongoChatRepository
         },
         { upsert: true, returnDocument: "after" },
       );
+    const isDuplicateKey = (error: unknown) =>
+      error instanceof MongoServerError && error.code === 11_000;
     try {
       // A concurrent first request may insert the bucket first; retry once against it.
       // A full bucket fails the filter again, so the retry still ends in a duplicate key.
-      const rate = await take().catch((error: unknown) => {
-        if (error instanceof MongoServerError && error.code === 11_000)
-          return take();
+      await take().catch((error: unknown) => {
+        if (isDuplicateKey(error)) return take();
         throw error;
       });
-      if (!rate) throw new Error("rate-limit");
-    } catch {
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
       throw new ChatProblem(429, "CHAT_RATE_LIMITED", "Too many chat requests");
     }
 
@@ -1253,8 +1254,7 @@ export class MongoChatRepository
         return { successfulAnswers: 0, usedTokens: 0 };
       } catch (error) {
         // The owner/day ledger already exists; continue with the atomic limit guard.
-        if (!(error instanceof MongoServerError) || error.code !== 11_000)
-          throw error;
+        if (!isDuplicateKey(error)) throw error;
       }
       const quota = await this.quotas.findOneAndUpdate(
         {
@@ -1303,13 +1303,11 @@ export class MongoChatRepository
         usedTokens: quota.usedTokens,
       };
     } catch (error) {
-      await this.rates.updateOne({ _id: rateId }, { $inc: { count: -1 } });
-      if (error instanceof ChatProblem) throw error;
-      throw new ChatProblem(
-        429,
-        "CHAT_QUOTA_EXHAUSTED",
-        "The AI Companion quota is exhausted",
-      );
+      // The original fault matters more than a lost decrement on a one-minute bucket.
+      await this.rates
+        .updateOne({ _id: rateId }, { $inc: { count: -1 } })
+        .catch(() => undefined);
+      throw error;
     }
   }
 
@@ -2936,13 +2934,14 @@ export class CompanionChatService {
         "CHAT_LIMIT_UNAVAILABLE",
         "Chat limit is unavailable",
       );
-      await this.repository.fail(
-        command,
-        failure.code,
-        failure.status,
-        failure.title,
-      );
-      throw error;
+      await this.repository
+        .fail(command, failure.code, failure.status, failure.title)
+        .catch(() => {
+          this.logger.warn("CHAT_COMMAND_FAIL_NOT_RECORDED");
+        });
+      if (error instanceof HttpException) throw error;
+      this.logger.warn("CHAT_LIMIT_UNAVAILABLE");
+      throw new ChatProblem(503, failure.code, failure.title);
     }
 
     let delivered: SendResult;

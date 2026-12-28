@@ -1217,6 +1217,28 @@ void test("the fixed crisis reply is delivered while the provider, context, cata
   assert.equal(quota.tokens, 0);
 });
 
+void test("a storage fault while reserving quota is 503 and never a quota answer, even when recording it fails", async () => {
+  for (const recordingFails of [false, true]) {
+    const { service, repository } = subject();
+    const conversation = await create(service);
+    repository.reserve = () =>
+      Promise.reject(new Error("primary stepped down"));
+    if (recordingFails)
+      repository.fail = () => Promise.reject(new Error("primary stepped down"));
+    await assert.rejects(
+      service.send(
+        request({ message: "Mình hơi mệt." }, "chat-limit-fault-0001"),
+        conversation.conversationId,
+      ),
+      chatProblem(503, "CHAT_LIMIT_UNAVAILABLE"),
+    );
+    assert.equal(
+      repository.commands[0]?.failureCode,
+      recordingFails ? null : "CHAT_LIMIT_UNAVAILABLE",
+    );
+  }
+});
+
 void test("a suggestion is stored encrypted and survives reload", async () => {
   const { service, repository } = subject(
     "FREE",
