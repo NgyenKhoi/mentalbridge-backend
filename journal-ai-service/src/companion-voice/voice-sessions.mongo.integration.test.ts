@@ -888,7 +888,7 @@ void test("Voice media lifecycle remains atomic, fenced and content-free on real
   );
 
   await t.test(
-    "a room or dispatch that never existed frees its slot only after the hard stop and a confirmed stop",
+    "a room or dispatch that never existed frees its slot 45 seconds after the last attempt and only on a confirmed stop",
     async () => {
       for (const failure of ["CREATE_ROOM", "CREATE_DISPATCH"] as const) {
         const f = await fixture();
@@ -904,7 +904,7 @@ void test("Voice media lifecycle remains atomic, fenced and content-free on real
         );
         const occupied = async () =>
           (await f.ledger.availability(f.owner, f.clock())).globalOccupied;
-        f.advance(doc.hardStopAt.getTime() - f.clock().getTime() - 1);
+        f.advance(doc.updatedAt.getTime() + 45_000 - f.clock().getTime() - 1);
         await f.service.reconcile();
         assert.equal(await occupied(), 1);
         assert.equal(f.media.stops, 0);

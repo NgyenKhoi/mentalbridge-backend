@@ -486,7 +486,8 @@ outcome. Duplicate or reordered reports cannot charge or release twice.
 Lease expiry, idle timeout, reconnect timeout, or the frozen hard deadline ends
 authorization and closes accounting at the applicable cut. Possibly issued
 media remains held in ENDING until trusted provider teardown is confirmed.
-A room or dispatch that never appeared is held until the hard stop; then the
+A room or dispatch that never appeared is held for 45 seconds after its last
+recorded attempt, longer than any create request can stay in flight; then the
 same teardown revokes tokens, deletes the room and must confirm its absence
 before the slot is freed. A failed teardown keeps the slot held.
 An unissued dispatch can be settled and released safely. At creation plus

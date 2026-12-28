@@ -581,6 +581,7 @@ export class VoiceSessionsService {
     if (session.state !== "ENDING") return;
     let document = await this.store.find(session.voiceSessionId, this.clock());
     try {
+      // No row means no room: CREATING is stored before createRoom, and settle() re-checks the absence.
       if (!document) {
         if (session.dispatchState === "UNISSUED")
           await this.ledger.settle(
@@ -617,10 +618,7 @@ export class VoiceSessionsService {
             )) ?? document;
         } else if (
           this.clock().getTime() <
-          Math.max(
-            session.hardStopAt.getTime(),
-            document.updatedAt.getTime() + unresolvedMediaGraceMs,
-          )
+          document.updatedAt.getTime() + unresolvedMediaGraceMs
         ) {
           return;
         }

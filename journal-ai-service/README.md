@@ -551,8 +551,8 @@ persists only bounded media progress, sequencing and keyed connection/end
 bindings. It must follow 013 before starting this revision. Unknown create or
 dispatch outcomes reconcile the original references without duplicate dispatch;
 unverified cleanup retains capacity. A room or dispatch that never appears is
-torn down after the hard stop, and capacity is freed only when LiveKit confirms
-that the room is absent. A one-second non-overlapping maintenance
+torn down 45 seconds after its last recorded attempt, and capacity is freed only
+when LiveKit confirms that the room is absent. A one-second non-overlapping maintenance
 loop enforces deadlines, current-owner revocation and cleanup retries. Before
 claim it can renew authorized setup for at most 45 seconds; after claim it
 observes revocation without renewing worker liveness. Heartbeats never reset
