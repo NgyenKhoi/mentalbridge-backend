@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -36,6 +37,8 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.mentalbridge.care.CareTestProperties;
@@ -52,6 +55,7 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 
 	@Autowired MockMvc mvc;
 	@Autowired JdbcClient jdbc;
+	@Autowired PlatformTransactionManager transactionManager;
 	@MockitoBean AppointmentContextClient appointments;
 	@MockitoBean JournalConsultationBriefDraftHttpClient aiDrafts;
 	@MockitoSpyBean ConsentService consents;
@@ -453,6 +457,82 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 				.andExpect(jsonPath("$.code").value("CONSULTATION_BRIEF_ACCESS_DENIED"));
 		assertThat(auditCount(fixture.appointmentId(), "READ", "ALLOWED")).isLessThanOrEqualTo(1);
 		assertThat(auditCount(fixture.appointmentId(), "READ", "DENIED")).isGreaterThanOrEqualTo(1);
+	}
+
+	@Test
+	void firstDraftSaveThatLosesToAConcurrentSaveReturnsVersionMismatch() throws Exception {
+		var fixture = fixture(Instant.now().plusSeconds(3_600));
+		var executor = Executors.newSingleThreadExecutor();
+		var transaction = transactionManager.getTransaction(new DefaultTransactionDefinition());
+		try {
+			jdbc.sql("""
+					insert into consultation_brief (
+					 id,appointment_id,user_id,specialist_id,appointment_start_at,appointment_end_at,
+					 appointment_version,status,current_situation,support_evaluation_id,user_goals,
+					 version,created_at,updated_at
+					) values (:id,:appointmentId,:userId,:specialistId,now(),now() + interval '1 hour',1,
+					 'DRAFT','Winning draft',:evaluationId,cast('["Winning goal"]' as jsonb),0,now(),now())
+					""").param("id", UUID.randomUUID()).param("appointmentId", fixture.appointmentId())
+					.param("userId", fixture.userId()).param("specialistId", fixture.specialistId())
+					.param("evaluationId", fixture.evaluationId()).update();
+			var losing = executor.submit(() -> mvc.perform(
+					put("/api/v1/consultation-briefs/{id}/draft", fixture.appointmentId())
+							.with(user(fixture.userId())).contentType(MediaType.APPLICATION_JSON)
+							.content(body(fixture.evaluationId()))).andReturn().getResponse());
+			awaitBlockedInsert();
+			transactionManager.commit(transaction);
+			var response = losing.get(10, TimeUnit.SECONDS);
+			assertThat(response.getStatus()).isEqualTo(412);
+			assertThat(response.getContentAsString()).contains("CONSULTATION_BRIEF_VERSION_MISMATCH");
+		}
+		finally {
+			if (!transaction.isCompleted()) transactionManager.rollback(transaction);
+			executor.shutdownNow();
+		}
+		assertThat(jdbc.sql("select current_situation from consultation_brief where appointment_id=:id")
+				.param("id", fixture.appointmentId()).query(String.class).single()).isEqualTo("Winning draft");
+	}
+
+	@Test
+	void simultaneousAiDraftRequestsWithOneKeyReturnTheSameJob() throws Exception {
+		var fixture = fixture(Instant.now().plusSeconds(3_600));
+		grantAi(fixture.userId());
+		doThrow(new IllegalStateException("synthetic provider unavailable"))
+				.when(aiDrafts).draft(anyString(), anyString(), any());
+		mvc.perform(put("/api/v1/consultation-briefs/{id}/draft", fixture.appointmentId()).with(user(fixture.userId()))
+				.contentType(MediaType.APPLICATION_JSON).content(body(fixture.evaluationId()))).andExpect(status().isOk());
+		var bothResolved = new CyclicBarrier(2);
+		doAnswer(invocation -> {
+			var source = invocation.callRealMethod();
+			bothResolved.await(10, TimeUnit.SECONDS);
+			return source;
+		}).when(briefs).aiDraftSource(any(), anyString(), any(), any(), anyLong(), any());
+		var executor = Executors.newFixedThreadPool(2);
+		try {
+			java.util.concurrent.Callable<String> request = () -> {
+				var response = mvc.perform(post("/api/v1/consultation-briefs/{id}/ai-draft-jobs", fixture.appointmentId())
+						.with(user(fixture.userId())).header("If-Match", "\"0\"")
+						.header("Idempotency-Key", "synthetic-brief-same-key")).andReturn().getResponse();
+				assertThat(response.getStatus()).isEqualTo(202);
+				return new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getContentAsByteArray())
+						.get("jobId").asText();
+			};
+			var first = executor.submit(request);
+			var second = executor.submit(request);
+			assertThat(first.get(20, TimeUnit.SECONDS)).isEqualTo(second.get(20, TimeUnit.SECONDS));
+			awaitJob(first.get(), "FAILED");
+		}
+		finally {
+			executor.shutdownNow();
+		}
+	}
+
+	private void awaitBlockedInsert() throws InterruptedException {
+		for (int attempt = 0; attempt < 250; attempt++) {
+			if (jdbc.sql("select exists (select 1 from pg_locks where not granted)").query(Boolean.class).single()) return;
+			Thread.sleep(20);
+		}
+		throw new AssertionError("The concurrent insert did not wait for the uncommitted row");
 	}
 
 	private void createAndApprove(Fixture fixture) throws Exception {

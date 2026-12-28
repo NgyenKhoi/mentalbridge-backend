@@ -12,6 +12,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,16 +61,10 @@ public class ConsultationBriefAiDraftService {
 				() -> requireAiContextConsent(userId));
 		var fingerprint = fingerprint(source);
 		var existing = findByKey(userId, idempotencyKey);
-		if (existing != null) {
-			if (!existing.requestFingerprint().equals(fingerprint)) {
-				throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
-						"Idempotency-Key was reused for a different consultation brief version");
-			}
-			return view(existing.id());
-		}
+		if (existing != null) return replay(existing, fingerprint);
 		var jobId = UUID.randomUUID();
 		var now = clock.instant();
-		transactions.executeWithoutResult(status -> jdbc.sql("""
+		var insert = jdbc.sql("""
 				insert into consultation_brief_ai_draft_job (
 				 id,appointment_id,brief_id,user_id,brief_version,support_evaluation_id,idempotency_key,
 				 request_fingerprint,source_set_version,status,attempt_count,created_at,updated_at
@@ -79,9 +74,19 @@ public class ConsultationBriefAiDraftService {
 				.param("userId", userId).param("briefVersion", source.briefVersion())
 				.param("evaluationId", source.supportEvaluationId()).param("key", idempotencyKey)
 				.param("fingerprint", fingerprint).param("sourceSet", SOURCE_SET_VERSION)
-				.param("now", Timestamp.from(now)).update());
+				.param("now", Timestamp.from(now));
+		try { transactions.executeWithoutResult(status -> insert.update()); }
+		catch (DuplicateKeyException exception) { return replay(findByKey(userId, idempotencyKey), fingerprint); }
 		worker.dispatch(jobId, userId, source, bearerToken, correlationId);
 		return view(jobId);
+	}
+
+	private JobView replay(JobRow existing, String fingerprint) {
+		if (!existing.requestFingerprint().equals(fingerprint)) {
+			throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+					"Idempotency-Key was reused for a different consultation brief version");
+		}
+		return view(existing.id());
 	}
 
 	private void requireAiContextConsent(UUID userId) {

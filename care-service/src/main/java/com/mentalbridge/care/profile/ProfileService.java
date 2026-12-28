@@ -4,6 +4,9 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import org.hibernate.exception.ConstraintViolationException;
+import org.hibernate.exception.ConstraintViolationException.ConstraintKind;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +43,15 @@ public class ProfileService {
 				throw new ApiException(HttpStatus.PRECONDITION_FAILED, "PROFILE_VERSION_MISMATCH",
 						"A new profile must not include If-Match");
 			}
-			return new SavedProfile(view(profiles.saveAndFlush(new UserProfileEntity(accountId, command, clock.instant()))), true);
+			try {
+				return new SavedProfile(view(profiles.saveAndFlush(
+						new UserProfileEntity(accountId, command, clock.instant()))), true);
+			}
+			catch (DataIntegrityViolationException exception) {
+				if (exception.getCause() instanceof ConstraintViolationException violation
+						&& violation.getKind() == ConstraintKind.UNIQUE) throw versionMismatch();
+				throw exception;
+			}
 		}
 		var profile = existing.orElseThrow();
 		if (expectedVersion == null) {
@@ -48,11 +59,15 @@ public class ProfileService {
 					"If-Match is required when replacing an existing profile");
 		}
 		if (profile.version() != expectedVersion) {
-			throw new ApiException(HttpStatus.PRECONDITION_FAILED, "PROFILE_VERSION_MISMATCH",
-					"Care profile has changed since it was read");
+			throw versionMismatch();
 		}
 		profile.update(command, clock.instant());
 		return new SavedProfile(view(profiles.saveAndFlush(profile)), false);
+	}
+
+	private ApiException versionMismatch() {
+		return new ApiException(HttpStatus.PRECONDITION_FAILED, "PROFILE_VERSION_MISMATCH",
+				"Care profile has changed since it was read");
 	}
 
 	private void validateDateOfBirth(LocalDate dateOfBirth) {

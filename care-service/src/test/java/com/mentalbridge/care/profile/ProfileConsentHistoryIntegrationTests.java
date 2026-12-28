@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,11 +20,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.care.CareTestProperties;
@@ -37,6 +42,8 @@ class ProfileConsentHistoryIntegrationTests extends CareTestProperties {
 	private static final UUID DEFINITION_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
 
 	@Autowired MockMvc mvc;
+	@Autowired JdbcClient jdbc;
+	@Autowired PlatformTransactionManager transactionManager;
 	@Autowired ObjectMapper objectMapper;
 	@MockitoSpyBean ConsentService consents;
 
@@ -104,6 +111,39 @@ class ProfileConsentHistoryIntegrationTests extends CareTestProperties {
 				.andExpect(status().isServiceUnavailable()).andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(jsonPath("$.code").value("CONSENT_UNAVAILABLE"))
 				.andExpect(jsonPath("$.detail").value("Current consent authority is unavailable"));
+	}
+
+	@Test
+	void firstProfileSaveThatLosesToAConcurrentSaveReturnsVersionMismatch() throws Exception {
+		var userId = UUID.randomUUID();
+		var executor = Executors.newSingleThreadExecutor();
+		var transaction = transactionManager.getTransaction(new DefaultTransactionDefinition());
+		try {
+			jdbc.sql("insert into user_profile (account_id,display_name) values (:id,'Winning profile')")
+					.param("id", userId).update();
+			var losing = executor.submit(() -> mvc.perform(put("/api/v1/profile").with(user(userId))
+					.contentType(MediaType.APPLICATION_JSON).content(profileBody("Losing profile")))
+					.andReturn().getResponse());
+			awaitBlockedInsert();
+			transactionManager.commit(transaction);
+			var response = losing.get(10, TimeUnit.SECONDS);
+			assertThat(response.getStatus()).isEqualTo(412);
+			assertThat(response.getContentAsString()).contains("PROFILE_VERSION_MISMATCH");
+		}
+		finally {
+			if (!transaction.isCompleted()) transactionManager.rollback(transaction);
+			executor.shutdownNow();
+		}
+		mvc.perform(get("/api/v1/profile").with(user(userId))).andExpect(status().isOk())
+				.andExpect(jsonPath("$.displayName").value("Winning profile"));
+	}
+
+	private void awaitBlockedInsert() throws InterruptedException {
+		for (int attempt = 0; attempt < 250; attempt++) {
+			if (jdbc.sql("select exists (select 1 from pg_locks where not granted)").query(Boolean.class).single()) return;
+			Thread.sleep(20);
+		}
+		throw new AssertionError("The concurrent insert did not wait for the uncommitted row");
 	}
 
 	@Test
