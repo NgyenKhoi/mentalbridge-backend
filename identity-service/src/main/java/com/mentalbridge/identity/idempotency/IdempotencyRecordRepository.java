@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.LockModeType;
 
@@ -24,6 +25,16 @@ public interface IdempotencyRecordRepository extends JpaRepository<IdempotencyRe
 	int claim(@Param("id") UUID id, @Param("operation") String operation, @Param("key") String key,
 			@Param("requestHash") String requestHash, @Param("expiresAt") Instant expiresAt,
 			@Param("createdAt") Instant createdAt);
+
+	@Modifying
+	@Transactional
+	@Query(value = """
+			delete from idempotency_record where id in (
+			    select id from idempotency_record where expires_at < :now
+			    order by expires_at limit :limit for update skip locked
+			)
+			""", nativeQuery = true)
+	int deleteExpired(@Param("now") Instant now, @Param("limit") int limit);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select record from IdempotencyRecordEntity record where record.operation = :operation and record.idempotencyKey = :key")

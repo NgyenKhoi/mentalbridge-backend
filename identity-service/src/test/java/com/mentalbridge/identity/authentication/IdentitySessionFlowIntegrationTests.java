@@ -38,6 +38,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.identity.IdentityTestProperties;
 import com.mentalbridge.identity.TestcontainersConfiguration;
+import com.mentalbridge.identity.idempotency.IdempotencyRecordCleanup;
 import com.mentalbridge.identity.registration.OutboxRelayPersistence;
 import com.mentalbridge.identity.registration.RegistrationRequested;
 import com.mentalbridge.identity.registration.VerificationDelivery;
@@ -107,6 +108,9 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 
 	@Autowired
 	private JdbcClient jdbc;
+
+	@Autowired
+	private IdempotencyRecordCleanup idempotencyCleanup;
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
@@ -413,6 +417,28 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 		finally {
 			executor.shutdownNow();
 		}
+	}
+
+	@Test
+	void expiredIdempotencyRecordsAreDeletedAndCurrentOnesStay() throws Exception {
+		var tokens = registerVerifyAndLogin("idempotency-expiry@example.com", "registration-idempotency-expiry");
+		var refreshed = json(mvc.perform(post("/api/v1/auth/refresh").header("Idempotency-Key", "refresh-key-expired")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"refreshToken\":\"" + tokens.get("refreshToken").asText() + "\"}"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		mvc.perform(post("/api/v1/auth/refresh").header("Idempotency-Key", "refresh-key-current")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"refreshToken\":\"" + refreshed.get("refreshToken").asText() + "\"}"))
+				.andExpect(status().isOk());
+		jdbc.sql("""
+				update idempotency_record set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'
+				where idempotency_key = 'refresh-key-expired'
+				""").update();
+
+		idempotencyCleanup.deleteExpired();
+
+		assertThat(jdbc.sql("select idempotency_key from idempotency_record where idempotency_key like 'refresh-key-%'")
+				.query(String.class).list()).containsExactly("refresh-key-current");
 	}
 
 	@Test

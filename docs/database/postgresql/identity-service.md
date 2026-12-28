@@ -100,7 +100,7 @@ Bounded replay record owned by Identity for registration and refresh commands. I
 | `response_ciphertext` | Encrypted original response needed for exact replay; never plaintext and null while incomplete. |
 | `encryption_key_version` | Non-secret key identifier required to decrypt the response during its bounded retention; null while incomplete. |
 | `completed_at` | UTC instant when the authoritative outcome was stored; null while the command is in progress. |
-| `expires_at` | UTC retention deadline after which the record and encrypted response can be deleted. |
+| `expires_at` | UTC retention deadline. A job in Identity deletes expired records, including the encrypted response, every minute in bounded batches; the key can be used again after that. |
 | `created_at` | Immutable UTC instant when Identity first accepted the idempotency key. |
 
 ### `public.outbox_event`
