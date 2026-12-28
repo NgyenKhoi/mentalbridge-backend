@@ -307,7 +307,9 @@ only `content-notification`. Leave this option unset when TLS 1.3 works. The
 remote database URL must still require TLS; this setting does not permit a
 plaintext connection.
 
-For live local E2E, set `E2E_TEST_MODE=true` and a random `E2E_TEST_SECRET`.
+For live local E2E, set `E2E_TEST_MODE=true` and a random `E2E_TEST_SECRET` of at
+least 16 characters. Any other mode value than `true` or `false` stops startup, and
+an empty secret keeps the switch closed.
 The Playwright harness can then toggle the service itself:
 
 ```powershell

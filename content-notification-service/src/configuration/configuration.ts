@@ -107,8 +107,8 @@ const environmentSchema = z
     EXPO_ACCESS_TOKEN: z.string().optional(),
     CONTENT_PUSH_TOKEN_ENCRYPTION_KEY: z.string().optional(),
     APPOINTMENT_REMINDER_APP_URL: z.url().default('http://localhost:3000/appointments'),
-    E2E_TEST_MODE: z.coerce.boolean().default(false),
-    E2E_TEST_SECRET: z.string().min(16).optional(),
+    E2E_TEST_MODE: z.enum(['true', 'false']).default('false'),
+    E2E_TEST_SECRET: z.union([z.literal(''), z.string().min(16)]).optional(),
   })
   .superRefine((environment, context) => {
     if (
@@ -250,6 +250,7 @@ const environmentSchema = z
     CONTENT_CARE_USER_NOTIFICATION_CONSUMER_ENABLED:
       environment.CONTENT_CARE_USER_NOTIFICATION_CONSUMER_ENABLED === 'true',
     CONTENT_PUSH_DELIVERY_ENABLED: environment.CONTENT_PUSH_DELIVERY_ENABLED === 'true',
+    E2E_TEST_MODE: environment.E2E_TEST_MODE === 'true',
     ALLOWED_ORIGINS: environment.CORS_ORIGINS.split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
