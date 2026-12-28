@@ -143,7 +143,7 @@ public class AdminPayoutQueries {
 			}
 		}
 
-		var items = query.query((row, ignored) -> item(row)).list();
+		var items = query.query((row, ignored) -> payoutItem(row)).list();
 
 		return new AdminPayoutResponse(clock.instant(), items.size(), items);
 	}
@@ -154,7 +154,7 @@ public class AdminPayoutQueries {
 				where p.id = :payoutId
 				group by p.id, d.display_hint
 				""").param("payoutId", payoutId)
-				.query((row, ignored) -> item(row))
+				.query((row, ignored) -> payoutItem(row))
 				.optional()
 				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PAYOUT_NOT_FOUND", "Payout was not found"));
 
@@ -215,7 +215,7 @@ public class AdminPayoutQueries {
 		return new AdminPayoutDetailResponse(payout, attempts, earnings, events);
 	}
 
-	private AdminPayoutResponse.Item item(ResultSet row) throws SQLException {
+	public static AdminPayoutResponse.Item payoutItem(ResultSet row) throws SQLException {
 		return new AdminPayoutResponse.Item(
 				row.getObject("id", UUID.class),
 				row.getObject("specialist_account_id", UUID.class),
@@ -232,7 +232,7 @@ public class AdminPayoutQueries {
 				instant(row, "next_reconciliation_at"), instant(row, "review_required_at"), instant(row, "closed_at"));
 	}
 
-	private Instant instant(ResultSet row, String column) throws SQLException {
+	private static Instant instant(ResultSet row, String column) throws SQLException {
 		var value = row.getTimestamp(column);
 		return value == null ? null : value.toInstant();
 	}
