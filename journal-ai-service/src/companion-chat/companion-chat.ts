@@ -1233,10 +1233,11 @@ export class MongoChatRepository
     try {
       // A concurrent first request may insert the bucket first; retry once against it.
       // A full bucket fails the filter again, so the retry still ends in a duplicate key.
-      await take().catch((error: unknown) => {
+      const rate = await take().catch((error: unknown) => {
         if (isDuplicateKey(error)) return take();
         throw error;
       });
+      if (!rate) throw new Error("Chat rate ledger returned no bucket");
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
       throw new ChatProblem(429, "CHAT_RATE_LIMITED", "Too many chat requests");
