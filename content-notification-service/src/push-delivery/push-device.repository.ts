@@ -26,6 +26,18 @@ interface StoredDeviceRow extends DeviceRow {
   readonly provider_token_hash: string;
 }
 
+const CONTENT_GROUP_ENABLED = `(CASE
+  WHEN n.category = 'JOURNAL_REMINDER' THEN p.group_journal_reminder_enabled
+  WHEN n.category = 'EMOTION_CHECKIN_REMINDER' THEN p.group_emotion_check_in_enabled
+  WHEN n.category = 'SUPPORT_PLAN_DAILY_REMINDER' THEN p.group_support_plan_reminder_enabled
+  WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE', 'ACHIEVEMENT_EARNED') THEN p.group_streak_milestone_enabled
+  WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
+  WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
+  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_POST_REMOVED', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
+  WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
+  ELSE true
+END)`;
+
 const mapDevice = (row: DeviceRow): PushDeviceRegistration => ({
   installationId: row.installation_id,
   platform: row.platform,
@@ -176,33 +188,13 @@ export class PushDeviceRepository {
        SELECT n.id, d.id,
               CASE
                 WHEN NOT p.notifications_enabled OR NOT p.channel_push_enabled THEN 'SUPPRESSED'
-                WHEN NOT (CASE
-                  WHEN n.category = 'JOURNAL_REMINDER' THEN p.group_journal_reminder_enabled
-                  WHEN n.category = 'EMOTION_CHECKIN_REMINDER' THEN p.group_emotion_check_in_enabled
-                  WHEN n.category = 'SUPPORT_PLAN_DAILY_REMINDER' THEN p.group_support_plan_reminder_enabled
-                  WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
-                  WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
-                  WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-                  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
-                  WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
-                  ELSE true
-                END) THEN 'SUPPRESSED'
+                WHEN NOT ${CONTENT_GROUP_ENABLED} THEN 'SUPPRESSED'
                 WHEN d.status <> 'ACTIVE' OR d.permission_status <> 'GRANTED' THEN 'SUPPRESSED'
                 ELSE 'PENDING'
               END,
               CASE
                 WHEN NOT p.notifications_enabled OR NOT p.channel_push_enabled THEN 'PREFERENCE_DISABLED'
-                WHEN NOT (CASE
-                  WHEN n.category = 'JOURNAL_REMINDER' THEN p.group_journal_reminder_enabled
-                  WHEN n.category = 'EMOTION_CHECKIN_REMINDER' THEN p.group_emotion_check_in_enabled
-                  WHEN n.category = 'SUPPORT_PLAN_DAILY_REMINDER' THEN p.group_support_plan_reminder_enabled
-                  WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
-                  WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
-                  WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-                  WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
-                  WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
-                  ELSE true
-                END) THEN 'CONTENT_GROUP_DISABLED'
+                WHEN NOT ${CONTENT_GROUP_ENABLED} THEN 'CONTENT_GROUP_DISABLED'
                 WHEN d.status <> 'ACTIVE' OR d.permission_status <> 'GRANTED' THEN 'DEVICE_DISABLED'
                 ELSE NULL
               END
@@ -251,17 +243,7 @@ export class PushDeviceRepository {
               OR n.delivery_state <> 'DELIVERED'
               OR d.status <> 'ACTIVE' OR d.permission_status <> 'GRANTED'
               OR NOT p.notifications_enabled OR NOT p.channel_push_enabled
-              OR NOT (CASE
-                WHEN n.category = 'JOURNAL_REMINDER' THEN p.group_journal_reminder_enabled
-                WHEN n.category = 'EMOTION_CHECKIN_REMINDER' THEN p.group_emotion_check_in_enabled
-                WHEN n.category = 'SUPPORT_PLAN_DAILY_REMINDER' THEN p.group_support_plan_reminder_enabled
-                WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
-                WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
-                WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-                WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
-                WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
-                ELSE true
-              END))`,
+              OR NOT ${CONTENT_GROUP_ENABLED})`,
     );
     await this.db.query(
       `UPDATE push_delivery_attempt
@@ -305,17 +287,7 @@ export class PushDeviceRepository {
              AND a.attempt_count < 3 AND d.status = 'ACTIVE' AND d.permission_status = 'GRANTED'
              AND n.delivery_state = 'DELIVERED' AND n.deleted_at IS NULL AND n.expires_at > now()
              AND p.notifications_enabled AND p.channel_push_enabled
-             AND (CASE
-               WHEN n.category = 'JOURNAL_REMINDER' THEN p.group_journal_reminder_enabled
-               WHEN n.category = 'EMOTION_CHECKIN_REMINDER' THEN p.group_emotion_check_in_enabled
-               WHEN n.category = 'SUPPORT_PLAN_DAILY_REMINDER' THEN p.group_support_plan_reminder_enabled
-               WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
-               WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
-               WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-               WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
-               WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
-               ELSE true
-             END)
+             AND ${CONTENT_GROUP_ENABLED}
              AND NOT (p.quiet_hours_enabled AND (
                CASE WHEN p.quiet_hours_start < p.quiet_hours_end
                  THEN (now() AT TIME ZONE p.time_zone)::time >= p.quiet_hours_start
@@ -394,17 +366,7 @@ export class PushDeviceRepository {
          AND n.delivery_state = 'DELIVERED' AND n.deleted_at IS NULL AND n.expires_at > now()
          AND d.status = 'ACTIVE' AND d.permission_status = 'GRANTED'
          AND p.notifications_enabled AND p.channel_push_enabled
-         AND (CASE
-           WHEN n.category = 'JOURNAL_REMINDER' THEN p.group_journal_reminder_enabled
-           WHEN n.category = 'EMOTION_CHECKIN_REMINDER' THEN p.group_emotion_check_in_enabled
-           WHEN n.category = 'SUPPORT_PLAN_DAILY_REMINDER' THEN p.group_support_plan_reminder_enabled
-           WHEN n.category IN ('JOURNAL_STREAK_MILESTONE', 'EMOTION_STREAK_MILESTONE', 'STREAK_MILESTONE') THEN p.group_streak_milestone_enabled
-           WHEN n.category IN ('ASSESSMENT_REASSESSMENT', 'ASSESSMENT_RESULT_AVAILABLE', 'ASSESSMENT') THEN p.group_screening_reassessment_enabled
-           WHEN n.category IN ('APPOINTMENT', 'MESSAGE', 'CHAT') THEN p.group_appointment_message_enabled
-           WHEN n.category IN ('COMMUNITY_COMMENT', 'COMMUNITY_REPLY', 'COMMUNITY_REACTION', 'COMMUNITY_MESSAGE', 'COMMUNITY_REQUEST', 'COMMUNITY_INVITATION', 'COMMUNITY_REPORT') THEN p.group_community_interaction_enabled
-           WHEN n.category IN ('SYSTEM_RESOURCE', 'SUPPORT_GUIDE_AVAILABLE', 'ACCOUNT_STATUS', 'SYSTEM') THEN p.group_resource_system_enabled
-           ELSE true
-         END)`,
+         AND ${CONTENT_GROUP_ENABLED}`,
       [id],
     );
     return Boolean(result.rows[0]);

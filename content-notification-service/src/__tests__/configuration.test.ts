@@ -12,6 +12,20 @@ const requiredEnvironment = {
 } satisfies NodeJS.ProcessEnv;
 
 describe('configuration', () => {
+  it('turns the E2E outage switch on only for the exact string true', () => {
+    expect(loadConfiguration(requiredEnvironment).E2E_TEST_MODE).toBe(false);
+    expect(
+      loadConfiguration({ ...requiredEnvironment, E2E_TEST_MODE: 'false', E2E_TEST_SECRET: '' })
+        .E2E_TEST_MODE,
+    ).toBe(false);
+    expect(loadConfiguration({ ...requiredEnvironment, E2E_TEST_MODE: 'true' }).E2E_TEST_MODE).toBe(
+      true,
+    );
+    expect(() => loadConfiguration({ ...requiredEnvironment, E2E_TEST_MODE: 'yes' })).toThrow();
+    expect(() =>
+      loadConfiguration({ ...requiredEnvironment, E2E_TEST_SECRET: 'too-short' }),
+    ).toThrow();
+  });
   it('keeps specialist live relay disabled and requires nonempty brokers only when enabled', () => {
     expect(loadConfiguration(requiredEnvironment).CONTENT_SPECIALIST_LIVE_RELAY_ENABLED).toBe(
       false,

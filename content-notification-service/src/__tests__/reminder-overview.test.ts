@@ -23,9 +23,9 @@ describe('authoritative reminder overview', () => {
     );
     expect(overview.today.map(({ status }) => status)).toEqual(['DUE', 'COMPLETED']);
     expect(overview.previews[0]).toMatchObject({
-      state: 'ELIGIBLE',
+      state: 'SCHEDULED',
       estimate: true,
-      nextEligibleAt: overviewNow.toISOString(),
+      nextEligibleAt: '2026-10-22T13:00:00.000Z',
     });
     expect(overview.previews[1]).toMatchObject({ state: 'COMPLETED', nextEligibleAt: null });
     expect(overview.previews[2]).toMatchObject({
@@ -41,6 +41,25 @@ describe('authoritative reminder overview', () => {
     expect(JSON.stringify(overview)).not.toMatch(
       /currentStreak|longestStreak|achievementFacts|ownerAccountId|token|providerMessageId/,
     );
+  });
+  it('offers both in-app reminders only from the owner reminder time', async () => {
+    const fixture = overviewFixture();
+    const activity = overviewActivity();
+    fixture.activity.get.mockResolvedValue({
+      ...activity,
+      emotionCheckIn: { ...activity.emotionCheckIn, completedToday: false },
+    });
+    const before = await fixture.service.get(overviewOwner, 'id');
+    expect(before.previews.slice(0, 2).map(({ state }) => state)).toEqual([
+      'SCHEDULED',
+      'SCHEDULED',
+    ]);
+
+    const due = new Date('2026-10-22T13:30:00.000Z');
+    fixture.clock.now.mockReturnValue(due);
+    const after = await fixture.service.get(overviewOwner, 'id');
+    for (const preview of after.previews.slice(0, 2))
+      expect(preview).toMatchObject({ state: 'ELIGIBLE', nextEligibleAt: due.toISOString() });
   });
   it('pauses previews without inventing completed activity or removing existing facts', async () => {
     const preferences = { ...overviewPreferences(), notificationsEnabled: false };

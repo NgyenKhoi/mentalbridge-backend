@@ -10,6 +10,7 @@ import { loadConfiguration } from '../../configuration/configuration.js';
 import { DatabaseService } from '../../database/database.service.js';
 import { toNotificationItem } from '../../notifications/notification.repository.js';
 import type { NotificationRow } from '../../notifications/notification.types.js';
+import { PushDeviceRepository } from '../../push-delivery/push-device.repository.js';
 import { SpecialistNotificationLiveRepository } from '../../specialist-notifications/specialist-notification-live.repository.js';
 
 describe('achievement and moderation notices on owned PostgreSQL', () => {
@@ -187,6 +188,81 @@ describe('achievement and moderation notices on owned PostgreSQL', () => {
       [owner],
     );
     await expect(live.eligible(result.notificationId ?? '', owner, 'USER')).resolves.toBeNull();
+  });
+
+  it('settles a pending push when the owner turns its content group off afterwards', async () => {
+    const owner = randomUUID();
+    const push = new PushDeviceRepository(db);
+    await db.query(
+      'INSERT INTO notification_preference (user_id, channel_push_enabled) VALUES ($1, true)',
+      [owner],
+    );
+    await push.register(
+      owner,
+      {
+        installationId: randomUUID(),
+        platform: 'ANDROID',
+        provider: 'EXPO',
+        providerToken: 'not-persisted-by-repository',
+        permissionStatus: 'GRANTED',
+      },
+      { ciphertext: 'token', iv: 'iv', authTag: 'tag', hash: '7'.repeat(64) },
+    );
+    await achievements.recordEarned(owner, [], true, randomUUID());
+    await achievements.recordEarned(
+      owner,
+      [{ definitionId: 'journal.first-entry', title: 'Trang viết đầu tiên' }],
+      true,
+      randomUUID(),
+    );
+    await community.materialize(
+      {
+        eventId: randomUUID(),
+        ownerId: owner,
+        kind: 'COMMUNITY_POST_REMOVED',
+        title: 'Bài viết của bạn đã bị gỡ',
+        body: 'Bài viết của bạn đã được gỡ khỏi Cộng đồng.',
+        occurredAt: new Date().toISOString(),
+        actionType: 'OPEN_COMMUNITY_GUIDELINES',
+      },
+      '7'.repeat(64),
+    );
+    const attempts = async () =>
+      (
+        await db.query<{ category: string; state: string; failure_code: string | null }>(
+          `SELECT n.category, a.state, a.failure_code
+           FROM push_delivery_attempt a JOIN notification n ON n.id = a.notification_id
+           WHERE n.recipient_id = $1 ORDER BY n.category`,
+          [owner],
+        )
+      ).rows;
+    await push.materializeCandidates(100);
+    expect(await attempts()).toEqual([
+      { category: 'ACHIEVEMENT_EARNED', state: 'PENDING', failure_code: null },
+      { category: 'COMMUNITY_POST_REMOVED', state: 'PENDING', failure_code: null },
+    ]);
+
+    await db.query(
+      `UPDATE notification_preference
+       SET group_community_interaction_enabled = false, group_streak_milestone_enabled = false
+       WHERE user_id = $1`,
+      [owner],
+    );
+    expect((await push.claim(100)).filter((claim) => claim.ownerId === owner)).toEqual([]);
+    await push.settleIneligible();
+
+    expect(await attempts()).toEqual([
+      {
+        category: 'ACHIEVEMENT_EARNED',
+        state: 'SUPPRESSED',
+        failure_code: 'CONTENT_GROUP_DISABLED',
+      },
+      {
+        category: 'COMMUNITY_POST_REMOVED',
+        state: 'SUPPRESSED',
+        failure_code: 'CONTENT_GROUP_DISABLED',
+      },
+    ]);
   });
 
   it('pushes a live pointer for report and invitation notices but not for chat messages', async () => {

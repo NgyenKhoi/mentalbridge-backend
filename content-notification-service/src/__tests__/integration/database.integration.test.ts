@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { readFileSync } from 'fs';
@@ -6,7 +6,8 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'node:crypto';
 import type { PlanResourceActions } from '../../resources/resource-engagement.types.js';
-import type { DatabaseClient, DatabaseService } from '../../database/database.service.js';
+import { DatabaseService, type DatabaseClient } from '../../database/database.service.js';
+import type { ServiceConfiguration } from '../../configuration/configuration.js';
 import { AppointmentReminderRepository } from '../../appointment-reminders/appointment-reminder.repository.js';
 import {
   SpecialistAppointmentNotificationDedupeConflictError,
@@ -2954,6 +2955,28 @@ describe('Database Integration', () => {
       expect(cancelled.rows[0]).toEqual({ count: '1', delivery_state: 'CANCELLED' });
     });
 
+    it('recovers after the server terminates an idle pooled connection', async () => {
+      const service = new DatabaseService({
+        DATABASE_URL: `postgres://test_user:test_password@${container.getHost()}:${String(container.getMappedPort(5432))}/test_db`,
+        DB_POOL_MAX: 1,
+        DB_IDLE_TIMEOUT_MS: 30_000,
+        DB_CONNECT_TIMEOUT_MS: 10_000,
+      } as ServiceConfiguration);
+      try {
+        const idle = await service.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        await pool.query('SELECT pg_terminate_backend($1)', [idle.rows[0].pid]);
+        await vi.waitFor(
+          async () => {
+            const next = await service.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+            expect(next.rows[0].pid).not.toBe(idle.rows[0].pid);
+          },
+          { timeout: 5_000 },
+        );
+      } finally {
+        await service.onModuleDestroy();
+      }
+    });
+
     it('paginates newest first with an opaque cursor and isolates owners', async () => {
       const database = {
         query: (text: string, parameters?: unknown[]) => pool.query(text, parameters),
@@ -2993,6 +3016,33 @@ describe('Database Integration', () => {
       const second = await new NotificationService(repository).list(owner, '2', first.nextCursor!);
       expect(second.items.map((item) => item.title)).toEqual(['Reminder 0']);
       expect(second.hasMore).toBe(false);
+    });
+
+    it('returns every row created at one microsecond across page boundaries', async () => {
+      const repository = new NotificationRepository({
+        withTransaction: async <T>(operation: (client: Pool) => Promise<T>) => operation(pool),
+      } as unknown as DatabaseService);
+      const owner = '12000000-0000-4000-8000-000000000002';
+      await pool.query(
+        `INSERT INTO notification
+           (recipient_id, category, title, body, occurred_at, source, source_identity,
+            request_fingerprint, expires_at, created_at)
+         SELECT $1, 'REMINDER', 'Reminder ' || item, 'Safe copy', now(), 'TEST',
+                'same-instant:' || item, $2, now() + interval '30 days',
+                date_trunc('second', now()) - interval '1 minute' + interval '123456 microseconds'
+         FROM generate_series(1, 5) AS item`,
+        [owner, 'a'.repeat(64)],
+      );
+      const service = new NotificationService(repository);
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await service.list(owner, '2', cursor);
+        seen.push(...page.items.map((item) => item.title));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+
+      expect(seen.sort()).toEqual([1, 2, 3, 4, 5].map((item) => `Reminder ${String(item)}`));
     });
 
     it('keeps one exact read time under races, enforces ownership, and excludes expired/deleted rows', async () => {

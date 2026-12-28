@@ -11,6 +11,7 @@ import {
   UnknownPushProviderOutcomeError,
 } from '../push-delivery/expo-push.provider.js';
 import { PUSH_CHANNEL_ID, PUSH_SOUND } from '../push-delivery/push-copy.js';
+import { PushDeviceRepository } from '../push-delivery/push-device.repository.js';
 import { PushDeviceService } from '../push-delivery/push-device.service.js';
 import { PushDeliveryWorker } from '../push-delivery/push-delivery.worker.js';
 import { PushTokenCrypto } from '../push-delivery/push-token.crypto.js';
@@ -40,6 +41,32 @@ describe('native push delivery', () => {
     expect(crypto.decrypt(first.ciphertext, first.iv, first.authTag)).toBe(
       'ExponentPushToken[test-device-token]',
     );
+  });
+
+  it('checks every content group in each push query, including removal and achievement notices', async () => {
+    const statements: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      statements.push(sql);
+      return { rows: [], rowCount: 0 };
+    });
+    const repository = new PushDeviceRepository({
+      query,
+      withTransaction: (work: (client: unknown) => unknown) => work({ query }),
+    } as never);
+
+    await repository.materializeCandidates(10);
+    await repository.settleIneligible();
+    await repository.claim(10);
+    await repository.isDeliverable('attempt');
+
+    const groupChecks = statements.filter((sql) => sql.includes('p.group_'));
+    expect(groupChecks).toHaveLength(4);
+    for (const sql of groupChecks) {
+      expect(sql).toMatch(
+        /'COMMUNITY_POST_REMOVED'[^)]*\) THEN p\.group_community_interaction_enabled/,
+      );
+      expect(sql).toMatch(/'ACHIEVEMENT_EARNED'[^)]*\) THEN p\.group_streak_milestone_enabled/);
+    }
   });
 
   it('registers against the authenticated owner and never returns the provider token', async () => {

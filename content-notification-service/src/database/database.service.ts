@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 
 import { CONFIGURATION_TOKEN } from '../application.tokens.js';
@@ -19,6 +19,7 @@ export interface ReadinessProbe {
 
 @Injectable()
 export class DatabaseService implements ReadinessProbe, OnModuleDestroy {
+  private readonly logger = new Logger(DatabaseService.name);
   private readonly pool: Pool;
 
   constructor(
@@ -30,6 +31,10 @@ export class DatabaseService implements ReadinessProbe, OnModuleDestroy {
       max: configuration.DB_POOL_MAX,
       idleTimeoutMillis: configuration.DB_IDLE_TIMEOUT_MS,
       connectionTimeoutMillis: configuration.DB_CONNECT_TIMEOUT_MS,
+    });
+    // pg emits idle-client failures here; without a listener Node ends the process.
+    this.pool.on('error', (error) => {
+      this.logger.error(`Idle PostgreSQL connection failed (${error.name})`);
     });
   }
 

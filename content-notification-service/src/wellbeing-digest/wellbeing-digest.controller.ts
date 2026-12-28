@@ -4,6 +4,8 @@ import type { Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 import {
   NOTIFICATION_PREFERENCE_SERVICE_TOKEN,
   WELLBEING_DIGEST_SERVICE_TOKEN,
@@ -13,7 +15,8 @@ import type { WellbeingDigestService } from './wellbeing-digest.service.js';
 import type { WellbeingDigestPreview } from './wellbeing-digest.types.js';
 
 @Controller('api/v1/wellbeing-digest')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('USER')
 export class WellbeingDigestController {
   constructor(
     @Inject(NOTIFICATION_PREFERENCE_SERVICE_TOKEN)

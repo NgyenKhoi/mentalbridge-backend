@@ -22,6 +22,7 @@ export function overviewPreferences(): NotificationPreferences {
       resourceSystem: true,
       communityInteraction: true,
     },
+    dailyReminderTime: '20:00',
     quietHours: { enabled: false, start: '22:00', end: '07:00', timeZone: 'Asia/Ho_Chi_Minh' },
     email: {
       cadence: 'DAILY_DIGEST',

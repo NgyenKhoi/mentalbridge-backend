@@ -112,10 +112,9 @@ the descriptors, implement those routes and reauthorize in Community before
 enabling the end-user journey. A pending request/invitation never grants history.
 This slice makes no browser/mobile `ui-ready` claim.
 
-`community-push-v1.schema.json` and `communityPushPayload` define only the generic
-Vietnamese body plus opaque notification ID. MB-675 now supplies backend device
-registration and provider submission; mobile permission prompts and safe-link
-handling remain MB-679 client work. Appointment chat, message retraction and
+MB-675 supplies backend device registration and provider submission; mobile
+permission prompts and safe-link handling remain MB-679 client work. Appointment
+chat, message retraction and
 per-user conversation deletion remain independent.
 
 Roll out migrations, the authorization provider, then compatible consumers;
@@ -224,6 +223,12 @@ does not claim physical display. Disable the worker before rolling back; additiv
 registration and attempt evidence remains intact. CI uses a mocked provider and
 does not constitute staging or real-device delivery evidence.
 
+Administrator actions on resources and the safety directory are relayed from the
+admin audit outbox whenever `KAFKA_BOOTSTRAP_SERVERS` is set.
+`CONTENT_ADMIN_AUDIT_TOPIC` overrides the topic (default
+`mentalbridge.admin.audit-event.v1`) and must match Identity's
+`IDENTITY_AUDIT_INGESTION_TOPIC`.
+
 MB-677 reuses Consultation's approved appointment status v2 event and current
 notification-eligibility read to materialize one native appointment reminder
 fact at the existing exact 60-minute target. The current preference, quiet
@@ -307,7 +312,9 @@ only `content-notification`. Leave this option unset when TLS 1.3 works. The
 remote database URL must still require TLS; this setting does not permit a
 plaintext connection.
 
-For live local E2E, set `E2E_TEST_MODE=true` and a random `E2E_TEST_SECRET`.
+For live local E2E, set `E2E_TEST_MODE=true` and a random `E2E_TEST_SECRET` of at
+least 16 characters. Any other mode value than `true` or `false` stops startup, and
+an empty secret keeps the switch closed.
 The Playwright harness can then toggle the service itself:
 
 ```powershell
