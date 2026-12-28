@@ -53,6 +53,7 @@ export class PresenceService {
     try {
       return await this.redis.execute(async (client) => {
         const storedAccountId = await client.get(this.socketKey(socketId));
+        if (storedAccountId === null) return this.register(accountId, socketId);
         if (storedAccountId !== accountId) return 'degraded';
         await client
           .multi()
