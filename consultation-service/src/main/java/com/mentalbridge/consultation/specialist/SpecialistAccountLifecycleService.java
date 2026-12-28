@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
+import com.mentalbridge.consultation.appointment.AppointmentTransitions;
 import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
@@ -25,17 +25,17 @@ public class SpecialistAccountLifecycleService {
 	private final SpecialistProfileStatusHistoryRepository history;
 	private final SpecialistSuspensionEffects suspensionEffects;
 	private final JdbcClient jdbc;
-	private final AppointmentStatusOutbox outbox;
+	private final AppointmentTransitions transitions;
 
 	public SpecialistAccountLifecycleService(SpecialistProfileRepository profiles,
 			SpecialistProfileStatusHistoryRepository history,
 			SpecialistSuspensionEffects suspensionEffects,
-			JdbcClient jdbc, AppointmentStatusOutbox outbox) {
+			JdbcClient jdbc, AppointmentTransitions transitions) {
 		this.profiles = profiles;
 		this.history = history;
 		this.suspensionEffects = suspensionEffects;
 		this.jdbc = jdbc;
-		this.outbox = outbox;
+		this.transitions = transitions;
 	}
 
 	@Transactional
@@ -111,13 +111,7 @@ public class SpecialistAccountLifecycleService {
 	}
 
 	private void cancelAndReleaseUserAppointment(UserAppointmentHold appt, UUID userId, Instant now) {
-		var cancelled = jdbc.sql("""
-				update appointment set status='CANCELLED', cancellation_reason='USER_CANCELLED',
-				cancelled_at=:now, cancelled_by=:userId, cancellation_credit_outcome='RELEASED',
-				updated_at=:now, version=version+1
-				where id=:appointmentId and status in ('REQUESTED', 'CONFIRMED')
-				""").param("now", databaseInstant(now)).param("userId", userId)
-				.param("appointmentId", appt.id()).update();
+		var cancelled = transitions.cancelForDisabledUser(appt.id(), userId, now);
 		if (cancelled != 1) throw consistencyConflict();
 
 		var released = jdbc.sql("""
@@ -141,14 +135,8 @@ public class SpecialistAccountLifecycleService {
 				.param("accountId", userId).param("appointmentId", appt.id())
 				.param("key", "user-suspension:" + appt.id()).param("now", databaseInstant(now)).update();
 
-		jdbc.sql("""
-				insert into appointment_status_history (
-				    id, appointment_id, from_status, to_status, changed_by, reason, changed_at, credit_outcome
-				) values (:id, :appointmentId, :fromStatus, 'CANCELLED', :changedBy, 'USER_CANCELLED', :now, 'RELEASED')
-				""").param("id", UUID.randomUUID()).param("appointmentId", appt.id())
-				.param("fromStatus", appt.status()).param("changedBy", SYSTEM_ACTOR_ID)
-				.param("now", databaseInstant(now)).update();
-		outbox.record(appt.id(), UUID.randomUUID(), now);
+		transitions.recorded(appt.id(), appt.status(), "CANCELLED", SYSTEM_ACTOR_ID, "USER_CANCELLED", null,
+				"RELEASED", now);
 	}
 
 	private ApiException consistencyConflict() {

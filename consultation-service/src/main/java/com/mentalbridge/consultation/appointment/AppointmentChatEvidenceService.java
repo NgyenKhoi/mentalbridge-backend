@@ -24,10 +24,12 @@ public class AppointmentChatEvidenceService {
 
 	private final JdbcClient jdbc;
 	private final Clock clock;
+	private final AppointmentTransitions transitions;
 
-	public AppointmentChatEvidenceService(JdbcClient jdbc, Clock clock) {
+	public AppointmentChatEvidenceService(JdbcClient jdbc, Clock clock, AppointmentTransitions transitions) {
 		this.jdbc = jdbc;
 		this.clock = clock;
+		this.transitions = transitions;
 	}
 
 	@Transactional
@@ -73,7 +75,7 @@ public class AppointmentChatEvidenceService {
 		}
 		if (request.type() != ChatEvidenceRequest.Type.CHECK_IN && appointment.status().equals("CONFIRMED")
 				&& receivedAt.isBefore(appointment.end())) {
-			startSession(appointmentId, receivedAt);
+			transitions.startChatSession(appointmentId, receivedAt);
 		}
 		return response(request, true, false, "EVIDENCE_ACCEPTED", receivedAt);
 	}
@@ -129,21 +131,6 @@ public class AppointmentChatEvidenceService {
 		var start = request.intervalStartedAt();
 		return start != null && request.messageId() == null && start.isBefore(request.occurredAt())
 				&& Duration.between(start, request.occurredAt()).compareTo(MAX_PRESENCE_INTERVAL) <= 0;
-	}
-
-	private void startSession(UUID appointmentId, Instant now) {
-		jdbc.sql("""
-				update appointment set status='IN_PROGRESS', updated_at=:now, version=version+1
-				where id=:id and status='CONFIRMED'
-				""").param("now", databaseInstant(now)).param("id", appointmentId).update();
-		jdbc.sql("""
-				insert into appointment_status_history (
-				    id, appointment_id, from_status, to_status, changed_by, reason, idempotency_key, changed_at
-				) values (:eventId, :id, 'CONFIRMED', 'IN_PROGRESS', null,
-				          'SESSION_ACTIVITY_OBSERVED', :key, :now)
-				on conflict (appointment_id, idempotency_key) where idempotency_key is not null do nothing
-				""").param("eventId", UUID.randomUUID()).param("id", appointmentId)
-				.param("key", "session-start:" + appointmentId).param("now", databaseInstant(now)).update();
 	}
 
 	private void markEvidenceFailure(UUID appointmentId, Instant now) {

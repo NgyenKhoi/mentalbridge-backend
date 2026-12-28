@@ -41,18 +41,18 @@ public class AppointmentService {
 	private final SpecialistProfileService profiles;
 	private final AvailabilityProperties availability;
 	private final Clock clock;
-	private final AppointmentStatusOutbox outbox;
+	private final AppointmentTransitions transitions;
 	private final CommercialAccountLock accountLock;
 
 	public AppointmentService(JdbcClient jdbc, ServiceCreditService credits, SpecialistProfileService profiles,
-			AvailabilityProperties availability, Clock clock, AppointmentStatusOutbox outbox,
+			AvailabilityProperties availability, Clock clock, AppointmentTransitions transitions,
 			CommercialAccountLock accountLock) {
 		this.jdbc = jdbc;
 		this.credits = credits;
 		this.profiles = profiles;
 		this.availability = availability;
 		this.clock = clock;
-		this.outbox = outbox;
+		this.transitions = transitions;
 		this.accountLock = accountLock;
 	}
 
@@ -133,9 +133,8 @@ public class AppointmentService {
 					.param("replacesAppointmentId", replacesAppointmentId)
 					.param("originatingPlanActionId", effectiveOriginatingPlanActionId).update();
 			credits.transition(userId, credit, appointmentId, CreditEventType.HELD, "appointment-hold:" + appointmentId);
-			insertHistory(appointmentId, null, "REQUESTED", userId, "APPOINTMENT_REQUESTED",
+			transitions.recorded(appointmentId, null, "REQUESTED", userId, "APPOINTMENT_REQUESTED",
 					"request:" + appointmentId, null, now);
-			outbox.record(appointmentId, UUID.randomUUID(), now);
 		}
 		catch (DataIntegrityViolationException exception) {
 			throw conflict("APPOINTMENT_SLOT_UNAVAILABLE", "The slot or credit is already held");
@@ -179,20 +178,12 @@ public class AppointmentService {
 			throw conflict("APPOINTMENT_CHANGE_WINDOW_CLOSED", "The appointment has already started");
 		}
 		var outcome = cancellationOutcome(appointment.status(), appointment.scheduledStartAt(), now);
-		jdbc.sql("""
-				update appointment
-				set status='CANCELLED', cancelled_at=:now, cancelled_by=:userId,
-				    cancellation_reason=:reason, cancellation_credit_outcome=:outcome,
-				    updated_at=:now, version=version+1
-				where id=:id and version=:version
-				""").param("now", database(now)).param("userId", userId).param("reason", USER_CANCELLED)
-				.param("outcome", outcome).param("id", appointmentId).param("version", appointment.version()).update();
+		transitions.cancelByUser(appointmentId, appointment.version(), userId, USER_CANCELLED, outcome, now);
 		credits.transition(userId, appointment.creditId(), appointmentId,
 				outcome.equals(RELEASED) ? CreditEventType.RELEASED : CreditEventType.FORFEITED,
 				"appointment-cancel:" + appointmentId);
-		insertHistory(appointmentId, appointment.status(), "CANCELLED", userId, USER_CANCELLED,
+		transitions.recorded(appointmentId, appointment.status(), "CANCELLED", userId, USER_CANCELLED,
 				idempotencyKey, outcome, now);
-		outbox.record(appointmentId, UUID.randomUUID(), now);
 		return findById(userId, appointmentId);
 	}
 
@@ -403,34 +394,13 @@ public class AppointmentService {
 
 	private void cancelForReplacement(UUID userId, Replacement replacement, UUID replacementAppointmentId,
 			String outcome, Instant now) {
-		jdbc.sql("""
-				update appointment
-				set status='CANCELLED', cancelled_at=:now, cancelled_by=:userId,
-				    cancellation_reason=:reason, cancellation_credit_outcome=:outcome,
-				    updated_at=:now, version=version+1
-				where id=:id and version=:version
-				""").param("now", database(now)).param("userId", userId).param("reason", USER_RESCHEDULED)
-				.param("outcome", outcome).param("id", replacement.appointmentId())
-				.param("version", replacement.version()).update();
+		transitions.cancelByUser(replacement.appointmentId(), replacement.version(), userId, USER_RESCHEDULED,
+				outcome, now);
 		credits.transition(userId, replacement.creditId(), replacement.appointmentId(),
 				outcome.equals(FORFEITED) ? CreditEventType.FORFEITED : CreditEventType.RELEASED,
 				"reschedule-settle:" + replacementAppointmentId);
-		insertHistory(replacement.appointmentId(), replacement.status(), "CANCELLED", userId,
+		transitions.recorded(replacement.appointmentId(), replacement.status(), "CANCELLED", userId,
 				USER_RESCHEDULED, "reschedule:" + replacementAppointmentId, outcome, now);
-		outbox.record(replacement.appointmentId(), UUID.randomUUID(), now);
-	}
-
-	private void insertHistory(UUID appointmentId, String fromStatus, String toStatus, UUID actor, String reason,
-			String idempotencyKey, String creditOutcome, Instant now) {
-		jdbc.sql("""
-				insert into appointment_status_history (
-				 id, appointment_id, from_status, to_status, changed_by, reason,
-				 idempotency_key, changed_at, credit_outcome
-				) values (:id, :appointmentId, :fromStatus, :toStatus, :actor, :reason, :key, :now, :creditOutcome)
-				""").param("id", UUID.randomUUID()).param("appointmentId", appointmentId)
-				.param("fromStatus", fromStatus).param("toStatus", toStatus).param("actor", actor)
-				.param("reason", reason).param("key", idempotencyKey).param("now", database(now))
-				.param("creditOutcome", creditOutcome).update();
 	}
 
 	private Instant earlier(Instant first, Instant second) { return first.isBefore(second) ? first : second; }

@@ -28,14 +28,14 @@ public class AppointmentDecisionService {
 	private final JdbcClient jdbc;
 	private final ServiceCreditService credits;
 	private final Clock clock;
-	private final AppointmentStatusOutbox outbox;
+	private final AppointmentTransitions transitions;
 
 	public AppointmentDecisionService(JdbcClient jdbc, ServiceCreditService credits, Clock clock,
-			AppointmentStatusOutbox outbox) {
+			AppointmentTransitions transitions) {
 		this.jdbc = jdbc;
 		this.credits = credits;
 		this.clock = clock;
-		this.outbox = outbox;
+		this.transitions = transitions;
 	}
 
 	@Transactional(readOnly = true)
@@ -88,16 +88,11 @@ public class AppointmentDecisionService {
 		var now = clock.instant();
 		if (appointment.deadline().isAfter(now)) return false;
 		assertHeld(appointment);
-		jdbc.sql("""
-				update appointment set status='EXPIRED', decided_at=:now, decision_reason=:reason,
-				updated_at=:now, version=version+1
-				where id=:id and status='REQUESTED' and version=:version
-				""").param("now", database(now)).param("reason", EXPIRED).param("id", appointment.id())
-				.param("version", appointment.version()).update();
+		transitions.expire(appointment.id(), appointment.version(), EXPIRED, now);
 		credits.transition(appointment.userId(), appointment.creditId(), appointment.id(), CreditEventType.RELEASED,
 				"appointment-expiry:" + appointment.id());
-		insertHistory(appointment, null, "EXPIRED", EXPIRED, "appointment-expiry:" + appointment.id(), now);
-		outbox.record(appointment.id(), UUID.randomUUID(), now);
+		transitions.recorded(appointment.id(), appointment.status(), "EXPIRED", null, EXPIRED,
+				"appointment-expiry:" + appointment.id(), null, now);
 		return true;
 	}
 
@@ -124,18 +119,13 @@ public class AppointmentDecisionService {
 			throw conflict("APPOINTMENT_DECISION_DEADLINE_PASSED", "The appointment decision deadline has passed");
 		}
 		assertHeld(appointment);
-		jdbc.sql("""
-				update appointment set status=:status, decided_at=:now, decision_reason=:reason,
-				updated_at=:now, version=version+1
-				where id=:id and status='REQUESTED' and version=:version
-				""").param("status", nextStatus).param("now", database(now)).param("reason", reason)
-				.param("id", appointment.id()).param("version", appointment.version()).update();
+		transitions.decide(appointment.id(), appointment.version(), nextStatus, reason, now);
 		if (releaseCredit) {
 			credits.transition(appointment.userId(), appointment.creditId(), appointment.id(), CreditEventType.RELEASED,
 					"appointment-rejection:" + appointment.id());
 		}
-		insertHistory(appointment, specialistId, nextStatus, reason, idempotencyKey, now);
-		outbox.record(appointment.id(), UUID.randomUUID(), now);
+		transitions.recorded(appointment.id(), appointment.status(), nextStatus, specialistId, reason,
+				idempotencyKey, null, now);
 		return find(appointmentId, specialistId);
 	}
 
@@ -194,17 +184,6 @@ public class AppointmentDecisionService {
 		if (!appointment.creditState().equals("HELD") || !appointment.id().equals(appointment.creditAppointmentId())) {
 			throw conflict("APPOINTMENT_CREDIT_CONFLICT", "The appointment credit is not held consistently");
 		}
-	}
-
-	private void insertHistory(AppointmentHold appointment, UUID actor, String nextStatus, String reason,
-			String idempotencyKey, Instant now) {
-		jdbc.sql("""
-				insert into appointment_status_history (
-				 id, appointment_id, from_status, to_status, changed_by, reason, idempotency_key, changed_at
-				) values (:id, :appointmentId, :fromStatus, :toStatus, :changedBy, :reason, :key, :now)
-				""").param("id", UUID.randomUUID()).param("appointmentId", appointment.id())
-				.param("fromStatus", appointment.status()).param("toStatus", nextStatus).param("changedBy", actor)
-				.param("reason", reason).param("key", idempotencyKey).param("now", database(now)).update();
 	}
 
 	private OffsetDateTime database(Instant instant) {

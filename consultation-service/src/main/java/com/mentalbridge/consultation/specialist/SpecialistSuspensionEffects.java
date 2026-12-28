@@ -9,7 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
-import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
+import com.mentalbridge.consultation.appointment.AppointmentTransitions;
 import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
@@ -18,11 +18,11 @@ class SpecialistSuspensionEffects {
 	private static final String CANCELLATION_REASON = "SPECIALIST_SUSPENDED";
 
 	private final JdbcClient jdbc;
-	private final AppointmentStatusOutbox outbox;
+	private final AppointmentTransitions transitions;
 
-	SpecialistSuspensionEffects(JdbcClient jdbc, AppointmentStatusOutbox outbox) {
+	SpecialistSuspensionEffects(JdbcClient jdbc, AppointmentTransitions transitions) {
 		this.jdbc = jdbc;
-		this.outbox = outbox;
+		this.transitions = transitions;
 	}
 
 	Effects apply(UUID specialistAccountId, UUID adminAccountId, Instant now) {
@@ -45,14 +45,8 @@ class SpecialistSuspensionEffects {
 	}
 
 	private void cancelAndRelease(AppointmentHold appointment, UUID adminAccountId, Instant now) {
-		var cancelled = jdbc.sql("""
-				update appointment set status='CANCELLED', cancellation_reason=:reason,
-				cancelled_at=:now, cancelled_by=:cancelledBy, cancellation_credit_outcome='RELEASED',
-				updated_at=:now, version=version+1
-				where id=:appointmentId and status in ('REQUESTED', 'CONFIRMED')
-				""").param("reason", CANCELLATION_REASON).param("now", databaseInstant(now))
-				.param("cancelledBy", adminAccountId)
-				.param("appointmentId", appointment.id()).update();
+		var cancelled = transitions.cancelForSpecialistSuspension(appointment.id(), CANCELLATION_REASON,
+				adminAccountId, now);
 		if (cancelled != 1) throw consistencyConflict();
 
 		var released = jdbc.sql("""
@@ -76,14 +70,8 @@ class SpecialistSuspensionEffects {
 				.param("accountId", appointment.userId()).param("appointmentId", appointment.id())
 				.param("key", "specialist-suspension:" + appointment.id()).param("now", databaseInstant(now)).update();
 
-		jdbc.sql("""
-				insert into appointment_status_history (
-				    id, appointment_id, from_status, to_status, changed_by, reason, changed_at, credit_outcome
-				) values (:id, :appointmentId, :fromStatus, 'CANCELLED', :changedBy, :reason, :now, 'RELEASED')
-				""").param("id", UUID.randomUUID()).param("appointmentId", appointment.id())
-				.param("fromStatus", appointment.status()).param("changedBy", adminAccountId)
-				.param("reason", CANCELLATION_REASON).param("now", databaseInstant(now)).update();
-		outbox.record(appointment.id(), UUID.randomUUID(), now);
+		transitions.recorded(appointment.id(), appointment.status(), "CANCELLED", adminAccountId,
+				CANCELLATION_REASON, null, "RELEASED", now);
 	}
 
 	private ApiException consistencyConflict() {
