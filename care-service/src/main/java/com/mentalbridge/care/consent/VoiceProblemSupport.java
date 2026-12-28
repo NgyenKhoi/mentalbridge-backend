@@ -13,9 +13,11 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mentalbridge.care.shared.AccountStatusProblems;
 
 @Component
-public class VoiceProblemSupport implements AuthenticationEntryPoint, AccessDeniedHandler {
+public class VoiceProblemSupport implements AuthenticationEntryPoint, AccessDeniedHandler,
+		AccountStatusProblems {
 	private final ObjectMapper mapper;
 
 	public VoiceProblemSupport(ObjectMapper mapper) { this.mapper = mapper; }
@@ -30,6 +32,18 @@ public class VoiceProblemSupport implements AuthenticationEntryPoint, AccessDeni
 	public void handle(HttpServletRequest request, HttpServletResponse response,
 			org.springframework.security.access.AccessDeniedException exception) throws IOException {
 		write(request, response, 403, "FORBIDDEN", "A USER account is required");
+	}
+
+	@Override
+	public void invalidToken(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		response.setHeader("WWW-Authenticate", "Bearer error=\"invalid_token\"");
+		write(request, response, 401, "UNAUTHENTICATED", "The access token is no longer valid");
+	}
+
+	@Override
+	public void authenticationDependencyUnavailable(HttpServletRequest request, HttpServletResponse response)
+			throws IOException {
+		write(request, response, 503, "CONSENT_UNAVAILABLE", "Current consent is unavailable");
 	}
 
 	private void write(HttpServletRequest request, HttpServletResponse response, int status, String code, String title)

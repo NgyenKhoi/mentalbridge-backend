@@ -12,7 +12,7 @@ import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import com.mentalbridge.care.shared.SecurityProblemSupport;
+import com.mentalbridge.care.shared.AccountStatusProblems;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -21,10 +21,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 final class AccountStatusEnforcementFilter extends OncePerRequestFilter {
 	private final IdentityAccountStatusVerifier verifier;
-	private final SecurityProblemSupport problems;
+	private final AccountStatusProblems problems;
 	private final List<PathPattern> publicEndpoints;
 
-	AccountStatusEnforcementFilter(IdentityAccountStatusVerifier verifier, SecurityProblemSupport problems,
+	AccountStatusEnforcementFilter(IdentityAccountStatusVerifier verifier, AccountStatusProblems problems,
 			String... publicPaths) {
 		this.verifier = verifier;
 		this.problems = problems;

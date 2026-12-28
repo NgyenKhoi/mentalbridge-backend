@@ -30,6 +30,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.care.CareTestProperties;
 import com.mentalbridge.care.configuration.CareJwtProperties;
+import com.mentalbridge.care.configuration.IdentityAccountStatusProperties;
+import com.mentalbridge.care.configuration.IdentityAccountStatusVerifier;
 import com.mentalbridge.care.configuration.SecurityConfiguration;
 import com.mentalbridge.care.configuration.VoiceConsentSecurityConfiguration;
 import com.mentalbridge.care.shared.SecurityProblemSupport;
@@ -56,11 +58,39 @@ class VoiceConsentControllerTests extends CareTestProperties {
 					.andExpect(header().string("Cache-Control", "no-store")).andReturn();
 			assertProblem(missing.getResponse().getContentAsString(), "UNAUTHENTICATED");
 			for (var role : java.util.List.of("ROLE_SPECIALIST", "ROLE_ADMIN")) {
-				var forbidden = mvc.perform(get(path).with(jwt().authorities(new SimpleGrantedAuthority(role))))
+				var forbidden = mvc.perform(get(path).with(jwt()
+						.jwt(token -> token.subject(UUID.randomUUID().toString()))
+						.authorities(new SimpleGrantedAuthority(role))))
 						.andExpect(status().isForbidden()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
 				assertProblem(forbidden.getResponse().getContentAsString(), "FORBIDDEN");
 			}
 		}
+		verifyNoInteractions(service);
+	}
+
+	@Test
+	void inactiveAccountCannotReadOrDecideVoiceConsent() throws Exception {
+		when(accountStatusVerifier.isActive(any(), any())).thenReturn(false);
+		for (var request : java.util.List.of(get(PATH), get("/api/v1/ai-voice-processing-disclosure"),
+				post(PATH).header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"consentVersion\":\"ai-voice-processing-capstone-v3\",\"granted\":true}"))) {
+			var result = mvc.perform(request.with(user(UUID.randomUUID()))).andExpect(status().isUnauthorized())
+					.andExpect(header().string("Cache-Control", "no-store"))
+					.andExpect(header().string("WWW-Authenticate", "Bearer error=\"invalid_token\"")).andReturn();
+			assertProblem(result.getResponse().getContentAsString(), "UNAUTHENTICATED");
+		}
+		verifyNoInteractions(service);
+	}
+
+	@Test
+	void unavailableAccountStatusFailsClosedWithTheVoiceProblem() throws Exception {
+		when(accountStatusVerifier.isActive(any(), any()))
+				.thenAnswer(invocation -> new IdentityAccountStatusVerifier(null, new IdentityAccountStatusProperties(
+						"http://identity", "", java.time.Duration.ofMillis(250), java.time.Duration.ofMillis(750)))
+						.isActive(invocation.getArgument(0), invocation.getArgument(1)));
+		var result = mvc.perform(get(PATH).with(user(UUID.randomUUID()))).andExpect(status().isServiceUnavailable())
+				.andExpect(header().string("Cache-Control", "no-store")).andReturn();
+		assertProblem(result.getResponse().getContentAsString(), "CONSENT_UNAVAILABLE");
 		verifyNoInteractions(service);
 	}
 
@@ -91,6 +121,7 @@ class VoiceConsentControllerTests extends CareTestProperties {
 			assertProblem(result.getResponse().getContentAsString(), "INVALID_REQUEST");
 		}
 		verify(service).authorize(owner, session);
+		verifyNoInteractions(accountStatusVerifier);
 	}
 
 	@Test
