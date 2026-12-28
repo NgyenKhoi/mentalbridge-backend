@@ -20,6 +20,7 @@ import {
   type EmotionCheckInDocument,
   type EmotionCheckInRepository,
 } from "./emotion-check-in.js";
+import { calculateEmotionStreak } from "./emotion-progress.js";
 
 class MemoryRepository implements EmotionCheckInRepository {
   readonly documents: EmotionCheckInDocument[] = [];
@@ -238,6 +239,35 @@ const seedCheckIn = (
     purgeAfter: null,
   });
 };
+
+void test("calculates current and longest factual streaks without double-counting a local day", () => {
+  assert.deepEqual(
+    calculateEmotionStreak(
+      ["2026-09-20", "2026-09-20", "2026-09-22", "2026-09-23", "2026-09-24"],
+      "2026-09-24",
+    ),
+    { completedToday: true, currentStreak: 3, longestStreak: 3 },
+  );
+});
+
+void test("keeps yesterday's streak current while today is still open and resets after a missing completed day", () => {
+  assert.deepEqual(
+    calculateEmotionStreak(["2026-09-22", "2026-09-23"], "2026-09-24"),
+    {
+      completedToday: false,
+      currentStreak: 2,
+      longestStreak: 2,
+    },
+  );
+  assert.deepEqual(
+    calculateEmotionStreak(["2026-09-21", "2026-09-22"], "2026-09-24"),
+    {
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 2,
+    },
+  );
+});
 
 void test("completion evidence is a read-only content-free owner fact without decryption or AI consent", async () => {
   const { repository, crypto, service } = subject({

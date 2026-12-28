@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   NotificationActivityService,
   factualAchievementActivity,
-  factualStreak,
   type NotificationActivityRepository,
 } from "./notification-activity.js";
 
@@ -62,29 +61,6 @@ void test("distinct-day unlocks follow record instants rather than backdated loc
     result.distinctDayMilestones?.[0]?.reachedAt,
     "2026-09-12T02:00:00.000Z",
   );
-});
-
-void test("calculates current and longest factual streaks without double-counting a local day", () => {
-  assert.deepEqual(
-    factualStreak(
-      ["2026-09-20", "2026-09-20", "2026-09-22", "2026-09-23", "2026-09-24"],
-      "2026-09-24",
-    ),
-    { completedToday: true, currentStreak: 3, longestStreak: 3 },
-  );
-});
-
-void test("keeps yesterday's streak current while today is still open and resets after a missing completed day", () => {
-  assert.deepEqual(factualStreak(["2026-09-22", "2026-09-23"], "2026-09-24"), {
-    completedToday: false,
-    currentStreak: 2,
-    longestStreak: 2,
-  });
-  assert.deepEqual(factualStreak(["2026-09-21", "2026-09-22"], "2026-09-24"), {
-    completedToday: false,
-    currentStreak: 0,
-    longestStreak: 2,
-  });
 });
 
 void test("derives bounded achievement facts once per local day with stable unlock instants", () => {
