@@ -430,6 +430,107 @@ describe('native push delivery', () => {
     });
   });
 
+  describe('worker failure classification', () => {
+    const runTwoClaims = async (
+      overrides: Record<string, unknown>,
+      send: () => Promise<string> = async () => 'ticket-1',
+    ) => {
+      const encrypted = new PushTokenCrypto(encryptionKey).encrypt(
+        'ExponentPushToken[test-device-token]',
+      );
+      const claim = (id: string) => ({
+        id,
+        deviceId: 'device-1',
+        tokenCiphertext: encrypted.ciphertext,
+        tokenIv: encrypted.iv,
+        tokenAuthTag: encrypted.authTag,
+        title: 'MentalBridge',
+        body: 'Nội dung',
+        kind: 'APPOINTMENT',
+        ownerId: '10000000-0000-4000-8000-000000000001',
+        notificationId: '30000000-0000-4000-8000-000000000003',
+        actionType: null,
+        actionTargetId: null,
+        attemptCount: 1,
+        appointmentReminder: null,
+      });
+      const repository = {
+        materializeCandidates: vi.fn(async () => 0),
+        settleIneligible: vi.fn(),
+        claim: vi.fn(async () => [claim('attempt-1'), claim('attempt-2')]),
+        isDeliverable: vi.fn(async () => true),
+        suppressClaim: vi.fn(),
+        accepted: vi.fn(async () => undefined),
+        failed: vi.fn(async () => undefined),
+        unknown: vi.fn(async () => undefined),
+        claimReceipts: vi.fn(async () => []),
+        ...overrides,
+      };
+      const provider = { send: vi.fn(send), getReceipts: vi.fn() };
+      await new PushDeliveryWorker(
+        {
+          ...configuration,
+          CONTENT_PUSH_DELIVERY_BATCH_SIZE: 10,
+          CONTENT_PUSH_RECEIPT_INITIAL_DELAY_SECONDS: 900,
+        } as ServiceConfiguration,
+        repository as never,
+        provider,
+        { runDue: vi.fn(), authorizeClaim: vi.fn(async () => ({ outcome: 'SEND' })) } as never,
+        sendGate,
+      ).runOnce();
+      return { repository, provider };
+    };
+
+    it('retries a claim whose gate query failed before the provider was called', async () => {
+      const { repository, provider } = await runTwoClaims({
+        isDeliverable: vi
+          .fn(async () => true)
+          .mockRejectedValueOnce(new Error('connection terminated')),
+      });
+
+      expect(repository.failed.mock.calls).toEqual([['attempt-1', 'WORKER_INTERNAL_ERROR', true]]);
+      expect(provider.send).toHaveBeenCalledOnce();
+      expect(repository.accepted).toHaveBeenCalledWith('attempt-2', 'ticket-1', 900);
+    });
+
+    it('records an unknown outcome when the accepted ticket cannot be stored', async () => {
+      const { repository } = await runTwoClaims({
+        accepted: vi
+          .fn(async () => undefined)
+          .mockRejectedValueOnce(new Error('connection terminated')),
+      });
+
+      expect(repository.unknown.mock.calls).toEqual([['attempt-1', 'PROVIDER_OUTCOME_UNKNOWN']]);
+      expect(repository.failed).not.toHaveBeenCalled();
+      expect(repository.accepted).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a definitive provider rejection terminal', async () => {
+      const { repository } = await runTwoClaims({}, async () => {
+        throw new Error('EXPO_400');
+      });
+
+      expect(repository.failed.mock.calls).toEqual([
+        ['attempt-1', 'PROVIDER_REJECTED', false],
+        ['attempt-2', 'PROVIDER_REJECTED', false],
+      ]);
+    });
+
+    it('processes the next claim when settling the failed one also fails', async () => {
+      const { repository } = await runTwoClaims({
+        isDeliverable: vi
+          .fn(async () => true)
+          .mockRejectedValueOnce(new Error('connection terminated')),
+        failed: vi.fn(async () => {
+          throw new Error('connection terminated');
+        }),
+      });
+
+      expect(repository.accepted).toHaveBeenCalledWith('attempt-2', 'ticket-1', 900);
+      expect(repository.claimReceipts).toHaveBeenCalledOnce();
+    });
+  });
+
   it('invalidates a device when Expo reports DeviceNotRegistered in a receipt', async () => {
     const repository = {
       materializeCandidates: vi.fn(async () => 0),
