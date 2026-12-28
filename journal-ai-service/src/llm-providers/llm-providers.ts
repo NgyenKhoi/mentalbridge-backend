@@ -377,6 +377,7 @@ abstract class HttpLlmProvider {
     }
   }
 
+  // shortcut: usage is lost with the body, so callers charge their estimate for this attempt too; upgrade if providers report usage in headers.
   protected async readJson(response: Response): Promise<unknown> {
     try {
       return await response.json();
