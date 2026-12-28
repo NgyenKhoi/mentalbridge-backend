@@ -424,6 +424,9 @@ class CommunityModerationService {
 			var resulting = new Snapshot(prior.content(), prior.state(), prior.version(), prior.authorId(), prior.warning());
 			return new ActionOutcome(resulting, prior.state(), "COMMUNITY_ACCESS_RESTRICTED");
 		}
+		if (prior.state().equals("OWNER_DELETED") && request.action() != Action.RESTORE) {
+			return unchanged(prior, prior.state());
+		}
 		var nextState = switch (request.action()) {
 			case HIDE -> "MODERATION_HIDDEN";
 			case REMOVE -> "MODERATION_REMOVED";
