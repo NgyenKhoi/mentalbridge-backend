@@ -281,9 +281,9 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 		plan = plans.saveAndFlush(plan);
 		action.activate(now);
 		action = actions.saveAndFlush(action);
-		schedules.saveAndFlush(new SupportPlanActivityScheduleEntity(UUID.randomUUID(),
-				plan.id(), userId, 1, plan.version(), action, "support-plan-schedule-v3",
-				"DAILY", null, LocalTime.of(9, 0), "Asia/Ho_Chi_Minh", today, true, now));
+		schedules.saveAndFlush(SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
+				"support-plan-activity-schedule-v2", "DAILY", null, null, 5, LocalTime.of(9, 0), "Asia/Ho_Chi_Minh",
+				today, null, true, "ACTIVE", now));
 
 		var body = mvc.perform(get("/api/v2/support-plan-occurrences").with(user(userId))
 				.param("from", today.toString()).param("through", today.plusDays(1).toString()))
