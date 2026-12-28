@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
@@ -34,10 +35,11 @@ public class SubscriptionBillingService {
 	private final PayosPaymentWebhookService payos;
 	private final PaymentSettlementService settlement;
 	private final TransactionTemplate transactions;
+	private final ServiceCreditLedger credits;
 
 	public SubscriptionBillingService(JdbcClient jdbc, Clock clock, BillingProperties properties,
 			CollectPaymentGateway gateway, PayosPaymentWebhookService payos, PaymentSettlementService settlement,
-			PlatformTransactionManager transactionManager) {
+			PlatformTransactionManager transactionManager, ServiceCreditLedger credits) {
 		this.jdbc = jdbc;
 		this.clock = clock;
 		this.properties = properties;
@@ -45,6 +47,7 @@ public class SubscriptionBillingService {
 		this.payos = payos;
 		this.settlement = settlement;
 		this.transactions = new TransactionTemplate(transactionManager);
+		this.credits = credits;
 	}
 
 	@Transactional(readOnly = true)
@@ -314,10 +317,7 @@ public class SubscriptionBillingService {
 				where p.account_id=:userId and p.source_reference=:source and c.state='AVAILABLE'
 				""").param("upgradeId", upgradeId).param("userId", current.userId())
 				.param("source", current.id().toString()).update();
-		jdbc.sql("""
-				update service_credit c set state='UPGRADE_HELD', updated_at=:now, version=version+1
-				from subscription_upgrade_credit uc where uc.upgrade_id=:upgradeId and uc.credit_id=c.id
-				""").param("now", databaseInstant(now)).param("upgradeId", upgradeId).update();
+		credits.holdForUpgrade(upgradeId, now);
 		return payment;
 	}
 

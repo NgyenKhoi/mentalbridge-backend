@@ -29,6 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
 import com.mentalbridge.consultation.appointment.AppointmentTransitions;
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.shared.ApiException;
 
 class AccountLifecycleConsumerTests {
@@ -54,7 +55,7 @@ class AccountLifecycleConsumerTests {
 		outbox = mock(AppointmentStatusOutbox.class);
 		objectMapper = new ObjectMapper();
 		lifecycleService = new SpecialistAccountLifecycleService(profiles, history, suspensionEffects, jdbc,
-				new AppointmentTransitions(jdbc, outbox));
+				new AppointmentTransitions(jdbc, outbox), new ServiceCreditLedger(jdbc));
 		consumer = new AccountLifecycleConsumer(lifecycleService, objectMapper);
 		profileService = new SpecialistProfileService(profiles, history, suspensionEffects,
 				Clock.fixed(NOW, ZoneOffset.UTC), mock(ApprovedProfileVersionRepository.class),

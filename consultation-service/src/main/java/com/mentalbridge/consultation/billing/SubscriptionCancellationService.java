@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mentalbridge.consultation.appointment.AppointmentTransitions;
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
@@ -30,16 +31,18 @@ public class SubscriptionCancellationService {
 	private final JdbcClient jdbc;
 	private final Clock clock;
 	private final AppointmentTransitions transitions;
+	private final ServiceCreditLedger creditLedger;
 	private final CommercialAccountLock accountLock;
 	private final PayosPaymentWebhookService payos;
 	private final TransactionTemplate transactions;
 
 	public SubscriptionCancellationService(JdbcClient jdbc, Clock clock, AppointmentTransitions transitions,
-			CommercialAccountLock accountLock, PayosPaymentWebhookService payos,
+			ServiceCreditLedger creditLedger, CommercialAccountLock accountLock, PayosPaymentWebhookService payos,
 			PlatformTransactionManager transactionManager) {
 		this.jdbc = jdbc;
 		this.clock = clock;
 		this.transitions = transitions;
+		this.creditLedger = creditLedger;
 		this.accountLock = accountLock;
 		this.payos = payos;
 		this.transactions = new TransactionTemplate(transactionManager);
@@ -180,13 +183,9 @@ public class SubscriptionCancellationService {
 		for (var appointment : appointments) {
 			var cancelled = transitions.cancelForSubscription(appointment.id(), actorId, REASON, now);
 			if (cancelled != 1) throw consistencyConflict();
-			var revokedCredit = jdbc.sql("""
-					update service_credit set state='REVOKED', appointment_id=null, updated_at=:now, version=version+1
-					 where id=:id and state='HELD' and appointment_id=:appointmentId
-					""").param("now", database(now)).param("id", appointment.creditId())
-					.param("appointmentId", appointment.id()).update();
-			if (revokedCredit != 1) throw consistencyConflict();
-			revocationLedger(appointment.creditId(), actorId, appointment.id(), now);
+			if (!creditLedger.revokeHeld(appointment.creditId(), appointment.id(), actorId, now)) {
+				throw consistencyConflict();
+			}
 			transitions.recorded(appointment.id(), appointment.status(), "CANCELLED", actorId, REASON, null,
 					"REVOKED", now);
 		}
@@ -200,23 +199,9 @@ public class SubscriptionCancellationService {
 				 for update of c
 				""").param("actorId", actorId).param("source", subscriptionId.toString()).query(UUID.class).list();
 		for (var creditId : credits) {
-			var revoked = jdbc.sql("""
-					update service_credit set state='REVOKED', appointment_id=null, updated_at=:now, version=version+1
-					 where id=:id and state in ('AVAILABLE','UPGRADE_HELD')
-					""").param("now", database(now)).param("id", creditId).update();
-			if (revoked != 1) throw consistencyConflict();
-			revocationLedger(creditId, actorId, null, now);
+			if (!creditLedger.revokeUnused(creditId, actorId, now)) throw consistencyConflict();
 		}
 		return credits.size();
-	}
-
-	private void revocationLedger(UUID creditId, UUID actorId, UUID appointmentId, Instant now) {
-		jdbc.sql("""
-				insert into service_credit_ledger
-				 (id, credit_id, account_id, event_type, appointment_id, idempotency_key, occurred_at)
-				values (:id, :creditId, :actorId, 'REVOKED', null, :key, :now)
-				""").param("id", UUID.randomUUID()).param("creditId", creditId).param("actorId", actorId)
-				.param("key", "subscription-cancel:" + creditId).param("now", database(now)).update();
 	}
 
 	private void failPendingUpgrade(UUID subscriptionId, Instant now) {

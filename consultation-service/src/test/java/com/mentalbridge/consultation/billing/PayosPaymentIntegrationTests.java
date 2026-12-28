@@ -56,6 +56,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mentalbridge.consultation.ConsultationTestProperties;
 import com.mentalbridge.consultation.TestcontainersConfiguration;
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.credits.ServiceCreditService;
 import com.mentalbridge.consultation.shared.ApiException;
 
@@ -78,6 +79,7 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
     @Autowired ServiceCreditService credits;
     @Autowired BillingProperties properties;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired ServiceCreditLedger creditLedger;
     @MockitoSpyBean PayosCheckoutGateway gateway;
     @MockitoSpyBean PaymentSettlementService settlement;
     @MockitoSpyBean Clock clock;
@@ -731,7 +733,7 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
 
         var restartedWebhooks = new PayosPaymentWebhookService(jdbc, clock, gateway, settlement, transactionManager);
         var restartedBilling = new SubscriptionBillingService(jdbc, clock, properties, collectGateway,
-                restartedWebhooks, settlement, transactionManager);
+                restartedWebhooks, settlement, transactionManager, creditLedger);
         restartedBilling.expirePendingCheckouts();
         verify(gateway, times(0)).cancel(upgrade.orderCode());
         doReturn(Instant.now().plusSeconds(31)).when(clock).instant();

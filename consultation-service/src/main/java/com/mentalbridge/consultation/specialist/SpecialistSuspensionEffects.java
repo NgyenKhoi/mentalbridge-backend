@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import com.mentalbridge.consultation.appointment.AppointmentTransitions;
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
@@ -19,10 +20,12 @@ class SpecialistSuspensionEffects {
 
 	private final JdbcClient jdbc;
 	private final AppointmentTransitions transitions;
+	private final ServiceCreditLedger credits;
 
-	SpecialistSuspensionEffects(JdbcClient jdbc, AppointmentTransitions transitions) {
+	SpecialistSuspensionEffects(JdbcClient jdbc, AppointmentTransitions transitions, ServiceCreditLedger credits) {
 		this.jdbc = jdbc;
 		this.transitions = transitions;
+		this.credits = credits;
 	}
 
 	Effects apply(UUID specialistAccountId, UUID adminAccountId, Instant now) {
@@ -49,26 +52,8 @@ class SpecialistSuspensionEffects {
 				adminAccountId, now);
 		if (cancelled != 1) throw consistencyConflict();
 
-		var released = jdbc.sql("""
-				update service_credit credit set state='AVAILABLE', appointment_id=null,
-				updated_at=:now, version=version+1
-				where credit.id=:creditId and credit.state='HELD'
-				and credit.appointment_id=:appointmentId
-				and exists (
-				    select 1 from service_credit_period period
-				    where period.id=credit.period_id and period.account_id=:userId
-				)
-				""").param("now", databaseInstant(now)).param("creditId", appointment.creditId())
-				.param("appointmentId", appointment.id()).param("userId", appointment.userId()).update();
-		if (released != 1) throw consistencyConflict();
-
-		jdbc.sql("""
-				insert into service_credit_ledger (
-				    id, credit_id, account_id, event_type, appointment_id, idempotency_key, occurred_at
-				) values (:id, :creditId, :accountId, 'RELEASED', :appointmentId, :key, :now)
-				""").param("id", UUID.randomUUID()).param("creditId", appointment.creditId())
-				.param("accountId", appointment.userId()).param("appointmentId", appointment.id())
-				.param("key", "specialist-suspension:" + appointment.id()).param("now", databaseInstant(now)).update();
+		if (!credits.releaseHeld(appointment.creditId(), appointment.id(), appointment.userId(),
+				"specialist-suspension:" + appointment.id(), now)) throw consistencyConflict();
 
 		transitions.recorded(appointment.id(), appointment.status(), "CANCELLED", adminAccountId,
 				CANCELLATION_REASON, null, "RELEASED", now);

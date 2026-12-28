@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.consultation.appointment.AppointmentTransitions;
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
@@ -26,16 +27,18 @@ public class SpecialistAccountLifecycleService {
 	private final SpecialistSuspensionEffects suspensionEffects;
 	private final JdbcClient jdbc;
 	private final AppointmentTransitions transitions;
+	private final ServiceCreditLedger credits;
 
 	public SpecialistAccountLifecycleService(SpecialistProfileRepository profiles,
 			SpecialistProfileStatusHistoryRepository history,
 			SpecialistSuspensionEffects suspensionEffects,
-			JdbcClient jdbc, AppointmentTransitions transitions) {
+			JdbcClient jdbc, AppointmentTransitions transitions, ServiceCreditLedger credits) {
 		this.profiles = profiles;
 		this.history = history;
 		this.suspensionEffects = suspensionEffects;
 		this.jdbc = jdbc;
 		this.transitions = transitions;
+		this.credits = credits;
 	}
 
 	@Transactional
@@ -114,26 +117,9 @@ public class SpecialistAccountLifecycleService {
 		var cancelled = transitions.cancelForDisabledUser(appt.id(), userId, now);
 		if (cancelled != 1) throw consistencyConflict();
 
-		var released = jdbc.sql("""
-				update service_credit credit set state='AVAILABLE', appointment_id=null,
-				updated_at=:now, version=version+1
-				where credit.id=:creditId and credit.state='HELD'
-				and credit.appointment_id=:appointmentId
-				and exists (
-				    select 1 from service_credit_period period
-				    where period.id=credit.period_id and period.account_id=:userId
-				)
-				""").param("now", databaseInstant(now)).param("creditId", appt.creditId())
-				.param("appointmentId", appt.id()).param("userId", userId).update();
-		if (released != 1) throw consistencyConflict();
-
-		jdbc.sql("""
-				insert into service_credit_ledger (
-				    id, credit_id, account_id, event_type, appointment_id, idempotency_key, occurred_at
-				) values (:id, :creditId, :accountId, 'RELEASED', :appointmentId, :key, :now)
-				""").param("id", UUID.randomUUID()).param("creditId", appt.creditId())
-				.param("accountId", userId).param("appointmentId", appt.id())
-				.param("key", "user-suspension:" + appt.id()).param("now", databaseInstant(now)).update();
+		if (!credits.releaseHeld(appt.creditId(), appt.id(), userId, "user-suspension:" + appt.id(), now)) {
+			throw consistencyConflict();
+		}
 
 		transitions.recorded(appt.id(), appt.status(), "CANCELLED", SYSTEM_ACTOR_ID, "USER_CANCELLED", null,
 				"RELEASED", now);
