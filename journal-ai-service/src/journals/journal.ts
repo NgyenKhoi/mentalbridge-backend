@@ -115,6 +115,7 @@ export interface JournalStore {
     expectedRevision: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ): Promise<Entry | null>;
   tombstone(
@@ -461,6 +462,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
     expectedRevision: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ) {
     return (await this.entries()).findOneAndUpdate(
@@ -472,7 +474,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
         "commands.keyHash": { $ne: command.keyHash },
       },
       {
-        $set: { tags, updatedAt: command.recordedAt, analysisState: "stale" },
+        $set: { tags, updatedAt: command.recordedAt, analysisState },
         $inc: { currentRevision: 1 },
         $push: {
           revisions: revision,
@@ -833,19 +835,22 @@ export class JournalService {
       contentHash: this.encryption.contentHash(text),
       analysisInvalidatedAt: now,
     };
+    const analysisState =
+      entry.analysisState === "not_requested" ? "not_requested" : "stale";
     const updated = await this.store.revise(
       ownerAccountId,
       id,
       expectedRevision,
       revision,
       tags,
+      analysisState,
       {
         ...command,
         response: {
           kind: "entry",
           revision: nextRevision,
           tags,
-          analysisState: "stale",
+          analysisState,
         },
       },
     );

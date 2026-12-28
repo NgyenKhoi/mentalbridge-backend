@@ -114,7 +114,8 @@ Rules:
 - Command records are retained for the journal document's lifetime, including its tombstone. A journal entry has at most one create, 199 revisions, and one delete command because revision history is capped at 200, so the validator bounds `commands` to 201 without evicting replay keys. The owner plus command-key index makes replay unique within the authenticated owner boundary.
 - User authorization uses the verified JWT subject matched to `ownerAccountId`; specialist access additionally checks the current Care grant and selected journal ID.
 - Cursor fields are persisted sort-key snapshots for deterministic bounded pagination and use `entryId` as the unique tie-breaker.
-- A new edit creates a revision and invalidates prior "current analysis"; it does not overwrite provenance. Revise uses one atomic filter over owner, journal ID, active state, expected revision, and unseen command hash; a stale `If-Match` is rejected with `412`. Delete is guarded by owner, active state, and its idempotency command hash; it does not accept `If-Match`.
+- `analysisState` is `not_requested` until an exact-revision analysis succeeds. Success sets `current` only while the analysed revision is still the current one.
+- A new edit creates a revision and changes `current` to `stale`; it leaves `not_requested` unchanged and does not overwrite provenance. Revise uses one atomic filter over owner, journal ID, active state, expected revision, and unseen command hash; a stale `If-Match` is rejected with `412`. Delete is guarded by owner, active state, and its idempotency command hash; it does not accept `If-Match`.
 - Migration `004_journal_revision_mood.cjs` expands the revision validator with the optional encrypted mood envelope. Its down migration refuses to contract the validator after any mood has been written.
 
 ## `emotion_check_ins`

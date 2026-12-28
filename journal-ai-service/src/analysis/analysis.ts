@@ -602,8 +602,19 @@ export class MongoAnalysisRepository
         },
       },
     );
-    if (completed.matchedCount === 0)
+    if (completed.matchedCount === 0) {
       await this.results.deleteOne({ _id: result._id });
+      return;
+    }
+    await this.journals.updateOne(
+      {
+        _id: result.entryId,
+        ownerAccountId: result.userId,
+        deleted: false,
+        currentRevision: result.journalRevision,
+      },
+      { $set: { analysisState: "current" } },
+    );
   }
 
   async deleteForJournal(ownerAccountId: string, journalId: string) {

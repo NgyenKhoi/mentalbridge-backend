@@ -87,6 +87,7 @@ class MemoryStore implements JournalStore {
     expected: number,
     revision: Revision,
     tags: string[],
+    analysisState: Entry["analysisState"],
     command: MutationCommand,
   ) {
     const entry = this.entries.find(
@@ -104,7 +105,7 @@ class MemoryStore implements JournalStore {
     entry.revisions.push(revision);
     entry.tags = tags;
     entry.updatedAt = command.recordedAt;
-    entry.analysisState = "stale";
+    entry.analysisState = analysisState;
     entry.commands.push(command);
     return Promise.resolve(entry);
   }
@@ -308,6 +309,29 @@ void test("fails closed across owners and hides tombstones", async () => {
     () => subject.value.detail(request({}), created.id),
     NotFoundException,
   );
+});
+
+void test("a revision marks an analysis stale only when one existed", async () => {
+  const subject = service();
+  const created = await subject.value.create(request(payload));
+  const edit = (revision: number) =>
+    subject.value.revise(
+      request(
+        { content: { text: "edited" } },
+        owner,
+        `state-revision-${String(revision)}`,
+        revision,
+      ),
+      created.id,
+    );
+  assert.equal((await edit(1)).analysisState, "not_requested");
+  assert.equal((await edit(1)).analysisState, "not_requested");
+  const entry = subject.store.entries[0];
+  assert.ok(entry);
+  entry.analysisState = "current";
+  assert.equal((await edit(2)).analysisState, "stale");
+  assert.equal((await edit(2)).analysisState, "stale");
+  assert.equal((await edit(3)).analysisState, "stale");
 });
 
 void test("replaying a create after deletion conflicts and returns no content", async () => {

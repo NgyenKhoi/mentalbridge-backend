@@ -220,6 +220,14 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
       (completed.body as { result?: { provider?: unknown } }).result?.provider,
       "DETERMINISTIC_FAKE",
     );
+    const analysisState = async (id: string) => {
+      const response = await request(server)
+        .get(`/api/v1/journals/${id}`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .expect(200);
+      return (response.body as { analysisState: string }).analysisState;
+    };
+    assert.equal(await analysisState(journalId), "current");
     // denied 1; accepted 2 (pre-read + post-read); worker 3 (pre-read, post-read, pre-provider); replay 0-1.
     assert.ok(forwardedTokens.length >= 6 && forwardedTokens.length <= 7);
     assert.ok(forwardedTokens.every((token) => token === ownerToken));
@@ -293,6 +301,43 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
         .countDocuments({ entryId: interruptedId }),
       0,
     );
+
+    const moved = await request(server)
+      .post("/api/v1/journals")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-journal-create-003")
+      .send({
+        clientEntryId: "55555555-5555-4555-8555-555555555555",
+        occurredAt: "2026-09-18T08:00:00.000Z",
+        content: { text: "synthetic entry edited during analysis" },
+        mood: "OKAY",
+      })
+      .expect(201);
+    const movedId = String((moved.body as { id: unknown }).id);
+    paused = pausedRead();
+    await request(server)
+      .post(`/api/v1/journals/${movedId}/revisions/1/analysis-jobs`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-job-command-0003")
+      .expect(202);
+    await paused.started;
+    await request(server)
+      .patch(`/api/v1/journals/${movedId}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "analysis-journal-revise-01")
+      .set("If-Match-Revision", "1")
+      .send({ content: { text: "synthetic edited entry" } })
+      .expect(200);
+    paused.resume();
+    paused = undefined;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(
+      await database
+        .collection("journal_analysis_results")
+        .countDocuments({ entryId: movedId }),
+      1,
+    );
+    assert.equal(await analysisState(movedId), "not_requested");
   } finally {
     await app.close();
     await client.close();
