@@ -77,6 +77,7 @@ services:
       IDENTITY_E2E_USER_A_EMAIL: ${E2E_USER_A_EMAIL}
       IDENTITY_E2E_USER_B_EMAIL: ${E2E_USER_B_EMAIL}
       IDENTITY_E2E_PASSWORD: ${E2E_USER_PASSWORD}
+      IDENTITY_ACCOUNT_STATUS_CARE_SERVICE_TOKEN: controlled-e2e-care-account-status-token-local-only
     ports: ["8080:8080"]
     depends_on:
       identity-migrate:
@@ -87,6 +88,8 @@ services:
     environment:
       <<: *care-environment
       SPRING_LIQUIBASE_ENABLED: "false"
+      IDENTITY_SERVICE_BASE_URL: http://identity:8080
+      CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN: controlled-e2e-care-account-status-token-local-only
     ports: ["8081:8080"]
     depends_on:
       care-migrate:

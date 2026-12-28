@@ -166,6 +166,23 @@ try {
         }
     }
 
+    # Care fails closed on account status, so the controlled E2E stack needs the Identity URL and a shared token.
+    $e2eLines = @(& docker compose --file 'docker-compose.e2e.yml' config --format json --no-env-resolution)
+    if ($LASTEXITCODE -ne 0) {
+        throw 'docker compose config failed for docker-compose.e2e.yml'
+    }
+    $e2e = ($e2eLines -join [Environment]::NewLine) | ConvertFrom-Json
+    $e2eCare = $e2e.services.care.environment
+    $e2eIdentity = $e2e.services.identity.environment
+    if (-not (Has-Property $e2eCare 'IDENTITY_SERVICE_BASE_URL') -or [string]::IsNullOrWhiteSpace([string]$e2eCare.IDENTITY_SERVICE_BASE_URL)) {
+        Add-Failure "E2E service 'care' is missing 'IDENTITY_SERVICE_BASE_URL'"
+    }
+    if (-not (Has-Property $e2eCare 'CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN') -or ([string]$e2eCare.CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN).Length -lt 32 -or
+        -not (Has-Property $e2eIdentity 'IDENTITY_ACCOUNT_STATUS_CARE_SERVICE_TOKEN') -or
+        [string]$e2eIdentity.IDENTITY_ACCOUNT_STATUS_CARE_SERVICE_TOKEN -ne [string]$e2eCare.CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN) {
+        Add-Failure "E2E services 'care' and 'identity' must share an account-status token of at least 32 characters"
+    }
+
     if ($failures.Count -gt 0) {
         $failures | ForEach-Object { Write-Error $_ }
         throw "Compose credential boundary verification failed with $($failures.Count) error(s)"
