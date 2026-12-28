@@ -197,7 +197,7 @@ public class SubscriptionBillingService {
                 where (status='PENDING' and ((payment_provider<>'PAYOS' and expires_at<=:now)
                  or (payment_provider='PAYOS' and (expires_at<=:reviewCutoff
                   or reconciliation_next_at is null or reconciliation_next_at<=:now))))
-                 or (payment_provider='PAYOS' and status='FAILED' and terminal_reason='EXPIRED'
+                 or (payment_provider='PAYOS' and status='FAILED' and terminal_reason in ('EXPIRED','CANCELLED')
                   and reconciliation_failure_code in ('PAYOS_CANCEL_PENDING','PAYOS_CANCEL_UNAVAILABLE','PAYOS_REVIEW_DEADLINE')
                   and reconciliation_next_at<=:now)
                 order by case when payment_provider='PAYOS' and status='PENDING'

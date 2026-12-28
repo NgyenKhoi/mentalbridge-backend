@@ -105,7 +105,10 @@ credits, attempts provider-link cancellation, and appears as `PAYMENT_REVIEW`
 in admin commercial discrepancies. Later verified `PAID` evidence stays
 `VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL` without automatic entitlement or
 refund. Return URLs never settle or cancel payments.
-Failed expiry cancellation retries with bounded backoff; six failed attempts
+Cancelling a subscription with a pending PayOS upgrade closes that payment as
+`CANCELLED` and records the same provider-link cancellation intent; the next
+scheduler tick cancels the link outside the transaction.
+Failed expiry or subscription cancellation of a link retries with bounded backoff; six failed attempts
 leave `PAYOS_CANCEL_REQUIRES_REVIEW` in the persisted reconciliation audit code.
 The terminal payment and restored credits stay final throughout those retries.
 `terminalReason` is nullable for legacy payments; new known failures persist

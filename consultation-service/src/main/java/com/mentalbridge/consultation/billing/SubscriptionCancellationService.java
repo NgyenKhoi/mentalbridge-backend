@@ -219,6 +219,9 @@ public class SubscriptionCancellationService {
 	private void failPendingUpgrade(UUID subscriptionId, Instant now) {
 		jdbc.sql("""
 				update payment_transaction set status='FAILED', terminal_reason='CANCELLED', failed_at=:now,
+				 reconciliation_failures=0,
+				 reconciliation_failure_code=case when payment_provider='PAYOS' then 'PAYOS_CANCEL_PENDING' end,
+				 reconciliation_next_at=case when payment_provider='PAYOS' then :now end,
 				 updated_at=:now, version=version+1 where subscription_id=:subscriptionId
 				 and purpose='UPGRADE' and status='PENDING'
 				""").param("now", database(now)).param("subscriptionId", subscriptionId).update();

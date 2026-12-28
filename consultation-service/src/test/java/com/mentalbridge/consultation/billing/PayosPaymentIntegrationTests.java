@@ -170,6 +170,60 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
 	}
 
     @Test
+    void subscriptionCancellationClosesThePendingUpgradeLinkOutsideItsTransaction() throws Exception {
+        var plus = checkout(PLUS);
+        send(event(plus, "subscription-cancel-plus"), 204);
+        var upgrade = checkout(plus.userId(), PREMIUM);
+        jdbc.sql("update payment_transaction set reconciliation_failures=10 where id=:id")
+                .param("id", upgrade.original().paymentId()).update();
+
+        cancellations.cancel(plus.userId(), plus.original().subscriptionId(), "payos-link-cancel-" + UUID.randomUUID());
+        verify(gateway, times(0)).cancel(upgrade.orderCode());
+        billing.expirePendingCheckouts();
+        billing.expirePendingCheckouts();
+
+        verify(gateway, times(1)).cancel(upgrade.orderCode());
+        verify(gateway, times(0)).cancel(plus.orderCode());
+        assertThat(jdbc.sql("""
+                select status='FAILED' and terminal_reason='CANCELLED' and reconciliation_failure_code is null
+                 and reconciliation_next_at is null from payment_transaction where id=:id
+                """).param("id", upgrade.original().paymentId()).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void upgradePaidJustBeforeSubscriptionCancellationStaysFinalAndNeedsReview() throws Exception {
+        var plus = checkout(PLUS);
+        send(event(plus, "paid-before-close-plus"), 204);
+        var upgrade = checkout(plus.userId(), PREMIUM);
+        doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYOS_STATUS_UNAVAILABLE", "Already paid"))
+                .when(gateway).cancel(upgrade.orderCode());
+
+        cancellations.cancel(plus.userId(), plus.original().subscriptionId(), "payos-paid-cancel-" + UUID.randomUUID());
+        billing.expirePendingCheckouts();
+        send(event(upgrade, "paid-before-close-upgrade"), 204);
+
+        verify(gateway, times(1)).cancel(upgrade.orderCode());
+        assertThat(outcome("paid-before-close-upgrade")).isEqualTo("VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL");
+        assertThat(jdbc.sql("select status from user_subscription where id=:id")
+                .param("id", plus.original().subscriptionId()).query(String.class).single()).isEqualTo("CANCELLED");
+        assertThat(credits.current(plus.userId()).balance().available()).isZero();
+    }
+
+    @Test
+    void settledUpgradeIsNeverCancelledAtTheProviderBySubscriptionCancellation() throws Exception {
+        var plus = checkout(PLUS);
+        send(event(plus, "settled-first-plus"), 204);
+        var upgrade = checkout(plus.userId(), PREMIUM);
+        send(event(upgrade, "settled-first-upgrade"), 204);
+
+        cancellations.cancel(plus.userId(), plus.original().subscriptionId(), "payos-settled-cancel-" + UUID.randomUUID());
+        billing.expirePendingCheckouts();
+
+        verify(gateway, times(0)).cancel(upgrade.orderCode());
+        assertThat(current(upgrade).status()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
     void payosCheckoutDurablyPreparesProviderIdentityThenPersistsQrAndReplaysWithoutResubmission() {
         var userId = UUID.randomUUID();
         var key = "payos-mode-" + UUID.randomUUID();
