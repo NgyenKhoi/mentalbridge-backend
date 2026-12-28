@@ -3018,6 +3018,33 @@ describe('Database Integration', () => {
       expect(second.hasMore).toBe(false);
     });
 
+    it('returns every row created at one microsecond across page boundaries', async () => {
+      const repository = new NotificationRepository({
+        withTransaction: async <T>(operation: (client: Pool) => Promise<T>) => operation(pool),
+      } as unknown as DatabaseService);
+      const owner = '12000000-0000-4000-8000-000000000002';
+      await pool.query(
+        `INSERT INTO notification
+           (recipient_id, category, title, body, occurred_at, source, source_identity,
+            request_fingerprint, expires_at, created_at)
+         SELECT $1, 'REMINDER', 'Reminder ' || item, 'Safe copy', now(), 'TEST',
+                'same-instant:' || item, $2, now() + interval '30 days',
+                date_trunc('second', now()) - interval '1 minute' + interval '123456 microseconds'
+         FROM generate_series(1, 5) AS item`,
+        [owner, 'a'.repeat(64)],
+      );
+      const service = new NotificationService(repository);
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await service.list(owner, '2', cursor);
+        seen.push(...page.items.map((item) => item.title));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+
+      expect(seen.sort()).toEqual([1, 2, 3, 4, 5].map((item) => `Reminder ${String(item)}`));
+    });
+
     it('keeps one exact read time under races, enforces ownership, and excludes expired/deleted rows', async () => {
       const database = {
         query: (text: string, parameters?: unknown[]) => pool.query(text, parameters),

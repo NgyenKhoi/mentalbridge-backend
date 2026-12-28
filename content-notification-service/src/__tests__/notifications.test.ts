@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { DatabaseService } from '../database/database.service.js';
 import {
+  decodeNotificationCursor,
   notificationAction,
-  type NotificationRepository,
+  NotificationRepository,
 } from '../notifications/notification.repository.js';
 import { NotificationService } from '../notifications/notification.service.js';
 
@@ -27,6 +29,65 @@ function command() {
     priority: 'NORMAL',
   };
 }
+
+const cursorOf = (createdAt: unknown, id: unknown = resourceId): string =>
+  Buffer.from(JSON.stringify([createdAt, id]), 'utf8').toString('base64url');
+
+describe('notification inbox cursor', () => {
+  it('keeps the microseconds of the last row so rows sharing its millisecond stay reachable', async () => {
+    const row = (id: string) => ({
+      id,
+      category: 'ACHIEVEMENT_EARNED',
+      title: 'Bạn vừa đạt một thành tựu mới',
+      body: 'Thành tựu',
+      action_type: null,
+      action_target_id: null,
+      priority: 'NORMAL',
+      read_at: null,
+      occurred_at: new Date('2026-12-28T10:00:00.123Z'),
+      created_at: new Date('2026-12-28T10:00:00.123Z'),
+      created_at_cursor: '2026-12-28T10:00:00.123456Z',
+      expires_at: new Date('2027-01-28T10:00:00.000Z'),
+      source: 'ACHIEVEMENT_V1',
+      source_identity: id,
+    });
+    const query = vi.fn(async (text: string) => ({
+      rows: text.includes('count(*)')
+        ? [{ count: '2' }]
+        : text.includes('ORDER BY')
+          ? [row(resourceId), row(ownerId)]
+          : [],
+    }));
+    const repository = new NotificationRepository({
+      withTransaction: (operation: (client: { query: typeof query }) => unknown) =>
+        operation({ query }),
+    } as unknown as DatabaseService);
+
+    const page = await repository.list(ownerId, 1, null);
+
+    expect(decodeNotificationCursor(page.nextCursor!)).toEqual({
+      createdAt: '2026-12-28T10:00:00.123456Z',
+      id: resourceId,
+    });
+  });
+
+  it('still decodes a millisecond cursor issued before the change', () => {
+    expect(decodeNotificationCursor(cursorOf('2026-12-28T10:00:00.123Z'))).toEqual({
+      createdAt: '2026-12-28T10:00:00.123Z',
+      id: resourceId,
+    });
+  });
+
+  it.each([
+    '2026-02-30T10:00:00.123456Z',
+    '2026-12-28T10:00:00.1234Z',
+    "2026-12-28T10:00:00.123Z'",
+    'infinity',
+    1,
+  ])('rejects the malformed cursor instant %s', (createdAt) => {
+    expect(decodeNotificationCursor(cursorOf(createdAt))).toBeNull();
+  });
+});
 
 describe('NotificationService producer boundary', () => {
   it('accepts only approved action types and passes a stable fingerprint to persistence', async () => {

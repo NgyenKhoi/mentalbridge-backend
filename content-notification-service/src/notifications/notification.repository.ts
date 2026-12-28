@@ -167,8 +167,10 @@ export class NotificationRepository {
            AND deleted_at IS NULL AND expires_at > now() AND read_at IS NULL`,
         [ownerId],
       );
-      const page = await client.query<NotificationRow>(
-        `SELECT ${COLUMNS}
+      const page = await client.query<NotificationRow & { created_at_cursor: string }>(
+        `SELECT ${COLUMNS},
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+             AS created_at_cursor
          FROM notification
          WHERE recipient_id = $1 AND delivery_state = 'DELIVERED'
            AND deleted_at IS NULL AND expires_at > now()
@@ -182,7 +184,7 @@ export class NotificationRepository {
       const last = hasMore ? visibleRows.at(-1) : undefined;
       return {
         items: visibleRows.map(toNotificationItem),
-        nextCursor: last ? encodeNotificationCursor(last.created_at, last.id) : null,
+        nextCursor: last ? encodeNotificationCursor(last.created_at_cursor, last.id) : null,
         hasMore,
         unreadCount: Number(count.rows[0]?.count ?? 0),
       };
@@ -314,8 +316,8 @@ export class NotificationRepository {
   }
 }
 
-export function encodeNotificationCursor(createdAt: Date | string, id: string): string {
-  return Buffer.from(JSON.stringify([iso(createdAt), id]), 'utf8').toString('base64url');
+export function encodeNotificationCursor(createdAt: string, id: string): string {
+  return Buffer.from(JSON.stringify([createdAt, id]), 'utf8').toString('base64url');
 }
 
 export function decodeNotificationCursor(value: string): NotificationCursor | null {
@@ -327,13 +329,14 @@ export function decodeNotificationCursor(value: string): NotificationCursor | nu
     const id: unknown = parsed[1];
     if (
       typeof createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(createdAt)) ||
+      !/\.\d{3}(?:\d{3})?Z$/.test(createdAt) ||
+      new Date(createdAt).toISOString().slice(0, 23) !== createdAt.slice(0, 23) ||
       typeof id !== 'string' ||
       !/^[\da-f]{8}-[\da-f]{4}-[1-5][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(id)
     ) {
       return null;
     }
-    return { createdAt: new Date(createdAt).toISOString(), id };
+    return { createdAt, id };
   } catch {
     return null;
   }
