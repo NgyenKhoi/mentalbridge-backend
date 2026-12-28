@@ -549,8 +549,9 @@ depend on worker internals.
 The owner plus `keyHash` index is unique. Workers atomically claim a due queued
 job or an expired lease, increment `attemptCount`, and set a lease longer than
 the fixed 30-second provider timeout. `leaseOwner` is a new UUID for every claim
-and the lease restarts when a provider attempt begins, so a stale run cannot
-write to a job that was claimed again. A worker never reclaims a job it is still
+and the lease restarts right before the provider call, after the last Care check,
+so a stale run cannot write to a job that was claimed again. Startup rejects a
+lease shorter than the Care timeout plus the provider timeout plus one second. A worker never reclaims a job it is still
 running. At most two attempts are allowed. The
 forwarded end-user bearer JWT is held only in process memory and is never a job
 field; a reclaimed job without that context fails closed with

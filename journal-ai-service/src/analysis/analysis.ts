@@ -844,6 +844,11 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
       await this.finishFailure(routedJob, leaseOwner, "INTERNAL_ERROR");
       return;
     }
+    const finalDenial = await this.contextDenial(context);
+    if (finalDenial) {
+      await this.finishFailure(routedJob, leaseOwner, finalDenial);
+      return;
+    }
     const attemptAt = new Date();
     const activeJob = await this.repository.beginAttempt(
       routedJob._id,
@@ -853,11 +858,6 @@ export class AnalysisWorker implements OnModuleInit, OnApplicationShutdown {
     );
     if (!activeJob) {
       await this.finishFailure(job, leaseOwner, "PROVIDER_UNAVAILABLE");
-      return;
-    }
-    const finalDenial = await this.contextDenial(context);
-    if (finalDenial) {
-      await this.finishFailure(activeJob, leaseOwner, finalDenial);
       return;
     }
     try {

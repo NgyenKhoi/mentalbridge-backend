@@ -272,6 +272,24 @@ void test("returns prometheus metrics", async () => {
   }
 });
 
+void test("requires an analysis lease that outlasts the Care check and the provider attempt", () => {
+  const load = (care: string, lease?: string) =>
+    loadConfiguration({
+      NODE_ENV: "development",
+      IDENTITY_JWT_ISSUER: "https://identity.test.mentalbridge",
+      IDENTITY_JWT_AUDIENCE: "mentalbridge-api",
+      IDENTITY_JWT_KEY_ID: "test-key",
+      IDENTITY_JWT_PUBLIC_KEY: testPublicKeyPem,
+      JOURNAL_AI_CARE_TIMEOUT_MS: care,
+      ...(lease ? { JOURNAL_AI_ANALYSIS_LEASE_MS: lease } : {}),
+    });
+
+  assert.throws(() => load("5000", "35999"), /JOURNAL_AI_ANALYSIS_LEASE_MS/);
+  assert.equal(load("5000", "36000").ANALYSIS_LEASE_MS, 36_000);
+  assert.equal(load("2000", "35000").ANALYSIS_LEASE_MS, 35_000);
+  assert.equal(load("5000").ANALYSIS_LEASE_MS, 40_000);
+});
+
 void test("validates configuration", () => {
   const configuration = loadConfiguration({
     NODE_ENV: "test",

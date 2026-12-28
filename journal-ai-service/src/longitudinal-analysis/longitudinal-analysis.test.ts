@@ -803,15 +803,14 @@ void test("the longitudinal poller never reclaims a job its own process still ru
 
 void test("renews the longitudinal lease for the provider attempt so another process cannot reclaim it", async () => {
   const { provider, call } = pausedProvider();
-  const value = subject(
-    new SequenceConsent([granted, granted, granted]),
-    provider,
-  );
-  value.repository.realLoad = () => {
+  const consent = new SequenceConsent([granted, granted, granted]);
+  const value = subject(consent, provider);
+  const snapshot = consent.snapshot.bind(consent);
+  consent.snapshot = () => {
+    // A slow Care check, including the last one, can use up the lease.
     const job = value.repository.jobs[0];
-    assert.ok(job);
-    job.leaseExpiresAt = new Date(Date.now() - 1);
-    return Promise.resolve(value.repository.sourceLoad);
+    if (job) job.leaseExpiresAt = new Date(Date.now() - 1);
+    return snapshot();
   };
   const other = new LongitudinalAnalysisWorker(
     value.repository,

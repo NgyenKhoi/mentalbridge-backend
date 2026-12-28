@@ -748,6 +748,11 @@ export class LongitudinalAnalysisWorker
       await this.finishFailure(routedJob, leaseOwner, "INTERNAL_ERROR");
       return;
     }
+    const finalDenial = await this.contextDenial(context);
+    if (finalDenial) {
+      await this.finishFailure(routedJob, leaseOwner, finalDenial);
+      return;
+    }
     const attemptAt = new Date();
     const activeJob = await this.repository.beginAttempt(
       routedJob._id,
@@ -757,11 +762,6 @@ export class LongitudinalAnalysisWorker
     );
     if (!activeJob) {
       await this.finishFailure(routedJob, leaseOwner, "PROVIDER_UNAVAILABLE");
-      return;
-    }
-    const finalDenial = await this.contextDenial(context);
-    if (finalDenial) {
-      await this.finishFailure(activeJob, leaseOwner, finalDenial);
       return;
     }
     try {
