@@ -117,6 +117,36 @@ class CommunityMediaIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
+	void anonymousPostMediaUrlDoesNotContainTheAuthorProfileId() throws Exception {
+		var created = createIntent(OWNER, "media-upload-anonymous-01", "photo.jpg", "IMAGE", "image/jpeg", 1234)
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		var mediaId = UUID.fromString(objectMapper.readTree(created).path("mediaId").asText());
+		var storageKey = jdbc.sql("select storage_key from community_media where id = :id")
+				.param("id", mediaId).query(String.class).single();
+		var profileId = jdbc.sql("select id from community_profile where account_subject = :subject")
+				.param("subject", OWNER).query(UUID.class).single();
+		var asset = new CommunityMediaStorage.StoredAsset(storageKey, "image", "authenticated", "jpg", 1234,
+				1200, 800, null, 7);
+		when(storage.inspect(storageKey, CommunityMediaEntity.Type.IMAGE)).thenReturn(asset);
+		when(storage.deliveryUrl(asset, CommunityMediaEntity.Type.IMAGE))
+				.thenReturn("https://res.cloudinary.test/s--signed--/v7/" + storageKey);
+		mvc.perform(post("/api/v1/community/media/{mediaId}/finalize", mediaId).with(user(OWNER)))
+				.andExpect(status().isOk());
+
+		var response = mvc.perform(post("/api/v1/community/posts").header("Idempotency-Key", "post-media-anonymous-01")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("content", "Bài viết ẩn danh",
+						"topics", java.util.List.of("MY_STORY"), "mediaIds", java.util.List.of(mediaId),
+						"authorMode", "ANONYMOUS")))
+				.with(user(OWNER)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.author.state").value("ANONYMOUS"))
+				.andExpect(jsonPath("$.media[0].deliveryUrl").exists())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(response).doesNotContain(profileId.toString(), OWNER.toString());
+	}
+
+	@Test
 	void finalizeRejectsMismatchedSignatureAndPostAttachmentRequiresReadyOwnership() throws Exception {
 		var created = createIntent(OWNER, "media-upload-owner-0002", "photo.jpg", "IMAGE", "image/jpeg", 100)
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
@@ -172,7 +202,7 @@ class CommunityMediaIntegrationTests extends CommunityTestProperties {
 	void cleanupExpiresAndPurgesUnattachedReadyMediaAfterRetention() {
 		var profileId = UUID.randomUUID();
 		var mediaId = UUID.randomUUID();
-		var storageKey = "mentalbridge/community/" + profileId + "/" + mediaId;
+		var storageKey = "mentalbridge/community/" + mediaId;
 		jdbc.sql("""
 				insert into community_profile
 				(id, account_subject, display_name, status, created_at, updated_at, version)
