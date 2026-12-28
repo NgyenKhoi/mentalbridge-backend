@@ -97,22 +97,39 @@ class AppointmentDecisionIntegrationTests extends ConsultationTestProperties {
 	void upcomingAppointmentStaysListedBehindAFullPageOfHistory() throws Exception {
 		var upcoming = requestedAppointment();
 		decisions.accept(upcoming.specialistId(), upcoming.appointmentId(), 0, "accept-behind-history-command-01");
-		jdbc.sql("""
-				insert into appointment (id, user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
-				 status, modality, scheduled_start_at, scheduled_end_at, display_timezone, requested_at, decision_deadline_at,
-				 decided_at, decision_reason, idempotency_key, created_at, updated_at)
-				select gen_random_uuid(), user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
-				 'REJECTED', modality, now() - n * interval '1 day', now() - n * interval '1 day' + interval '60 minutes',
-				 display_timezone, now() - n * interval '1 day' - interval '2 hours', now() - n * interval '1 day' - interval '1 hour',
-				 now(), 'SPECIALIST_REJECTED', 'history-row-' || gen_random_uuid(), now(), now()
-				from appointment, generate_series(1, 100) n where id=:id
-				""").param("id", upcoming.appointmentId()).update();
+		copyAsRejected(upcoming.appointmentId(), -100, -1);
 		var request = book(paidUser(), upcoming.specialistId(),
 				slot(upcoming.specialistId(), Instant.now().plusSeconds(172_800)));
 
 		assertThat(decisions.list(upcoming.specialistId()).items()).hasSize(100)
 				.extracting(AppointmentResponse::id)
 				.startsWith(request.appointmentId(), upcoming.appointmentId());
+	}
+
+	@Test
+	void nearestUpcomingAppointmentStaysListedAheadOfAFullPageOfLaterOnes() throws Exception {
+		var nearest = requestedAppointment();
+		decisions.accept(nearest.specialistId(), nearest.appointmentId(), 0, "accept-before-later-rows-command-1");
+		copyAsRejected(nearest.appointmentId(), -1, -1);
+		copyAsRejected(nearest.appointmentId(), 2, 101);
+
+		var items = decisions.list(nearest.specialistId()).items();
+
+		assertThat(items).hasSize(100).extracting(AppointmentResponse::scheduledStartAt).isSorted();
+		assertThat(items.getFirst().id()).isEqualTo(nearest.appointmentId());
+	}
+
+	private void copyAsRejected(UUID appointmentId, int firstDay, int lastDay) {
+		jdbc.sql("""
+				insert into appointment (id, user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
+				 status, modality, scheduled_start_at, scheduled_end_at, display_timezone, requested_at, decision_deadline_at,
+				 decided_at, decision_reason, idempotency_key, created_at, updated_at)
+				select gen_random_uuid(), user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
+				 'REJECTED', modality, now() + n * interval '1 day', now() + n * interval '1 day' + interval '60 minutes',
+				 display_timezone, now() + n * interval '1 day' - interval '2 hours', now() + n * interval '1 day' - interval '1 hour',
+				 now(), 'SPECIALIST_REJECTED', 'copied-row-' || gen_random_uuid(), now(), now()
+				from appointment, generate_series(:first, :last) n where id=:id
+				""").param("id", appointmentId).param("first", firstDay).param("last", lastDay).update();
 	}
 
 	@Test
