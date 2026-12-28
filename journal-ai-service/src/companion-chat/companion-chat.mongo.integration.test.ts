@@ -1990,7 +1990,11 @@ void test("an abandoned send frees its quota reservation and can neither charge 
     );
 
     // The abandoned send wakes up late: no answer is charged or stored, before or after it is failed.
-    await assert.rejects(complete(abandoned));
+    await assert.rejects(
+      complete(abandoned),
+      (error: unknown) =>
+        (error as { code: string }).code === "CHAT_PROVIDER_UNAVAILABLE",
+    );
     await repository.fail(
       abandoned,
       "CHAT_PROVIDER_UNAVAILABLE",

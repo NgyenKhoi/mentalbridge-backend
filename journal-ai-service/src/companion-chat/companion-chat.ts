@@ -1426,11 +1426,12 @@ export class MongoChatRepository
           },
           { session },
         );
+        // The filter has no limit, so no match means the reservation was released as abandoned.
         if (quota.modifiedCount !== 1)
           throw new ChatProblem(
-            429,
-            "CHAT_TOKEN_BUDGET_EXHAUSTED",
-            "AI token budget is exhausted",
+            503,
+            "CHAT_PROVIDER_UNAVAILABLE",
+            "AI provider is unavailable",
           );
         const completed = await this.commands.updateOne(
           { _id: command._id, state: "RUNNING" },
