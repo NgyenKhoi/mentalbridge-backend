@@ -145,11 +145,14 @@ public class AdminCommercialReconciliationController {
 				   or (exists (select 1 from momo_payment_ipn p2 where p2.id <> p1.id and p2.order_id = p1.order_id and p2.request_id = p1.request_id and p2.result_code = p1.result_code)))
 				 + (select count(*) from payos_payment_webhook
 				    where processing_status in ('RECEIVED', 'VERIFIED_UNMATCHED', 'PROCESSING_FAILED'))
+				 + (select count(*) from payment_transaction
+				    where payment_provider='PAYOS' and status='FAILED' and reconciliation_failure_code='PAYOS_REVIEW_DEADLINE')
 				""").query(Integer.class).single();
 
 		int totalPayouts = jdbc.sql("""
 				select count(*) from specialist_payout p
-				where p.status in ('FAILED', 'UNKNOWN') or p.last_failure_code is not null
+				left join specialist_payout_attempt a on a.payout_id=p.id and a.attempt_number=(select max(x.attempt_number) from specialist_payout_attempt x where x.payout_id=p.id)
+				where p.status in ('FAILED', 'UNKNOWN') or p.last_failure_code is not null or a.reconciliation_status='NEEDS_REVIEW'
 				""").query(Integer.class).single();
 
 		int totalHeld = jdbc.sql("""

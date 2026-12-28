@@ -6674,7 +6674,10 @@ components:
       required: [generatedAt, totalDiscrepancies, webhooks, payouts, heldEarnings, disputes]
       properties:
         generatedAt: { type: string, format: date-time }
-        totalDiscrepancies: { type: integer, minimum: 0 }
+        totalDiscrepancies:
+          type: integer
+          minimum: 0
+          description: Full count of all four lists before their page limit, including PayOS payments closed for review and payouts whose latest attempt needs review.
         webhooks:
           type: array
           items:

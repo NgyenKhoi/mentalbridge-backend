@@ -578,6 +578,10 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
                 .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.webhooks[?(@.failureCode == 'PAYOS_REVIEW_DEADLINE')]").isNotEmpty());
+        var total = totalDiscrepancies();
+        reconciliationFailureCode(upgrade, null);
+        assertThat(totalDiscrepancies()).isEqualTo(total - 1);
+        reconciliationFailureCode(upgrade, "PAYOS_REVIEW_DEADLINE");
         verify(gateway, times(0)).query(upgrade.orderCode());
         verify(gateway, times(1)).cancel(upgrade.orderCode());
         due(upgrade);
@@ -588,6 +592,19 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
                 .param("id", upgrade.original().paymentId()).query(String.class).single()).isEqualTo("PAYOS_REVIEW_DEADLINE");
         send(event(upgrade, "paid-after-review-deadline"), 204);
         assertThat(outcome("paid-after-review-deadline")).isEqualTo("VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL");
+    }
+
+    private int totalDiscrepancies() throws Exception {
+        var body = mvc.perform(get("/api/v1/admin/commercial/discrepancies").with(jwt()
+                .jwt(token -> token.subject(UUID.randomUUID().toString()))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.<Integer>read(body, "$.totalDiscrepancies");
+    }
+
+    private void reconciliationFailureCode(Fixture payment, String code) {
+        jdbc.sql("update payment_transaction set reconciliation_failure_code=:code where id=:id")
+                .param("code", code).param("id", payment.original().paymentId()).update();
     }
 
     @Test

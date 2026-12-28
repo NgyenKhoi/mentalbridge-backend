@@ -197,6 +197,43 @@ class AdminCommercialReconciliationIntegrationTests extends ConsultationTestProp
 		assertThat(result.getResponse().getContentAsString()).doesNotContain("private-reference-", "payload_sha256", "payment_link_id");
 	}
 
+	@Test
+	void payoutWhoseLatestAttemptNeedsReviewIsListedAndCounted() throws Exception {
+		var before = mvc.perform(get("/api/v1/admin/commercial/discrepancies")
+				.with(role(UUID.randomUUID(), "ROLE_ADMIN"))).andExpect(status().isOk()).andReturn();
+		var baseline = json.readTree(before.getResponse().getContentAsByteArray()).get("totalDiscrepancies").asInt();
+		var specialistId = UUID.randomUUID();
+		var destinationId = UUID.randomUUID();
+		var payoutId = UUID.randomUUID();
+		jdbc.sql("""
+				insert into specialist_profile (account_id, display_name, biography, years_experience, timezone,
+				 approval_status, submitted_at, reviewed_at, reviewed_by)
+				values (:id, 'Review specialist', 'Payout review profile', 5, 'Asia/Ho_Chi_Minh', 'APPROVED', now(), now(), :admin)
+				""").param("id", specialistId).param("admin", UUID.randomUUID()).update();
+		jdbc.sql("""
+				insert into specialist_payout_destination (id, specialist_account_id, payout_provider, destination_type,
+				 destination_ciphertext, encryption_key_version, destination_fingerprint, display_hint, status, verified_at,
+				 created_at, updated_at)
+				values (:id, :spec, 'MOMO', 'MOMO_WALLET', 'cipher', 'v1', 'fingerprint', '0912***', 'VERIFIED', now(), now(), now())
+				""").param("id", destinationId).param("spec", specialistId).update();
+		jdbc.sql("""
+				insert into specialist_payout (id, specialist_account_id, destination_id, amount_minor, currency, status,
+				 payout_provider, idempotency_key, requested_at, requested_on, created_at, updated_at)
+				values (:id, :spec, :dest, 140000, 'VND', 'PROCESSING', 'MOMO', :key, now(), current_date, now(), now())
+				""").param("id", payoutId).param("spec", specialistId).param("dest", destinationId)
+				.param("key", "payout-" + payoutId).update();
+		jdbc.sql("""
+				insert into specialist_payout_attempt (id, payout_id, payout_provider, attempt_number,
+				 provider_idempotency_key, status, reconciliation_status, requested_at, created_at, updated_at)
+				values (:id, :payoutId, 'MOMO', 1, :key, 'PROCESSING', 'NEEDS_REVIEW', now(), now(), now())
+				""").param("id", UUID.randomUUID()).param("payoutId", payoutId).param("key", "attempt-" + payoutId).update();
+
+		mvc.perform(get("/api/v1/admin/commercial/discrepancies").with(role(UUID.randomUUID(), "ROLE_ADMIN")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.payouts[?(@.id == '%s')]", payoutId).exists())
+				.andExpect(jsonPath("$.totalDiscrepancies").value(baseline + 1));
+	}
+
 	private UUID insertPayosReceipt(String source, String status, String failureCode) {
 		var id = UUID.randomUUID();
 		jdbc.sql("""
