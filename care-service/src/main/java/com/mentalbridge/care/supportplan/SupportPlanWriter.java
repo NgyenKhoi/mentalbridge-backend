@@ -136,11 +136,8 @@ class SupportPlanWriter {
 			}
 			case "ACTIVE" -> {
 				if (!"PAUSED".equals(plan.status())) throw invalidTransition();
-				// shortcut: updatedAt of the paused plan stands in for the pause instant; a later edit while paused
-				// only moves it forward (fewer days cancelled, never more). Store the pause instant if that matters.
-				Instant pausedAt = plan.updatedAt();
 				plan.resume(now);
-				activities.resume(plan, pausedAt, now);
+				activities.resume(plan, now);
 			}
 			case "COMPLETED" -> {
 				if (!List.of("ACTIVE", "PAUSED").contains(plan.status())) throw invalidTransition();

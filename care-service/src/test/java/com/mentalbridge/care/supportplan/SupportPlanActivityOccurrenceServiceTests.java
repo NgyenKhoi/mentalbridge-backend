@@ -148,10 +148,10 @@ class SupportPlanActivityOccurrenceServiceTests {
 		var service = new SupportPlanActivityOccurrenceService(plans, null, null, schedules, occurrences, null,
 				null, Clock.fixed(resumedAt, java.time.ZoneOffset.UTC), new com.fasterxml.jackson.databind.ObjectMapper());
 
-		service.resume(plan, pausedAt, resumedAt);
+		service.resume(plan, resumedAt);
 
 		assertThat(generatedDates(occurrences)).contains("2026-10-03", "2026-10-16", "2026-10-21", "2026-10-22");
-		verify(occurrences).cancelPausedGap(planId, pausedAt, resumedAt);
+		verify(occurrences).cancelPausedGap(schedule.id(), pausedAt, resumedAt);
 	}
 
 	private SupportPlanActivityScheduleEntity schedule(SupportPlanEntity plan, LocalDate effectiveFrom,

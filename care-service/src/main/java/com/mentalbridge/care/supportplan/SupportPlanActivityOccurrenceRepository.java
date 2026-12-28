@@ -132,10 +132,10 @@ interface SupportPlanActivityOccurrenceRepository
 			update support_plan_activity_occurrence
 			set state = 'CANCELLED', state_reason = 'PLAN_PAUSED', cancelled_at = :now,
 			    updated_at = :now, version = version + 1
-			where support_plan_id = :planId and state = 'SCHEDULED'
+			where activity_schedule_id = :scheduleId and state = 'SCHEDULED'
 			  and scheduled_at >= :pausedAt and scheduled_at < :now
 			""", nativeQuery = true)
-	int cancelPausedGap(@Param("planId") UUID planId, @Param("pausedAt") Instant pausedAt,
+	int cancelPausedGap(@Param("scheduleId") UUID scheduleId, @Param("pausedAt") Instant pausedAt,
 			@Param("now") Instant now);
 
 	@Modifying(flushAutomatically = true)
