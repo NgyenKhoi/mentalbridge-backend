@@ -10,12 +10,12 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.consultation.shared.ApiException;
 
-@Repository
+@Component
 public class AdminBillingQueries {
 
 	// An ACTIVE row whose paid period has elapsed reads as ENDED before the scheduled job writes it.

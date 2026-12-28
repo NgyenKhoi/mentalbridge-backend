@@ -7,10 +7,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-@Repository
+@Component
 public class CommercialReconciliationQueries {
 
 	// Each total counts the same filtered rows that its list shows, so the two cannot drift apart.
@@ -140,6 +140,7 @@ public class CommercialReconciliationQueries {
 		return new AdminCommercialDiscrepancyResponse(clock.instant(), total, webhooks, payouts, heldEarnings, disputes);
 	}
 
+	// shortcut: counts wrap the list select so both share one predicate; run EXPLAIN on staging-sized data if this admin report slows.
 	private int count(String filteredRows) {
 		return jdbc.sql("select count(*) from (\n" + filteredRows + ") filtered\n").query(Integer.class).single();
 	}

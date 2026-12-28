@@ -10,12 +10,12 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.consultation.shared.ApiException;
 
-@Repository
+@Component
 public class AdminPayoutQueries {
 
 	private static final String PAYOUT_AGGREGATE = """
