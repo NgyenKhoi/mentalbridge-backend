@@ -2,6 +2,8 @@ package com.mentalbridge.care.supportplan;
 
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +15,8 @@ import feign.FeignException;
 @Component
 class ConsultationResourceProposalClient {
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(ConsultationResourceProposalClient.class);
+
 	private final ConsultationResourceProposalHttpClient http;
 
 	ConsultationResourceProposalClient(ConsultationResourceProposalHttpClient http) {
@@ -22,7 +26,10 @@ class ConsultationResourceProposalClient {
 	ResourceProposal get(UUID proposalId, String bearerToken, UUID correlationId) {
 		try {
 			var proposal = http.response(proposalId, "Bearer " + bearerToken, correlationId.toString());
-			if (!valid(proposalId, proposal)) throw unavailable();
+			if (!valid(proposalId, proposal)) {
+				LOGGER.warn("consultation_resource_proposal_failed correlationId={} category=INVALID_RESPONSE", correlationId);
+				throw unavailable();
+			}
 			return proposal;
 		}
 		catch (FeignException.NotFound exception) {
@@ -37,6 +44,8 @@ class ConsultationResourceProposalClient {
 			throw exception;
 		}
 		catch (RuntimeException exception) {
+			LOGGER.warn("consultation_resource_proposal_failed correlationId={} category={} httpStatus={}", correlationId,
+					exception.getClass().getSimpleName(), exception instanceof FeignException feign ? feign.status() : null);
 			throw unavailable();
 		}
 	}

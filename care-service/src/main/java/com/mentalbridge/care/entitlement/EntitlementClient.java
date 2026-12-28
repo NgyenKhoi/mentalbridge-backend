@@ -2,6 +2,8 @@ package com.mentalbridge.care.entitlement;
 
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -9,8 +11,12 @@ import com.mentalbridge.care.entitlement.CurrentEntitlementResponse.EntitlementS
 import com.mentalbridge.care.entitlement.CurrentEntitlementResponse.ServicePackage;
 import com.mentalbridge.care.shared.ApiException;
 
+import feign.FeignException;
+
 @Component
 public class EntitlementClient {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(EntitlementClient.class);
 
 	private static final String POLICY_VERSION = "service-entitlement-v1";
 
@@ -27,6 +33,7 @@ public class EntitlementClient {
 		try {
 			var response = httpClient.current("Bearer " + bearerToken, correlationId.toString());
 			if (!valid(userId, response)) {
+				LOGGER.warn("entitlement_check_failed correlationId={} category=INVALID_RESPONSE", correlationId);
 				throw unavailable();
 			}
 			return response;
@@ -35,6 +42,8 @@ public class EntitlementClient {
 			throw exception;
 		}
 		catch (RuntimeException exception) {
+			LOGGER.warn("entitlement_check_failed correlationId={} category={} httpStatus={}", correlationId,
+					exception.getClass().getSimpleName(), exception instanceof FeignException feign ? feign.status() : null);
 			throw unavailable();
 		}
 	}

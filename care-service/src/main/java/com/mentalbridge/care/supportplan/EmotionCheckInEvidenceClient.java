@@ -7,6 +7,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +26,8 @@ import io.github.resilience4j.retry.RetryConfig;
 
 @Component
 public class EmotionCheckInEvidenceClient {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(EmotionCheckInEvidenceClient.class);
 	private final EmotionCheckInEvidenceHttpClient http;
 	private final Clock clock;
 	private final CircuitBreaker circuitBreaker;
@@ -59,6 +63,8 @@ public class EmotionCheckInEvidenceClient {
 			return Retry.decorateSupplier(retry, remote).get();
 		}
 		catch (RuntimeException exception) {
+			LOGGER.warn("emotion_check_in_evidence_failed correlationId={} category={} httpStatus={}", correlationId,
+					exception.getClass().getSimpleName(), exception instanceof FeignException feign ? feign.status() : null);
 			throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "EMOTION_CHECK_IN_EVIDENCE_UNAVAILABLE",
 					"Emotion check-in evidence is temporarily unavailable; no completion was recorded");
 		}
