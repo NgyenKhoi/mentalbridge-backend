@@ -1552,10 +1552,6 @@ export class MongoChatRepository
     title: string,
   ) {
     await this.connect();
-    await this.quotas.updateOne(
-      { ownerAccountId: command.ownerAccountId, reservations: command._id },
-      { $pull: { reservations: command._id } },
-    );
     await this.commands.updateOne(
       { _id: command._id, state: "RUNNING" },
       {
@@ -1567,6 +1563,11 @@ export class MongoChatRepository
           updatedAt: new Date(),
         },
       },
+    );
+    // Last, and unconditional: complete() already took its own, and a deleted command must not keep one.
+    await this.quotas.updateOne(
+      { ownerAccountId: command.ownerAccountId, reservations: command._id },
+      { $pull: { reservations: command._id } },
     );
   }
 }

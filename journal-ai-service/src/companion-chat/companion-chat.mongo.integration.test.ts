@@ -2013,12 +2013,23 @@ void test("an abandoned send frees its quota reservation and can neither charge 
       0,
     );
 
+    // A failure that cannot be recorded keeps the reservation, so the running send still delivers.
+    await assert.rejects(
+      repository.fail(running, "CHAT_PROVIDER_UNAVAILABLE", 200, "Invalid"),
+      MongoServerError,
+    );
     await complete(running);
     await repository.fail(running, "CHAT_PROVIDER_UNAVAILABLE", 503, "Late");
     const settled = await repository.findCommand(owner, running.keyHash);
     assert.equal(settled?.state, "SUCCEEDED");
     assert.equal(settled.failureCode, null);
     assert.equal((await ledger())?.successfulAnswers, 1);
+
+    // Deleting the conversation removes the command; the send must still give its reservation back.
+    await repository.deleteConversation(owner, conversation._id);
+    assert.equal(await repository.findCommand(owner, next.keyHash), null);
+    await repository.fail(next, "CHAT_PROVIDER_UNAVAILABLE", 503, "Deleted");
+    assert.deepEqual((await ledger())?.reservations, []);
   } finally {
     await repository.onApplicationShutdown();
     await client.close();
