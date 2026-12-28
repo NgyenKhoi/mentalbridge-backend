@@ -8,6 +8,7 @@ import {
   ExpoPushProvider,
   InvalidPushTokenError,
   TransientPushProviderError,
+  UnknownPushProviderOutcomeError,
 } from '../push-delivery/expo-push.provider.js';
 import { PUSH_CHANNEL_ID, PUSH_SOUND } from '../push-delivery/push-copy.js';
 import { PushDeviceService } from '../push-delivery/push-device.service.js';
@@ -206,6 +207,20 @@ describe('native push delivery', () => {
         actionTargetId: null,
       }),
     ).rejects.toBeInstanceOf(TransientPushProviderError);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>accepted</html>', { status: 200 })),
+    );
+    await expect(
+      provider.send({
+        token: 'ExponentPushToken[test-device-token]',
+        title: 'MentalBridge',
+        notificationId: '30000000-0000-4000-8000-000000000003',
+        actionType: null,
+        actionTargetId: null,
+      }),
+    ).rejects.toBeInstanceOf(UnknownPushProviderOutcomeError);
   });
 
   it('maps Expo receipts without treating ticket acceptance as final delivery', async () => {
