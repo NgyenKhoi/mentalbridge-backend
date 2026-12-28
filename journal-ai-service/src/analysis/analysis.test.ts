@@ -81,26 +81,41 @@ class MemoryRepository implements AnalysisRepository {
       return this.realSource(owner, journal, revision, authorize);
     return Promise.resolve(this.sourceValue);
   }
-  claim(workerId: string, now: Date, leaseExpiresAt: Date, jobId?: string) {
+  readonly claimedBy: string[] = [];
+  claim(
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+    jobId?: string,
+    activeJobIds: readonly string[] = [],
+  ) {
     const job = this.jobs.find(
       (candidate) =>
         (!jobId || candidate._id === jobId) &&
+        !activeJobIds.includes(candidate._id) &&
         ((candidate.status === "QUEUED" && candidate.nextAttemptAt <= now) ||
           (candidate.status === "RUNNING" &&
             candidate.leaseExpiresAt !== null &&
             candidate.leaseExpiresAt <= now)),
     );
     if (!job) return Promise.resolve(null);
+    this.claimedBy.push(workerId);
     job.status = "RUNNING";
     job.leaseOwner = workerId;
     job.leaseExpiresAt = leaseExpiresAt;
     job.updatedAt = now;
     return Promise.resolve(job);
   }
-  beginAttempt(jobId: string, workerId: string, now: Date) {
+  beginAttempt(
+    jobId: string,
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+  ) {
     const job = this.ownedLease(jobId, workerId);
     if (job.attemptCount >= 2) return Promise.resolve(null);
     job.attemptCount += 1;
+    job.leaseExpiresAt = leaseExpiresAt;
     job.updatedAt = now;
     return Promise.resolve(job);
   }
@@ -697,6 +712,88 @@ void test("times out each attempt and performs only one allowed retry", async ()
   await waitForTerminal(repository);
   assert.equal(repository.jobs[0]?.terminalReason, "PROVIDER_TIMEOUT");
   assert.equal(repository.jobs[0].attemptCount, 2);
+});
+
+const pausedProvider = () => {
+  const call = pausedRead();
+  const provider = new SequenceProvider([normalized, normalized]);
+  const analyze = provider.analyze.bind(provider);
+  provider.analyze = async (...payload) => {
+    const analysis = await analyze(...payload);
+    await call.wait();
+    return analysis;
+  };
+  return { provider, call };
+};
+
+void test("the poller never reclaims a job its own process still runs", async () => {
+  const { provider, call } = pausedProvider();
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    provider,
+  );
+  const accepted = await value.service.create(request(), journalId, "1");
+  await call.started;
+  const job = value.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(0);
+  const poll = value.worker.run();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  call.resume();
+  await poll.catch(() => undefined);
+  await waitForTerminal(value.repository);
+  assert.equal(provider.calls, 1);
+  const completed = await value.service.get(request(), accepted.jobId);
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.equal(completed.attemptCount, 1);
+  assert.equal(completed.result?.summary, normalized.summary);
+});
+
+void test("renews the lease for the provider attempt so another process cannot reclaim it", async () => {
+  const { provider, call } = pausedProvider();
+  const entitlement = new SequenceEntitlement([freeEntitlement]);
+  const value = subject(
+    new SequenceConsent([granted, granted, granted]),
+    provider,
+    entitlement,
+  );
+  const current = entitlement.current.bind(entitlement);
+  entitlement.current = (bearer) => {
+    const job = value.repository.jobs[0];
+    assert.ok(job);
+    job.leaseExpiresAt = new Date(Date.now() - 1);
+    return current(bearer);
+  };
+  const other = new AnalysisWorker(
+    value.repository,
+    new SequenceConsent([]),
+    new SequenceEntitlement([]),
+    new TestRouter(),
+    provider,
+    configuration,
+  );
+  await value.service.create(request(), journalId, "1");
+  await call.started;
+  await other.run();
+  call.resume();
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.terminalReason, null);
+  assert.equal(value.repository.jobs[0].status, "SUCCEEDED");
+  assert.equal(provider.calls, 1);
+});
+
+void test("takes a new lease owner for every claim", async () => {
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    new SequenceProvider([
+      new ProviderFailure("RETRYABLE", "UNAVAILABLE"),
+      normalized,
+    ]),
+  );
+  await value.service.create(request(), journalId, "1");
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.claimedBy.length, 2);
+  assert.equal(new Set(value.repository.claimedBy).size, 2);
 });
 
 const randomJobId = (state: "STALE" | "DELETED") =>

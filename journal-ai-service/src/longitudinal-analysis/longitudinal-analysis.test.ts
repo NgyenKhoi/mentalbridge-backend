@@ -105,16 +105,25 @@ class MemoryRepository implements LongitudinalAnalysisRepository {
     return Promise.resolve(this.sourceLoad);
   }
 
-  claim(workerId: string, now: Date, leaseExpiresAt: Date, jobId?: string) {
+  readonly claimedBy: string[] = [];
+  claim(
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+    jobId?: string,
+    activeJobIds: readonly string[] = [],
+  ) {
     const job = this.jobs.find(
       (candidate) =>
         (!jobId || candidate._id === jobId) &&
+        !activeJobIds.includes(candidate._id) &&
         ((candidate.status === "QUEUED" && candidate.nextAttemptAt <= now) ||
           (candidate.status === "RUNNING" &&
             candidate.leaseExpiresAt !== null &&
             candidate.leaseExpiresAt <= now)),
     );
     if (!job) return Promise.resolve(null);
+    this.claimedBy.push(workerId);
     job.status = "RUNNING";
     job.leaseOwner = workerId;
     job.leaseExpiresAt = leaseExpiresAt;
@@ -122,10 +131,16 @@ class MemoryRepository implements LongitudinalAnalysisRepository {
     return Promise.resolve(job);
   }
 
-  beginAttempt(jobId: string, workerId: string, now: Date) {
+  beginAttempt(
+    jobId: string,
+    workerId: string,
+    now: Date,
+    leaseExpiresAt: Date,
+  ) {
     const job = this.ownedLease(jobId, workerId);
     if (job.attemptCount >= 2) return Promise.resolve(null);
     job.attemptCount += 1;
+    job.leaseExpiresAt = leaseExpiresAt;
     job.updatedAt = now;
     return Promise.resolve(job);
   }
@@ -744,6 +759,115 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
       reason === "REVOKED" ? "CONSENT_REVOKED" : "CONSENT_REQUIRED",
     );
   }
+});
+
+const pausedProvider = () => {
+  const call = pausedRead();
+  const provider = new SequenceProvider([normalized, normalized]);
+  const analyze = provider.analyze.bind(provider);
+  provider.analyze = async (...payload) => {
+    const analysis = await analyze(...payload);
+    await call.wait();
+    return analysis;
+  };
+  return { provider, call };
+};
+
+void test("the longitudinal poller never reclaims a job its own process still runs", async () => {
+  const { provider, call } = pausedProvider();
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    provider,
+  );
+  value.repository.selectedSources = sources(3, 3);
+  const accepted = await value.service.create(request());
+  await call.started;
+  const job = value.repository.jobs[0];
+  assert.ok(job);
+  job.leaseExpiresAt = new Date(0);
+  const poll = value.worker.run();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  call.resume();
+  await poll.catch(() => undefined);
+  await waitForTerminal(value.repository);
+  assert.equal(provider.calls, 1);
+  const completed = await value.service.get(request(), accepted.jobId);
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.equal(completed.attemptCount, 1);
+  assert.deepEqual(completed.result?.contextSignals, normalized.contextSignals);
+});
+
+void test("renews the longitudinal lease for the provider attempt so another process cannot reclaim it", async () => {
+  const { provider, call } = pausedProvider();
+  const value = subject(
+    new SequenceConsent([granted, granted, granted]),
+    provider,
+  );
+  value.repository.realLoad = () => {
+    const job = value.repository.jobs[0];
+    assert.ok(job);
+    job.leaseExpiresAt = new Date(Date.now() - 1);
+    return Promise.resolve(value.repository.sourceLoad);
+  };
+  const other = new LongitudinalAnalysisWorker(
+    value.repository,
+    new SequenceConsent([]),
+    new FixedEntitlement(),
+    new FixedRouter(),
+    provider,
+    configuration,
+  );
+  await value.service.create(request());
+  await call.started;
+  await other.run();
+  call.resume();
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.terminalReason, null);
+  assert.equal(value.repository.jobs[0].status, "SUCCEEDED");
+  assert.equal(provider.calls, 1);
+});
+
+void test("takes a new longitudinal lease owner for every claim", async () => {
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 6 }, () => granted)),
+    new SequenceProvider([
+      new ProviderFailure("RETRYABLE", "UNAVAILABLE"),
+      normalized,
+    ]),
+  );
+  await value.service.create(request());
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.claimedBy.length, 2);
+  assert.equal(new Set(value.repository.claimedBy).size, 2);
+});
+
+void test("a longitudinal run that lost its lease removes only its own result", async () => {
+  const real = new MongoLongitudinalAnalysisRepository({
+    ...configuration,
+    MONGODB_URI: "mongodb://127.0.0.1:1",
+    MONGODB_DATABASE: "synthetic_lease",
+    MONGODB_CONNECTION_TIMEOUT_MS: 1,
+  });
+  const deletions: unknown[] = [];
+  Object.assign(real, {
+    connect: () => Promise.resolve(),
+    results: {
+      insertOne: () =>
+        Promise.reject(Object.assign(new Error("duplicate"), { code: 11_000 })),
+      deleteOne: (filter: unknown) => {
+        deletions.push(filter);
+        return Promise.resolve();
+      },
+    },
+    jobs: { updateOne: () => Promise.resolve({ matchedCount: 0 }) },
+  });
+  await real.succeed(
+    { _id: "job" } as LongitudinalAnalysisJob,
+    "lost-lease",
+    { _id: "late-result", jobId: "job" } as LongitudinalAnalysisResult,
+    new Date(),
+  );
+  assert.deepEqual(deletions, [{ _id: "late-result" }]);
 });
 
 void test("longitudinal-v2 asks for short Vietnamese user-facing labels and keeps v1 readable", () => {
