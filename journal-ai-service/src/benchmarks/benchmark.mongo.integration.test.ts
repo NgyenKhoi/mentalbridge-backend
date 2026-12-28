@@ -4,7 +4,7 @@ import test from "node:test";
 import { createRequire } from "node:module";
 
 import { MongoClient } from "mongodb";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet, MongoMemoryServer } from "mongodb-memory-server";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { ExactRevisionProvider } from "../llm-providers/llm-providers.js";
@@ -312,7 +312,7 @@ void test("reserves concurrent admin commands and persists immutable governed ve
 });
 
 void test("recovers a run that a restart left behind so its dataset can be archived", async () => {
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const databaseName = "benchmark_recovery_integration";
   const client = new MongoClient(mongo.getUri());
   const database = client.db(databaseName);
@@ -327,7 +327,7 @@ void test("recovers a run that a restart left behind so its dataset can be archi
   const cutoff = new Date("2026-12-28T06:00:00.000Z");
   const stale = new Date("2026-12-28T05:00:00.000Z");
   const recent = new Date("2026-12-28T07:00:00.000Z");
-  const seed = async (version: string, startedAt: Date) => {
+  const seed = async (version: string) => {
     await store.insertDataset({
       datasetId: "recovery",
       version,
@@ -360,6 +360,8 @@ void test("recovers a run that a restart left behind so its dataset can be archi
         contentSha256: "a".repeat(64),
       },
     });
+  };
+  const startRun = async (version: string, startedAt: Date) => {
     await store.claimDatasetForRun("recovery", version);
     const runId = randomUUID();
     const candidate = {
@@ -387,8 +389,11 @@ void test("recovers a run that a restart left behind so its dataset can be archi
   };
 
   try {
-    const abandoned = await seed("v1", stale);
-    const live = await seed("v2", recent);
+    await seed("v1");
+    await seed("v2");
+    const abandoned = await startRun("v1", stale);
+    const abandonedBesideLive = await startRun("v2", stale);
+    const live = await startRun("v2", recent);
 
     await store.recoverStaleRuns(cutoff);
 
@@ -397,10 +402,11 @@ void test("recovers a run that a restart left behind so its dataset can be archi
     assert.equal(recovered.failureClassification, "EXECUTION_FAILED");
     assert.ok(recovered.completedAt);
     assert.ok(await store.archiveDataset("recovery", "v1", new Date()));
+    assert.equal((await store.findRun(abandonedBesideLive))?.status, "FAILED");
     assert.equal((await store.findRun(live))?.status, "RUNNING");
     assert.equal(
-      await store.archiveDataset("recovery", "v2", new Date()),
-      null,
+      (await store.findDataset("recovery", "v2"))?.activeRunCount,
+      1,
     );
   } finally {
     await store.onModuleDestroy();

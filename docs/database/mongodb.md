@@ -956,9 +956,9 @@ provider errors that contain payloads, credentials, journals, and personal data.
 
 `activeRunCount` on a governed dataset blocks its archive while an administrator
 run is active. At startup and then hourly the service checks every dataset with
-a claim: when no run of that version started in the last six hours, its
-`RUNNING` runs become `FAILED` with `EXECUTION_FAILED` and the count returns to
-zero, so a restart cannot lock the dataset.
+a claim: its runs that are still `RUNNING` six hours after they started become
+`FAILED` with `EXECUTION_FAILED`, and the count drops by that number in the same
+transaction, so a restart cannot lock the dataset.
 
 ## Retention and encryption
 

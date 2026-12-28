@@ -359,37 +359,38 @@ export class MongoBenchmarkAdministrationStore
   async recoverStaleRuns(startedBefore: Date): Promise<void> {
     const claimed = await this.datasets
       .find({ activeRunCount: { $gt: 0 } })
-      .project<
-        Pick<
-          DatasetDocument,
-          "_id" | "datasetId" | "version" | "activeRunCount"
-        >
-      >({ datasetId: 1, version: 1, activeRunCount: 1 })
+      .project<Pick<DatasetDocument, "_id" | "datasetId" | "version">>({
+        datasetId: 1,
+        version: 1,
+      })
       .toArray();
-    for (const { _id, datasetId, version, activeRunCount } of claimed) {
-      const runsOfDataset = { datasetId, datasetVersion: version };
-      if (
-        await this.runs.findOne({
-          ...runsOfDataset,
-          startedAt: { $gte: startedBefore },
-        })
-      )
-        continue;
-      await this.runs.updateMany(
-        { ...runsOfDataset, status: "RUNNING" },
-        {
-          $set: {
-            status: "FAILED",
-            completedAt: new Date(),
-            failureClassification: "EXECUTION_FAILED",
-          },
-        },
+    for (const { _id, datasetId, version } of claimed)
+      await this.client.withSession((session) =>
+        session.withTransaction(async () => {
+          const { modifiedCount } = await this.runs.updateMany(
+            {
+              datasetId,
+              datasetVersion: version,
+              status: "RUNNING",
+              startedAt: { $lt: startedBefore },
+            },
+            {
+              $set: {
+                status: "FAILED",
+                completedAt: new Date(),
+                failureClassification: "EXECUTION_FAILED",
+              },
+            },
+            { session },
+          );
+          if (modifiedCount > 0)
+            await this.datasets.updateOne(
+              { _id, activeRunCount: { $gte: modifiedCount } },
+              { $inc: { activeRunCount: -modifiedCount } },
+              { session },
+            );
+        }),
       );
-      await this.datasets.updateOne(
-        { _id, activeRunCount },
-        { $set: { activeRunCount: 0 } },
-      );
-    }
   }
 
   async listRuns(): Promise<GovernedBenchmarkRun[]> {
