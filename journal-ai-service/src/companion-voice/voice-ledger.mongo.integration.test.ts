@@ -1481,6 +1481,45 @@ void test("voice ledger enforces quota and fencing across independent Mongo clie
   );
 
   await t.test(
+    "a write that read the clock before a concurrent commit succeeds and never moves time backwards",
+    async () => {
+      const { a, b } = await fixture();
+      const request = input();
+      const reserved = await a.reserve(request);
+      const session = await a.claimDispatch(reserved.voiceSessionId, start);
+      await a.transition(
+        session.voiceSessionId,
+        guard(session, 1),
+        "ACTIVE",
+        at(100),
+      );
+      await a.renewAuthority(request.ownerId, session.voiceSessionId, at(1005));
+      const spoken = await b.recordSpeechActivity(
+        session.voiceSessionId,
+        guard(session, 2),
+        at(1000),
+      );
+      assert.equal(spoken.updatedAt.getTime(), at(1005).getTime());
+      assert.equal(spoken.lastActivityAt.getTime(), at(1005).getTime());
+      const renewed = await b.renewAuthority(
+        request.ownerId,
+        session.voiceSessionId,
+        at(1002),
+      );
+      assert.equal(renewed.updatedAt.getTime(), at(1005).getTime());
+      assert.equal(renewed.authorityExpiresAt.getTime(), at(11_002).getTime());
+      await assert.rejects(
+        b.recordSpeechActivity(
+          session.voiceSessionId,
+          { ...guard(session, 2), leaseId: randomUUID() },
+          at(1000),
+        ),
+        code("STALE_ATTEMPT"),
+      );
+    },
+  );
+
+  await t.test(
     "midnight and plan upgrade preserve existing admission and charge original day",
     async () => {
       const { a } = await fixture();
