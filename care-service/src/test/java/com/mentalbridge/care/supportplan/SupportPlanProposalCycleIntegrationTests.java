@@ -236,6 +236,32 @@ class SupportPlanProposalCycleIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
+	void longPauseDoesNotBackfillPausedDaysAsMissedWork() throws Exception {
+		UUID user = profile();
+		UUID plan = UUID.fromString(propose(user).path("supportPlanId").asText());
+		at("2026-10-01T17:05:00Z");
+		activate(user, plan);
+		at("2026-10-03T03:00:00Z");
+		transition(user, plan, 1, "PAUSED");
+		at("2026-10-22T03:00:00Z");
+		transition(user, plan, 2, "ACTIVE");
+		mvc.perform(get("/api/v2/support-plan-occurrences").with(user(user))
+				.param("from", "2026-10-03").param("through", "2026-10-22"))
+				.andExpect(status().isOk());
+		assertThat(jdbc.sql("""
+				select count(*) from support_plan_activity_occurrence where support_plan_id=:id
+				and source_action_type <> 'REASSESSMENT_SCREENING' and state='SCHEDULED'
+				and scheduled_at >= timestamptz '2026-10-03 03:00:00+00'
+				and scheduled_at < timestamptz '2026-10-22 03:00:00+00'
+				""").param("id", plan).query(Long.class).single()).isZero();
+		assertThat(jdbc.sql("""
+				select count(*) from support_plan_activity_occurrence where support_plan_id=:id
+				and source_action_type <> 'REASSESSMENT_SCREENING' and state_reason='PLAN_PAUSED'
+				and local_date between '2026-10-16' and '2026-10-21'
+				""").param("id", plan).query(Long.class).single()).isPositive();
+	}
+
+	@Test
 	void delayedContinuationDoesNotBackfillReviewGapAsMissedWork() throws Exception {
 		UUID user = profile();
 		UUID plan = UUID.fromString(propose(user).path("supportPlanId").asText());

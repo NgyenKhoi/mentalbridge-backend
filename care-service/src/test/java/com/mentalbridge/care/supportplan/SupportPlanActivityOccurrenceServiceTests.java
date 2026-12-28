@@ -129,6 +129,31 @@ class SupportPlanActivityOccurrenceServiceTests {
 		assertThat(generatedDates(occurrences)).containsExactly("2026-10-16", "2026-10-17", "2026-10-18");
 	}
 
+	@Test
+	void resumeCancelsEveryPausedDayInsteadOfLeavingItForLaterReads() {
+		UUID planId = UUID.randomUUID();
+		Instant activatedAt = Instant.parse("2026-10-01T03:00:00Z");
+		Instant pausedAt = Instant.parse("2026-10-03T03:00:00Z");
+		Instant resumedAt = Instant.parse("2026-10-22T03:00:00Z");
+		var plan = mock(SupportPlanEntity.class);
+		when(plan.id()).thenReturn(planId);
+		when(plan.userId()).thenReturn(UUID.randomUUID());
+		var schedule = schedule(plan, LocalDate.parse("2026-10-01"), activatedAt);
+		schedule.pause(pausedAt);
+		var plans = mock(SupportPlanRepository.class);
+		var schedules = mock(SupportPlanActivityScheduleRepository.class);
+		var occurrences = mock(SupportPlanActivityOccurrenceRepository.class);
+		when(plans.findById(planId)).thenReturn(Optional.of(plan));
+		when(schedules.findBySupportPlanIdForUpdate(planId)).thenReturn(List.of(schedule));
+		var service = new SupportPlanActivityOccurrenceService(plans, null, null, schedules, occurrences, null,
+				null, Clock.fixed(resumedAt, java.time.ZoneOffset.UTC), new com.fasterxml.jackson.databind.ObjectMapper());
+
+		service.resume(plan, pausedAt, resumedAt);
+
+		assertThat(generatedDates(occurrences)).contains("2026-10-03", "2026-10-16", "2026-10-21", "2026-10-22");
+		verify(occurrences).cancelPausedGap(planId, pausedAt, resumedAt);
+	}
+
 	private SupportPlanActivityScheduleEntity schedule(SupportPlanEntity plan, LocalDate effectiveFrom,
 			Instant activatedAt) {
 		var action = mock(PlanActionEntity.class);

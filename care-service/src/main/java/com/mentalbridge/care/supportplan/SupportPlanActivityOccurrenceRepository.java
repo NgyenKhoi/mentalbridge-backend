@@ -130,6 +130,17 @@ interface SupportPlanActivityOccurrenceRepository
 	@Modifying(flushAutomatically = true)
 	@Query(value = """
 			update support_plan_activity_occurrence
+			set state = 'CANCELLED', state_reason = 'PLAN_PAUSED', cancelled_at = :now,
+			    updated_at = :now, version = version + 1
+			where support_plan_id = :planId and state = 'SCHEDULED'
+			  and scheduled_at >= :pausedAt and scheduled_at < :now
+			""", nativeQuery = true)
+	int cancelPausedGap(@Param("planId") UUID planId, @Param("pausedAt") Instant pausedAt,
+			@Param("now") Instant now);
+
+	@Modifying(flushAutomatically = true)
+	@Query(value = """
+			update support_plan_activity_occurrence
 			set state = 'CANCELLED', state_reason = 'REVIEW_DUE', cancelled_at = :now,
 			    updated_at = :now, version = version + 1
 			where support_plan_id = :planId and state = 'SCHEDULED' and local_date >= :reviewDueOn

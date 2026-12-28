@@ -547,7 +547,7 @@ public class SupportPlanActivityOccurrenceService {
 	}
 
 	@Transactional
-	void resume(SupportPlanEntity plan, Instant now) {
+	void resume(SupportPlanEntity plan, Instant pausedAt, Instant now) {
 		var values = schedules.findBySupportPlanIdForUpdate(plan.id());
 		if (values.isEmpty()) {
 			activate(plan, now);
@@ -556,6 +556,20 @@ public class SupportPlanActivityOccurrenceService {
 		for (var schedule : values) {
 			schedule.resume(now);
 		}
+		// Rows for paused days never existed beyond the horizon; create them cancelled so reads cannot open them.
+		var cycle = SupportPlanCycle.view(plan, now);
+		for (var schedule : values) {
+			ZoneId zone = zone(schedule.timezone());
+			LocalDate today = now.atZone(zone).toLocalDate();
+			LocalDate pausedOn = pausedAt.atZone(zone).toLocalDate();
+			// Reads never generate before today minus the query window, so older paused days need no row.
+			LocalDate earliestReadable = today.minusDays(MAX_QUERY_DAYS + 1);
+			LocalDate from = pausedOn.isBefore(earliestReadable) ? earliestReadable : pausedOn;
+			if (!generatesOccurrences(schedule, from)) continue;
+			generateOne(schedule, from, today, cycle == null ? null : cycle.startedOn(),
+					cycle == null ? null : cycle.reviewDueOn(), now);
+		}
+		occurrences.cancelPausedGap(plan.id(), pausedAt, now);
 		if (SupportPlanCycle.applies(plan)) rescheduleCycleReview(plan, now, false);
 		occurrences.restoreFuturePaused(plan.id(), now);
 		reconcileReviewDue(plan, now);
