@@ -1188,4 +1188,5 @@ void test("a job reclaimed after a crash during its provider call never calls th
   assert.equal(job.terminalReason, "PROVIDER_UNAVAILABLE");
   assert.equal(job.attemptCount, 1);
   assert.equal(restarted.provider.calls, 0);
+  call.resume();
 });

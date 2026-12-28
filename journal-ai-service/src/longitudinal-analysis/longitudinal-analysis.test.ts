@@ -919,7 +919,9 @@ void test("a longitudinal job reclaimed after a crash during its provider call n
     new SequenceConsent(Array.from({ length: 4 }, () => granted)),
     provider,
   );
-  const accepted = await crashed.service.create(request());
+  // The periods come from the clock, so both calls must share one request.
+  const command = request();
+  const accepted = await crashed.service.create(command);
   await call.started;
   const job = crashed.repository.jobs[0];
   assert.ok(job);
@@ -929,11 +931,12 @@ void test("a longitudinal job reclaimed after a crash during its provider call n
     new SequenceConsent(Array.from({ length: 4 }, () => granted)),
   );
   restarted.repository.jobs.push(job);
-  const replayed = await restarted.service.create(request());
+  const replayed = await restarted.service.create(command);
   await waitForTerminal(restarted.repository);
 
   assert.equal(replayed.jobId, accepted.jobId);
   assert.equal(job.terminalReason, "PROVIDER_UNAVAILABLE");
   assert.equal(job.attemptCount, 1);
   assert.equal(restarted.provider.calls, 0);
+  call.resume();
 });
