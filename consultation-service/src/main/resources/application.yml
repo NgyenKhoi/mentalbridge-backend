@@ -1,6 +1,10 @@
 spring:
   application:
     name: consultation-service
+  task:
+    scheduling:
+      pool:
+        size: 4
   servlet:
     multipart:
       max-file-size: 10MB
@@ -28,6 +32,7 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        max.block.ms: 5000
     consumer:
       group-id: ${CONSULTATION_ACCOUNT_LIFECYCLE_GROUP:consultation-account-lifecycle-v1}
       auto-offset-reset: earliest
