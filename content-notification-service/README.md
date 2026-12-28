@@ -223,6 +223,12 @@ does not claim physical display. Disable the worker before rolling back; additiv
 registration and attempt evidence remains intact. CI uses a mocked provider and
 does not constitute staging or real-device delivery evidence.
 
+Administrator actions on resources and the safety directory are relayed from the
+admin audit outbox whenever `KAFKA_BOOTSTRAP_SERVERS` is set.
+`CONTENT_ADMIN_AUDIT_TOPIC` overrides the topic (default
+`mentalbridge.admin.audit-event.v1`) and must match Identity's
+`IDENTITY_AUDIT_INGESTION_TOPIC`.
+
 MB-677 reuses Consultation's approved appointment status v2 event and current
 notification-eligibility read to materialize one native appointment reminder
 fact at the existing exact 60-minute target. The current preference, quiet
