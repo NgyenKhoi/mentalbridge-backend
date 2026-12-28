@@ -79,7 +79,7 @@ account to choose the workspace and does not default to USER if that lookup fail
 | `GOOGLE_OAUTH_CLIENT_SECRET` | No | Google OAuth web client secret, Identity only | empty |
 | `IDENTITY_BREVO_SENDER_NAME` | Yes | Transactional sender display name | `MentalBridge` |
 | `IDENTITY_VERIFICATION_URL` | Yes | Frontend verification URL receiving the challenge query parameter | `http://localhost:3000/verify-email` |
-| `IDENTITY_PASSWORD_RECOVERY_URL` | Yes | Frontend reset-password URL receiving the one-time recovery challenge | `http://localhost:3000/reset-password` |
+| `IDENTITY_PASSWORD_RECOVERY_URL` | Yes | Frontend reset-password URL receiving the one-time recovery challenge; a Compose deployment must set it to its public web origin, otherwise recovery emails link to localhost | `http://localhost:3000/reset-password` |
 | `IDENTITY_E2E_SEED` | No | Enables synthetic-account seeding only with the `e2e` Spring profile | `false` |
 | `IDENTITY_E2E_USER_A_EMAIL` | When seeded | User A address; must end in `@synthetic.invalid` | `e2e-user-a@synthetic.invalid` |
 | `IDENTITY_E2E_USER_B_EMAIL` | When seeded | User B address; must end in `@synthetic.invalid` | `e2e-user-b@synthetic.invalid` |
@@ -119,7 +119,7 @@ cd identity-service
 .\mvnw.cmd spring-boot:run
 ```
 
-The Brevo adapter is the only runtime email delivery path. It sends verification and password-recovery URLs only for eligible accounts after the owning transaction commits. Provider failure is logged with safe identifiers only and does not change the endpoint's generic response. Automated tests replace the delivery port with a mock and never call Brevo. Do not commit or share the `.env`, and use a development provider key rather than a production credential.
+The Brevo adapter is the only runtime email delivery path. It sends verification and password-recovery URLs only for eligible accounts after the owning transaction commits. Delivery runs outside the request on a bounded executor (two threads, 100 queued messages), so a slow provider holds neither a database connection nor the response; the queue is in memory, so a message that is rejected by a full queue or lost on a crash needs a new resend or recovery request. Brevo and Google calls use a 1-second connect and 5-second read timeout. Provider failure is logged with safe identifiers only and does not change the endpoint's generic response. Automated tests replace the delivery port with a mock and never call Brevo. Do not commit or share the `.env`, and use a development provider key rather than a production credential.
 
 The capstone dev/staging database provisions the sole `ADMIN` through changeset `identity-011-staging-admin-seed` (context `seed`) when no `ADMIN` exists, as accepted in the [ADR 0008 amendment](../docs/adr/0008-single-role-accounts-and-admin-bootstrap.md#amendment-2026-11-04-capstone-devstaging-admin-seed). Only the BCrypt cost-12 hash is committed. The migration job has no context filter and applies the seed; tests select context `test` to retain their own ADMIN fixtures. Production must select a context that excludes `seed` and use an operator bootstrap with externally supplied credentials. Public registration and account-administration APIs never create or promote an administrator; the database enforces at most one. The seed has no automatic rollback because an existing administrator must never be deleted when insertion was skipped.
 
@@ -150,7 +150,7 @@ $env:IDENTITY_DB_PASSWORD='<identity-password>'
 .\mvnw.cmd test
 ```
 
-The generated context test uses PostgreSQL, Kafka, and Redis Testcontainers and disables live Eureka registration.
+The generated context test uses PostgreSQL and Kafka Testcontainers and disables live Eureka registration.
 
 ## Runtime contract status
 
@@ -191,6 +191,6 @@ The implemented internal endpoint
 for an active account with a verified email and requires the dedicated service
 token. It is not a general account/profile read.
 
-Only OpenAPI paths marked `x-mentalbridge-status: implemented` have runtime handlers. They currently cover registration, email verification/resend, login, refresh, logout/logout-all, password recovery/reset/change, and current-account retrieval. Contract and provider tests compare this exact set with the Spring request mappings so an unavailable operation cannot silently become a frontend-facing 404.
+Only OpenAPI paths marked `x-mentalbridge-status: implemented` have runtime handlers. They currently cover registration, email verification/resend, login, refresh, logout/logout-all, password recovery/reset/change, current-account retrieval, account administration, administration audit, platform reports and schedules, retention governance, and product-journey metrics. Contract and provider tests compare this exact set with the Spring request mappings so an unavailable operation cannot silently become a frontend-facing 404.
 
-Account administration remains explicitly marked `planned`. Its forward schemas remain published for design coordination, but clients must not call it until a later Identity slice changes its status and supplies the matching implementation and tests.
+No operation is currently marked `planned`.

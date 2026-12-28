@@ -89,7 +89,6 @@ services:
     environment:
       <<: *java-service-environment
       SERVER_PORT: 8080
-      MANAGEMENT_HEALTH_REDIS_ENABLED: "false"
       SPRING_PROFILES_ACTIVE: ${IDENTITY_SPRING_PROFILES_ACTIVE:-dev}
       IDENTITY_DB_URL: ${IDENTITY_DB_URL:?Set the shared dev/staging Identity database URL in .env}
       IDENTITY_DB_USERNAME: ${IDENTITY_DB_USERNAME:?Set the shared dev/staging Identity database username in .env}
@@ -98,7 +97,6 @@ services:
       IDENTITY_JWT_PRIVATE_KEY: ${IDENTITY_JWT_PRIVATE_KEY:?Generate local Identity keys and set IDENTITY_JWT_PRIVATE_KEY in .env}
       IDENTITY_ENCRYPTION_KEY_VERSION: ${IDENTITY_ENCRYPTION_KEY_VERSION:-review1-demo-v1}
       IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY:?Generate local Identity keys and set IDENTITY_ENCRYPTION_KEY in .env}
-      IDENTITY_VERIFICATION_DELIVERY_MODE: ${IDENTITY_VERIFICATION_DELIVERY_MODE:-local-file}
       IDENTITY_BREVO_BASE_URL: ${IDENTITY_BREVO_BASE_URL:-https://api.brevo.com}
       IDENTITY_BREVO_API_KEY: ${IDENTITY_BREVO_API_KEY:-}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
@@ -111,7 +109,7 @@ services:
       IDENTITY_ACCOUNT_STATUS_COMMUNITY_SERVICE_TOKEN: ${IDENTITY_ACCOUNT_STATUS_COMMUNITY_SERVICE_TOKEN:?Set the dedicated Community account-status token in .env}
       IDENTITY_ACCOUNT_STATUS_CONSULTATION_SERVICE_TOKEN: ${IDENTITY_ACCOUNT_STATUS_CONSULTATION_SERVICE_TOKEN:?Set the dedicated Consultation account-status token in .env}
       IDENTITY_VERIFICATION_URL: ${IDENTITY_VERIFICATION_URL:-http://localhost:3000/verify-email}
-      IDENTITY_LOCAL_VERIFICATION_DIRECTORY: /var/lib/mentalbridge/identity-verification
+      IDENTITY_PASSWORD_RECOVERY_URL: ${IDENTITY_PASSWORD_RECOVERY_URL:-http://localhost:3000/reset-password}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       IDENTITY_OUTBOX_RELAY_ENABLED: ${IDENTITY_OUTBOX_RELAY_ENABLED:-true}
       IDENTITY_OUTBOX_RELAY_BATCH_SIZE: ${IDENTITY_OUTBOX_RELAY_BATCH_SIZE:-100}
@@ -121,8 +119,6 @@ services:
       IDENTITY_OUTBOX_RELAY_RETRY_MAXIMUM: ${IDENTITY_OUTBOX_RELAY_RETRY_MAXIMUM:-PT5M}
       CARE_SERVICE_BASE_URL: http://care:8081
       CONSULTATION_SERVICE_BASE_URL: http://consultation:8082
-    volumes:
-      - identity-verification:/var/lib/mentalbridge/identity-verification
     ports:
       - "${SERVICE_BIND_ADDRESS:-127.0.0.1}:${IDENTITY_PORT:-8080}:8080"
     depends_on:
@@ -676,7 +672,6 @@ services:
       - review1
 
 volumes:
-  identity-verification:
   redis-data:
 
 networks:

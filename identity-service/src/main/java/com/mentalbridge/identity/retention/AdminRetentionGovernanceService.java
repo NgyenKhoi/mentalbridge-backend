@@ -690,9 +690,6 @@ public class AdminRetentionGovernanceService {
 			"ACCOUNT_NOT_FOUND"
 	);
 
-	public static final Set<String> APPROVED_FAILURE_CODES = APPROVED_DELETION_FAILURE_CODES;
-	public static final Set<String> APPROVED_FAILURE_REASONS = APPROVED_DELETION_FAILURE_REASONS;
-
 	private static final java.util.regex.Pattern APPROVED_IDENTITY_EVIDENCE_PATTERN =
 			java.util.regex.Pattern.compile("^audit:identity:account-deleted:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", java.util.regex.Pattern.CASE_INSENSITIVE);
 
@@ -714,10 +711,6 @@ public class AdminRetentionGovernanceService {
 			}
 		}
 		return null;
-	}
-
-	private String safeFailureCode(String code) {
-		return safeExecutionFailureCode(code);
 	}
 
 	private String safeFailureReason(String reason) {

@@ -134,7 +134,44 @@ public class AdministrationAuditService {
             "ELIGIBLE_MATCH",
             "PRIMARY_REQUIRED",
             "CONTENT_VERSION_STALE",
-            "DOMAIN_OR_PATHWAY_NOT_ELIGIBLE"
+            "DOMAIN_OR_PATHWAY_NOT_ELIGIBLE",
+            // Data retention governance
+            "CAPABILITY_UNAVAILABLE",
+            "LOCK_ACQUISITION_FAILED",
+            "CONCURRENT_SWEEP_RUNNING",
+            "RETRY_EXHAUSTED",
+            "PURGE_COMPLETED",
+            "SWEEP_EXECUTION_FAILED",
+            "ALREADY_COMPLETED",
+            "HOLD_ACTIVE",
+            "EXECUTION_SCHEDULE_NOT_REACHED",
+            "MISSING_OWNER_FACTS",
+            "MISSING_IDENTITY_FACT",
+            "EXTERNAL_OWNER_RETRY_UNSUPPORTED",
+            "DELETION_COMPLETED",
+            "DELETION_ATTEMPTED_IN_PROGRESS",
+            "ACCOUNT_NOT_FOUND",
+            "LEGAL_HOLD_STATUTORY_INQUIRY",
+            "LEGAL_HOLD_PENDING_DISPUTE",
+            "LEGAL_HOLD_ACTIVE_SAFETY_REVIEW",
+            "LEGAL_HOLD_SCHEDULED_APPOINTMENT_ACTIVE",
+            "LEGAL_HOLD_USER_CONTESTED",
+            "LEGAL_HOLD_AUDIT_COMPLIANCE_HOLD",
+            "LEGAL_HOLD_UNRECOGNIZED_REASON",
+            "OPERATIONAL_HOLD_STATUTORY_INQUIRY",
+            "OPERATIONAL_HOLD_PENDING_DISPUTE",
+            "OPERATIONAL_HOLD_ACTIVE_SAFETY_REVIEW",
+            "OPERATIONAL_HOLD_SCHEDULED_APPOINTMENT_ACTIVE",
+            "OPERATIONAL_HOLD_USER_CONTESTED",
+            "OPERATIONAL_HOLD_AUDIT_COMPLIANCE_HOLD",
+            "OPERATIONAL_HOLD_UNRECOGNIZED_REASON",
+            "DISPUTE_HOLD_STATUTORY_INQUIRY",
+            "DISPUTE_HOLD_PENDING_DISPUTE",
+            "DISPUTE_HOLD_ACTIVE_SAFETY_REVIEW",
+            "DISPUTE_HOLD_SCHEDULED_APPOINTMENT_ACTIVE",
+            "DISPUTE_HOLD_USER_CONTESTED",
+            "DISPUTE_HOLD_AUDIT_COMPLIANCE_HOLD",
+            "DISPUTE_HOLD_UNRECOGNIZED_REASON"
     );
 
     private Specification<SecurityAuditEventEntity> specification(EffectiveQuery query, Cursor after) {
@@ -301,8 +338,9 @@ public class AdministrationAuditService {
         }
     }
 
-    public enum AuditSourceService { IDENTITY, CONSULTATION, CONTENT, COMMUNITY }
-    public enum AuditDomain { ACCOUNT_ADMINISTRATION, SPECIALIST_REVIEW, RESOURCE_MANAGEMENT, COMMUNITY_MODERATION }
+    public enum AuditSourceService { IDENTITY, CARE, CONSULTATION, JOURNAL_AI, CONTENT, COMMUNITY }
+    public enum AuditDomain { ACCOUNT_ADMINISTRATION, SPECIALIST_REVIEW, RESOURCE_MANAGEMENT, COMMUNITY_MODERATION,
+        DATA_RETENTION }
     public enum AuditActorType { ADMIN, SYSTEM }
     public enum AuditResult { SUCCEEDED, DENIED, FAILED }
 

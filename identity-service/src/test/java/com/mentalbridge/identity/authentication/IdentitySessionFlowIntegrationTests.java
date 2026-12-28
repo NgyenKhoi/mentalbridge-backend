@@ -30,12 +30,15 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.identity.IdentityTestProperties;
 import com.mentalbridge.identity.TestcontainersConfiguration;
+import com.mentalbridge.identity.idempotency.IdempotencyRecordCleanup;
 import com.mentalbridge.identity.registration.OutboxRelayPersistence;
 import com.mentalbridge.identity.registration.RegistrationRequested;
 import com.mentalbridge.identity.registration.VerificationDelivery;
@@ -105,6 +108,18 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 
 	@Autowired
 	private JdbcClient jdbc;
+
+	@Autowired
+	private IdempotencyRecordCleanup idempotencyCleanup;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private RefreshSessionService refreshSessions;
+
+	@Autowired
+	private LogoutService logoutService;
 
 	@Autowired
 	private OutboxRelayPersistence outboxRelayPersistence;
@@ -405,6 +420,28 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 	}
 
 	@Test
+	void expiredIdempotencyRecordsAreDeletedAndCurrentOnesStay() throws Exception {
+		var tokens = registerVerifyAndLogin("idempotency-expiry@example.com", "registration-idempotency-expiry");
+		var refreshed = json(mvc.perform(post("/api/v1/auth/refresh").header("Idempotency-Key", "refresh-key-expired")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"refreshToken\":\"" + tokens.get("refreshToken").asText() + "\"}"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		mvc.perform(post("/api/v1/auth/refresh").header("Idempotency-Key", "refresh-key-current")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"refreshToken\":\"" + refreshed.get("refreshToken").asText() + "\"}"))
+				.andExpect(status().isOk());
+		jdbc.sql("""
+				update idempotency_record set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'
+				where idempotency_key = 'refresh-key-expired'
+				""").update();
+
+		idempotencyCleanup.deleteExpired();
+
+		assertThat(jdbc.sql("select idempotency_key from idempotency_record where idempotency_key like 'refresh-key-%'")
+				.query(String.class).list()).containsExactly("refresh-key-current");
+	}
+
+	@Test
 	void logoutAllIsIdempotentAndRevokesExistingRefreshSessions() throws Exception {
 		var tokens = registerVerifyAndLogin("logout-all@example.com", "registration-logout-all-01");
 		var authorization = "Bearer " + tokens.get("accessToken").asText();
@@ -418,6 +455,30 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 				.content("{\"refreshToken\":\"" + tokens.get("refreshToken").asText() + "\"}"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("INVALID_SESSION"));
+	}
+
+	@Test
+	void logoutAllConcurrentWithRefreshLeavesNoActiveSession() throws Exception {
+		var email = "logout-all-race@example.com";
+		var refreshToken = registerVerifyAndLogin(email, "registration-logout-race-01").get("refreshToken").asText();
+		var accountId = jdbc.sql("select id from account where email = :email").param("email", email)
+				.query(UUID.class).single();
+		var executor = Executors.newSingleThreadExecutor();
+		try {
+			var logout = new TransactionTemplate(transactionManager).execute(status -> {
+				refreshSessions.refresh(refreshToken, "refresh-logout-race-01");
+				var pending = executor.submit(() -> logoutService.logoutAll(accountId));
+				awaitLockWait();
+				return pending;
+			});
+			logout.get(30, TimeUnit.SECONDS);
+		}
+		finally {
+			executor.shutdownNow();
+		}
+
+		assertThat(jdbc.sql("select count(*) from refresh_session where account_id = :id and revoked_at is null")
+				.param("id", accountId).query(Long.class).single()).isZero();
 	}
 
 	@Test
@@ -560,6 +621,16 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 		}
 		return mvc.perform(post("/api/v1/auth/refresh").header("Idempotency-Key", idempotencyKey)
 				.contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+	}
+
+	private void awaitLockWait() {
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+		while (jdbc.sql("select count(*) from pg_locks where not granted").query(Long.class).single() == 0) {
+			if (System.nanoTime() > deadline) {
+				throw new IllegalStateException("Logout-all never waited for the refresh transaction");
+			}
+			java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+		}
 	}
 
 	private JsonNode json(String value) throws Exception {

@@ -18,6 +18,19 @@ spring:
         default_schema: public
         jdbc:
           time_zone: UTC
+  http:
+    clients:
+      connect-timeout: 1s
+      read-timeout: 5s
+  task:
+    execution:
+      pool:
+        core-size: 2
+        max-size: 2
+        queue-capacity: 100
+      shutdown:
+        await-termination: true
+        await-termination-period: 8s
   liquibase:
     enabled: false
     change-log: classpath:db/changelog/db.changelog-master.yaml

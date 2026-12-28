@@ -35,6 +35,8 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.proc.SecurityContext;
 
+import jakarta.servlet.DispatcherType;
+
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfiguration {
 
@@ -44,6 +46,7 @@ public class SecurityConfiguration {
 			SecurityProblemSupport securityProblems, AccountStatusAuthorizationService accountStatus) throws Exception {
 		http.csrf(csrf -> csrf.disable()).sessionManagement(session -> session
 				.sessionCreationPolicy(SessionCreationPolicy.STATELESS)).authorizeHttpRequests(authorize -> authorize
+				.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 				.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 				.requestMatchers("/internal/v1/notification-delivery-contacts/**").permitAll()
 				.requestMatchers("/internal/v1/accounts/*/verified-email").permitAll()

@@ -41,10 +41,11 @@ public class AuthenticationPersistence {
 	}
 
 	public Optional<RefreshRecord> findRefreshForUpdate(String tokenHash) {
-		return sessions.findByTokenHashForUpdate(tokenHash).map(session -> {
-			var account = accounts.findByIdForUpdate(session.accountId()).orElseThrow(InvalidSessionException::new);
-			return new RefreshRecord(session.id(), session.familyId(), session.accountId(), account.status(),
-					session.tokenHash(), session.expiresAt(), session.revokedAt(), session.revokeReason(), account.role());
+		return sessions.findAccountIdByTokenHash(tokenHash).flatMap(accountId -> {
+			var account = accounts.findByIdForUpdate(accountId).orElseThrow(InvalidSessionException::new);
+			return sessions.findByTokenHashForUpdate(tokenHash).map(session -> new RefreshRecord(session.id(),
+					session.familyId(), session.accountId(), account.status(), session.tokenHash(), session.expiresAt(),
+					session.revokedAt(), session.revokeReason(), account.role()));
 		});
 	}
 
@@ -61,6 +62,7 @@ public class AuthenticationPersistence {
 	}
 
 	public void revokeAll(UUID accountId, String reason, Instant revokedAt) {
+		accounts.findByIdForUpdate(accountId);
 		var active = sessions.findActiveAccountSessionsForUpdate(accountId);
 		active.forEach(session -> session.revoke(reason, revokedAt));
 	}
