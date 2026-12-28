@@ -91,6 +91,7 @@ export class ReminderOverviewService {
             preferences,
             now,
             deliveries.JOURNAL_REMINDER,
+            preferences.dailyReminderTime,
           ),
           this.preview(
             'EMOTION_CHECKIN_REMINDER',
@@ -101,6 +102,7 @@ export class ReminderOverviewService {
             preferences,
             now,
             deliveries.EMOTION_CHECKIN_REMINDER,
+            preferences.dailyReminderTime,
           ),
           this.preview(
             'DAILY_DIGEST',

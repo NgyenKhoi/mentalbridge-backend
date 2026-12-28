@@ -29,7 +29,9 @@ read never creates activity, notifications or delivery claims, and never sends.
 - Five bounded previews cover in-app Journal/Emotion, daily digest, resource
   email and appointment-email ledger state. Preferences, channels/categories,
   approved email timing/cadence, runtime flags, quiet hours and existing delivery
-  facts gate eligibility. Every preview is an estimate, never a send guarantee.
+  facts gate eligibility. In-app Journal/Emotion previews start at the owner's
+  `dailyReminderTime` (ADR 0044 amendment MB-855). Every preview is an estimate,
+  never a send guarantee.
 - Completed activity has no eligibility time. Already delivered, processing,
   terminal and uncertain states never invent a future send. Empty email content
   is `NOT_NEEDED`, not a claim of completed work.
