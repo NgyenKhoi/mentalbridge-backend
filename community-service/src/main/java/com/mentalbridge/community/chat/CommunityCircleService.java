@@ -98,7 +98,7 @@ class CommunityCircleService {
         String state = decision.equals("ACCEPT") ? "ACTIVE" : "DECLINED";
         if (rows.getFirst().get("state").equals(state)) return;
         if (!rows.getFirst().get("state").equals("PENDING")) throw ChatException.notAllowed();
-        friend(actor.id(), (UUID) rows.getFirst().get("inviter_profile_id"));
+        if (state.equals("ACTIVE")) friend(actor.id(), (UUID) rows.getFirst().get("inviter_profile_id"));
         db.update("update community_circle_member set state=?,joined_at=" + (state.equals("ACTIVE") ? "now()" : "null") + " where circle_id=? and profile_id=?", state, id, actor.id());
     }
 
