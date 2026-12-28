@@ -69,6 +69,10 @@ const environmentSchema = z
       .max(5_000)
       .default(2_000),
     CONTENT_APPOINTMENT_CONSUMER_ENABLED: z.enum(['true', 'false']).default('false'),
+    CONTENT_APPOINTMENT_DEAD_LETTER_TOPIC: z
+      .string()
+      .min(1)
+      .default('mentalbridge.content-notification.appointment-status-dead-letter.v1'),
     CONTENT_SPECIALIST_LIVE_RELAY_ENABLED: z.enum(['true', 'false']).default('false'),
     CONTENT_COMMUNITY_INTERACTION_CONSUMER_ENABLED: z.enum(['true', 'false']).default('false'),
     CONTENT_COMMUNITY_NOTICE_CONSUMER_ENABLED: z.enum(['true', 'false']).default('false'),

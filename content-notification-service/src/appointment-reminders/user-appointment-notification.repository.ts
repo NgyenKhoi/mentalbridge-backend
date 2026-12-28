@@ -48,7 +48,7 @@ export class UserAppointmentNotificationRepository {
          WHERE user_id=$1 AND owner_type='USER' FOR UPDATE`,
         [recipientId],
       );
-      if (!preference.rows.length) throw new Error('User notification preference owner mismatch');
+      if (!preference.rows.length) throw new UserAppointmentNotificationOwnerMismatchError();
       const deliveryState = preference.rows[0].enabled ? 'DELIVERED' : 'CANCELLED';
       const inserted = await client.query<{
         id: string;
@@ -95,6 +95,13 @@ export class UserAppointmentNotificationRepository {
       if (existing.rows[0]?.request_fingerprint !== fingerprint)
         throw new UserAppointmentNotificationDedupeConflictError();
     });
+  }
+}
+
+export class UserAppointmentNotificationOwnerMismatchError extends Error {
+  constructor() {
+    super('User notification preference owner mismatch');
+    this.name = 'UserAppointmentNotificationOwnerMismatchError';
   }
 }
 

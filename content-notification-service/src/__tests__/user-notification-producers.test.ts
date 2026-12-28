@@ -8,7 +8,10 @@ import {
   CareUserNotificationConsumer,
   CareUserNotificationProjector,
 } from '../user-notifications/care-user-notification.consumer.js';
-import { UserNotificationRepository } from '../user-notifications/user-notification.repository.js';
+import {
+  UserNotificationDedupeConflictError,
+  UserNotificationRepository,
+} from '../user-notifications/user-notification.repository.js';
 import {
   CareUserNotificationFactSchema,
   CARE_USER_NOTIFICATION_TOPIC,
@@ -249,6 +252,28 @@ describe('General user notification producers', () => {
     );
     expect(JSON.stringify(parked)).not.toContain('assessment answer');
     expect(project).not.toHaveBeenCalled();
+  });
+
+  it('parks a conflicting logical identity without retrying it in the main partition', async () => {
+    const project = vi.fn().mockRejectedValue(new UserNotificationDedupeConflictError());
+    const publish = vi.fn().mockResolvedValue(undefined);
+    const consumer = new CareUserNotificationConsumer(
+      { CONTENT_CARE_USER_NOTIFICATION_CONSUMER_ENABLED: false } as never,
+      { project } as never,
+      { publish },
+    );
+
+    await consumer.handle(
+      CARE_USER_NOTIFICATION_TOPIC,
+      0,
+      '10',
+      Buffer.from(JSON.stringify(careEvent)),
+    );
+
+    expect(project).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceOffset: '10', errorCode: 'INVALID_EVENT' }),
+    );
   });
 
   it('retries a transient projection failure before allowing the Kafka offset to complete', async () => {

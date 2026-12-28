@@ -139,7 +139,7 @@ copy and safe internal actions, applies `screeningReassessment` or
 `resourceSystem` preferences, and persists either `DELIVERED` or `CANCELLED`.
 Logical `<fact-type>:<aggregate-id>:<aggregate-version>` identities collapse
 retries even when a transport envelope is replayed with a different message ID.
-Malformed Care facts are parked as digest-only metadata. Enable the Care path
+Malformed or conflicting Care facts are parked as digest-only metadata. Enable the Care path
 with `CONTENT_CARE_USER_NOTIFICATION_CONSUMER_ENABLED=true`; Kafka remains
 disabled by default for local development.
 
@@ -251,6 +251,14 @@ or ended states invalidate pending older versions. The scheduler rechecks
 authoritative appointment truth, preference, timezone/quiet hours, and verified
 delivery address immediately before Brevo delivery. It never sends at or after
 the appointment start and never combines this message with the wellbeing digest.
+`CONTENT_APPOINTMENT_CONSUMER_ENABLED=true` starts the appointment status
+consumer. Invalid events, conflicting replays and a client account that owns a
+specialist preference row are parked as digest-only metadata
+(`contracts/events/content/appointment-status-dead-letter-v1.schema.json`) in
+`CONTENT_APPOINTMENT_DEAD_LETTER_TOPIC` (default
+`mentalbridge.content-notification.appointment-status-dead-letter.v1`), which
+must exist before the consumer starts; storage failures keep the source offset.
+Every Kafka consumer of this service logs a crash with the error name only.
 Production enablement also requires Brevo per-contact tracking consent to be
 enabled with unknown-contact tracking disabled; the adapter sends
 `contactPixelTrackingConsent=false` for every reminder recipient.

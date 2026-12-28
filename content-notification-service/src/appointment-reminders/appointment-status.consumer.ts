@@ -5,7 +5,8 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
-import { Kafka, logLevel, type Consumer } from 'kafkajs';
+import { createHash } from 'node:crypto';
+import { Kafka, logLevel, type Consumer, type Producer } from 'kafkajs';
 import { z } from 'zod';
 
 import {
@@ -17,8 +18,15 @@ import type { ServiceConfiguration } from '../configuration/configuration.js';
 import type { ReminderClock } from '../reminders/reminder-materialization.service.js';
 import type { AppointmentReminderRepository } from './appointment-reminder.repository.js';
 import type { AppointmentStatusChangedEvent } from './appointment-reminder.types.js';
-import { SpecialistAppointmentNotificationRepository } from './specialist-appointment-notification.repository.js';
-import { UserAppointmentNotificationRepository } from './user-appointment-notification.repository.js';
+import {
+  SpecialistAppointmentNotificationDedupeConflictError,
+  SpecialistAppointmentNotificationRepository,
+} from './specialist-appointment-notification.repository.js';
+import {
+  UserAppointmentNotificationDedupeConflictError,
+  UserAppointmentNotificationOwnerMismatchError,
+  UserAppointmentNotificationRepository,
+} from './user-appointment-notification.repository.js';
 
 export const APPOINTMENT_STATUS_TOPIC = 'mentalbridge.consultation.appointment-status.v1';
 
@@ -97,6 +105,7 @@ export class AppointmentStatusProjector {
 export class AppointmentStatusConsumer implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(AppointmentStatusConsumer.name);
   private consumer?: Consumer;
+  private deadLetters?: Producer;
 
   constructor(
     @Inject(CONFIGURATION_TOKEN) private readonly configuration: ServiceConfiguration,
@@ -115,12 +124,18 @@ export class AppointmentStatusConsumer implements OnModuleInit, OnApplicationShu
       logLevel: logLevel.NOTHING,
     });
     this.consumer = kafka.consumer({ groupId: 'content-notification-appointment-reminders-v1' });
-    await this.consumer.connect();
+    this.consumer.on(this.consumer.events.CRASH, ({ payload }) => {
+      this.logger.error(
+        `Appointment status consumer crashed (${payload.error.name}), restart=${String(payload.restart)}`,
+      );
+    });
+    this.deadLetters = kafka.producer({ allowAutoTopicCreation: false, idempotent: true });
+    await Promise.all([this.consumer.connect(), this.deadLetters.connect()]);
     await this.consumer.subscribe({ topic: APPOINTMENT_STATUS_TOPIC, fromBeginning: true });
     void this.consumer
       .run({
-        eachMessage: async ({ message }) => {
-          await this.handle(message.value);
+        eachMessage: async ({ topic, partition, message }) => {
+          await this.handle(topic, partition, message.offset, message.key, message.value);
         },
       })
       .catch(() => {
@@ -128,12 +143,18 @@ export class AppointmentStatusConsumer implements OnModuleInit, OnApplicationShu
       });
   }
 
-  async handle(value: Buffer | null): Promise<void> {
+  async handle(
+    topic: string,
+    partition: number,
+    offset: string,
+    key: Buffer | null,
+    value: Buffer | null,
+  ): Promise<void> {
     let parsed: unknown;
     try {
       parsed = JSON.parse(value?.toString('utf8') ?? '');
     } catch {
-      this.logger.warn('Discarded an invalid appointment status event');
+      await this.deadLetter(topic, partition, offset, key, value, 'INVALID_JSON');
       return;
     }
     const envelope = EventEnvelopeSchema.safeParse(parsed);
@@ -144,13 +165,56 @@ export class AppointmentStatusConsumer implements OnModuleInit, OnApplicationShu
       return;
     const event = EventSchema.safeParse(parsed);
     if (!event.success || event.data.aggregateId !== event.data.payload.appointmentId) {
-      this.logger.warn('Discarded an invalid appointment status event');
+      await this.deadLetter(topic, partition, offset, key, value, 'INVALID_EVENT');
       return;
     }
-    await this.projector.project(event.data);
+    try {
+      await this.projector.project(event.data);
+    } catch (error) {
+      if (
+        !(error instanceof SpecialistAppointmentNotificationDedupeConflictError) &&
+        !(error instanceof UserAppointmentNotificationDedupeConflictError) &&
+        !(error instanceof UserAppointmentNotificationOwnerMismatchError)
+      )
+        throw error;
+      await this.deadLetter(topic, partition, offset, key, value, 'INVALID_EVENT');
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.consumer) await this.consumer.disconnect();
+    if (this.deadLetters) await this.deadLetters.disconnect();
+  }
+
+  private async deadLetter(
+    sourceTopic: string,
+    partition: number,
+    offset: string,
+    key: Buffer | null,
+    value: Buffer | null,
+    errorCode: 'INVALID_JSON' | 'INVALID_EVENT',
+  ): Promise<void> {
+    if (!this.deadLetters)
+      throw new Error('Appointment status dead-letter producer is unavailable');
+    await this.deadLetters.send({
+      topic: this.configuration.CONTENT_APPOINTMENT_DEAD_LETTER_TOPIC,
+      acks: -1,
+      messages: [
+        {
+          key,
+          value: JSON.stringify({
+            schemaVersion: '1.0',
+            failedAt: new Date().toISOString(),
+            sourceTopic,
+            sourcePartition: partition,
+            sourceOffset: offset,
+            sourceMessageDigest: createHash('sha256')
+              .update(value ?? Buffer.alloc(0))
+              .digest('hex'),
+            errorCode,
+          }),
+        },
+      ],
+    });
   }
 }

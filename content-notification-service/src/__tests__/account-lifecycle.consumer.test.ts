@@ -19,6 +19,8 @@ vi.mock('kafkajs', () => ({
     consumer(options: unknown) {
       broker.consumer(options);
       return {
+        events: { CRASH: 'consumer.crash' },
+        on: () => {},
         connect: async () => {},
         subscribe: async () => {},
         run: broker.run,

@@ -226,6 +226,11 @@ export class CommunityInteractionConsumer implements OnModuleInit, OnApplication
       logLevel: logLevel.NOTHING,
     });
     this.consumer = kafka.consumer({ groupId: COMMUNITY_INTERACTION_GROUP });
+    this.consumer.on(this.consumer.events.CRASH, ({ payload }) => {
+      this.logger.error(
+        `Community interaction consumer crashed (${payload.error.name}), restart=${String(payload.restart)}`,
+      );
+    });
     await this.consumer.connect();
     await this.consumer.subscribe({ topic: COMMUNITY_INTERACTION_TOPIC, fromBeginning: true });
     void this.consumer

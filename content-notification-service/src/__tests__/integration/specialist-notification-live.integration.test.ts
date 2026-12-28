@@ -12,6 +12,7 @@ import { createApplication } from '../../application.js';
 import { AppointmentReminderRepository } from '../../appointment-reminders/appointment-reminder.repository.js';
 import type { AppointmentStatusChangedEventV2 } from '../../appointment-reminders/appointment-reminder.types.js';
 import {
+  APPOINTMENT_STATUS_TOPIC,
   AppointmentStatusConsumer,
   AppointmentStatusProjector,
 } from '../../appointment-reminders/appointment-status.consumer.js';
@@ -254,8 +255,20 @@ describe('specialist live outbox on owned PostgreSQL, Kafka and real Content HTT
         userMaterializer,
       ),
     );
-    await intake.handle(Buffer.from(JSON.stringify(confirmed)));
-    await intake.handle(Buffer.from(JSON.stringify({ ...confirmed, messageId: randomUUID() })));
+    await intake.handle(
+      APPOINTMENT_STATUS_TOPIC,
+      0,
+      '1',
+      null,
+      Buffer.from(JSON.stringify(confirmed)),
+    );
+    await intake.handle(
+      APPOINTMENT_STATUS_TOPIC,
+      0,
+      '1',
+      null,
+      Buffer.from(JSON.stringify({ ...confirmed, messageId: randomUUID() })),
+    );
     expect((await db.query('SELECT recipient_id FROM notification')).rows).toHaveLength(2);
     expect(await rows()).toHaveLength(2);
   });
@@ -347,7 +360,13 @@ describe('specialist live outbox on owned PostgreSQL, Kafka and real Content HTT
         userMaterializer,
       ),
     );
-    await intake.handle(Buffer.from(JSON.stringify({ ...source, schemaVersion: '1.0', payload })));
+    await intake.handle(
+      APPOINTMENT_STATUS_TOPIC,
+      0,
+      '1',
+      null,
+      Buffer.from(JSON.stringify({ ...source, schemaVersion: '1.0', payload })),
+    );
     expect(
       (
         await db.query(
