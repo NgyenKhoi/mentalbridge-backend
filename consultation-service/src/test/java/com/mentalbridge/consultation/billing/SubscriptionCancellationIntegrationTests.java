@@ -127,6 +127,27 @@ class SubscriptionCancellationIntegrationTests extends ConsultationTestPropertie
 	}
 
 	@Test
+	void undecidedRequestInAStartedWindowIsCancelledAndItsCreditRevoked() {
+		var owner = UUID.randomUUID();
+		var subscription = activeSubscription(owner, 1);
+		var appointment = futureAppointment(owner, subscription);
+		var start = Instant.now().minusSeconds(600);
+		jdbc.sql("""
+				update appointment set requested_at=:requested, scheduled_start_at=:start,
+				 scheduled_end_at=:end, decision_deadline_at=:end where id=:id
+				""").param("requested", database(start.plusSeconds(60))).param("start", database(start))
+				.param("end", database(start.plusSeconds(3_600))).param("id", appointment).update();
+
+		var accepted = cancellations.cancel(owner, subscription, "started-request-" + UUID.randomUUID());
+
+		assertThat(accepted.status()).isEqualTo("CANCELLED");
+		assertThat(jdbc.sql("select status || ':' || cancellation_credit_outcome from appointment where id=:id")
+				.param("id", appointment).query(String.class).single()).isEqualTo("CANCELLED:REVOKED");
+		assertThat(jdbc.sql("select state from service_credit where id=(select service_credit_id from appointment where id=:id)")
+				.param("id", appointment).query(String.class).single()).isEqualTo("REVOKED");
+	}
+
+	@Test
 	void bookingAndCancellationShareOwnerSerializationFence() throws Exception {
 		var owner = UUID.randomUUID();
 		var subscription = activeSubscription(owner, 2);

@@ -158,7 +158,7 @@ public class SubscriptionCancellationService {
 	private int cancelFutureAppointments(UUID actorId, Instant now) {
 		var appointments = jdbc.sql("""
 				select id, service_credit_id, status from appointment where user_account_id=:actorId
-				 and scheduled_start_at>:now and status in ('REQUESTED','CONFIRMED')
+				 and (status='REQUESTED' or (status='CONFIRMED' and scheduled_start_at>:now))
 				 order by scheduled_start_at, id for update
 				""").param("actorId", actorId).param("now", database(now))
 				.query((row, ignored) -> new Appointment(row.getObject("id", UUID.class),
