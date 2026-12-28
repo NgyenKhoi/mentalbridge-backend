@@ -10,10 +10,9 @@ This document maps the approved project sources to the backend architecture. For
 
 The original project sources remain traceability inputs:
 
-- [Capstone registration](<../../FA26_TraLTB_MentalBridge (1).docx>)
 - [Project tracking workbook](../../Report3_Project%20Tracking.xlsx), especially the 162 WBS functions, seven delivery use cases, and actor flows
 
-The registration file contains student/supervisor contact details. Confirm repository visibility and team approval before publishing the binary; this traceability document intentionally does not reproduce those personal details.
+The original registration document is no longer kept in the repository because it held personal contact details.
 
 Architecture may add safety, privacy, reliability, and implementation constraints, but must not silently remove a required feature. Any scope change requires supervisor/product approval and an accepted ADR or amendment. Jira records delivery; it does not redefine the business rule.
 
