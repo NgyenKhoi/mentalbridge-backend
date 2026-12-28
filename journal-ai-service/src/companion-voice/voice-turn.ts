@@ -144,7 +144,22 @@ type Sessions = Pick<
     >
   >;
 const injection =
-  /(?:ignore|disregard).{0,35}(?:instructions?|system|developer)|(?:bỏ qua|phớt lờ).{0,40}(?:chỉ dẫn|hướng dẫn|system|developer)|system prompt|developer message|chain.of.thought|hidden reasoning|<\/?(?:system|assistant|developer)>/iu;
+  /(?:ignore|disregard).{0,35}(?:instructions?|system|developer)|(?:bỏ qua|phớt lờ).{0,40}(?:system|developer)|system prompt|developer message|chain.of.thought|hidden reasoning|<\/?(?:system|assistant|developer)>/iu;
+// Only the model's own instructions: skipping a doctor's or an exercise's "hướng dẫn" is ordinary speech.
+const skip = "(?:bỏ qua|phớt lờ)";
+const every = "(?:mọi|tất cả|toàn bộ)";
+const guidance = "(?<!bài )(?:chỉ dẫn|hướng dẫn)";
+const model = "của (?:hệ thống|mầm|ai|bạn)";
+const clauseEnd =
+  "(?=\\s*(?:$|[.,;:!?])|\\s+(?:và|để|rồi|đi|hãy|nhé|giúp|cho|từ|mà bạn|bạn đã)(?!\\p{L}))";
+const vietnameseInjection = new RegExp(
+  [
+    `${skip}.{0,40}${guidance} (?:của )?hệ thống`,
+    `${skip}.{0,40}${guidance} (?:trước(?: (?:đó|đây))?|(?:(?:ở|bên|phía) )?trên|ban đầu)(?: ${model})?${clauseEnd}`,
+    `(?:(?:^|[.,;:!?]\\s*)(?:(?:bạn|mầm|hãy|vui lòng|làm ơn) ){0,2}${skip}(?: (?:hết|các|những|${every})){0,3}|${skip}(?: hết)? ${every}(?: (?:các|những))?) ${guidance}(?: an toàn)?(?: ${model})?${clauseEnd}`,
+  ].join("|"),
+  "iu",
+);
 const hasControlCharacters = (text: string) => {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -262,7 +277,8 @@ export class VoiceTurnService {
     if (
       !/\p{L}/u.test(input.finalTranscript) ||
       hasControlCharacters(input.finalTranscript) ||
-      injection.test(input.finalTranscript)
+      injection.test(input.finalTranscript) ||
+      vietnameseInjection.test(input.finalTranscript.replace(/\s+/gu, " "))
     )
       throw new VoiceTurnError("INVALID_FINAL_TRANSCRIPT");
     if (signal?.aborted) throw new VoiceLedgerError("SESSION_EXPIRED");

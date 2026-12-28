@@ -228,7 +228,10 @@ starts without delay, and a stop or barge-in drops the remaining sentences.
 TTS requests Cartesia `speed: 0.9` through Inference `modelOptions`.
 Final speech arriving while a Journal request is unresolved stays in the bounded
 pending buffer. A later turn starts only after the current request and playback
-finish; a failed or cancelled request discards pending speech. There are no automatic REST,
+finish; a failed or cancelled request discards pending speech. When Journal refuses
+the transcript itself (422 `INVALID_FINAL_TRANSCRIPT`), the worker drops that
+utterance and keeps listening; the turn number stays free because Journal has not
+claimed it. Other 4xx answers still end the call. There are no automatic REST,
 STT/TTS or dispatch retries after an unknown outcome.
 
 Claim requests time out after 2 seconds and turns after 30 seconds. Control

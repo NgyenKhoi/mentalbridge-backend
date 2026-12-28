@@ -6,6 +6,7 @@ export type FailureCode =
   | "ABORTED"
   | "HTTP_4XX"
   | "HTTP_5XX"
+  | "TRANSCRIPT_REFUSED"
   | "INVALID_RESPONSE"
   | "TRANSPORT"
   | "AUTHORITY_EXPIRED"

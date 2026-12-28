@@ -471,15 +471,7 @@ export class VoiceWorker {
       this.echoUntil = this.clock() + 1000;
       this.speaking = null;
       this.playback = null;
-      this.setState(
-        this.muted
-          ? "MUTED"
-          : !this.connected
-            ? "DISCONNECTED"
-            : this.pending
-              ? "TRANSCRIBING"
-              : "LISTENING",
-      );
+      this.settle();
     } catch (error) {
       this.diagnostic({
         phase: "turn_failed",
@@ -491,13 +483,35 @@ export class VoiceWorker {
                 : "INVALID_RESPONSE"))
             : "PROVIDER_FAILED",
       });
-      if (this.life.signal.aborted) return;
+      if (this.life.signal.aborted || this.refused(error)) return;
       if (!this.playback?.signal.aborted) await this.fail();
     } finally {
       this.busy = false;
       this.speaking = null;
       this.playback = null;
     }
+  }
+  private settle() {
+    this.setState(
+      this.muted
+        ? "MUTED"
+        : !this.connected
+          ? "DISCONNECTED"
+          : this.pending
+            ? "TRANSCRIBING"
+            : "LISTENING",
+    );
+  }
+  /** Journal refuses a transcript before it claims the turn, so the number stays free. */
+  private refused(error: unknown) {
+    if (
+      !(error instanceof AgentFailure) ||
+      error.failure !== "TRANSCRIPT_REFUSED"
+    )
+      return false;
+    this.turnSequence--;
+    this.settle();
+    return true;
   }
   private async bargeIn() {
     const reply = this.speaking;
@@ -658,15 +672,7 @@ export class VoiceWorker {
       await queue;
       if (failure.playback) throw failure.playback;
       this.echoUntil = this.clock() + 1000;
-      this.setState(
-        this.muted
-          ? "MUTED"
-          : !this.connected
-            ? "DISCONNECTED"
-            : this.pending
-              ? "TRANSCRIBING"
-              : "LISTENING",
-      );
+      this.settle();
     } catch (error) {
       playback.abort();
       this.media.interrupt();
@@ -681,8 +687,8 @@ export class VoiceWorker {
               ? (error.failure ?? "INVALID_RESPONSE")
               : "PROVIDER_FAILED",
       });
-      if (!this.life.signal.aborted && (!interrupted() || failure.playback))
-        await this.fail();
+      if (this.life.signal.aborted || this.refused(error)) return;
+      if (!interrupted() || failure.playback) await this.fail();
     } finally {
       this.streamCurrent = null;
       this.streamCancellation = undefined;
