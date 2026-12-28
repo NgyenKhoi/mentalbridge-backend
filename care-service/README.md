@@ -74,6 +74,10 @@ requests. Configure `IDENTITY_SERVICE_BASE_URL` and the dedicated
 `CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN`; the read uses 250 ms connect and
 750 ms response defaults, no retry, no ACTIVE cache, and fails closed.
 
+An unhandled failure returns a 500 `INTERNAL_ERROR` Problem, and Spring request
+errors keep their own 4xx status. Care logs only the exception class and the
+correlation ID for such a failure. A 401 always means a rejected credential.
+
 ## MB-756 independent voice consent prerequisite
 
 Care implements four operations from the accepted

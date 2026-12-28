@@ -3,6 +3,8 @@ package com.mentalbridge.care.consent;
 import java.net.URI;
 import java.util.UUID;
 
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = ConsentController.class)
 public class ConsentReadExceptionHandler {
 	@ExceptionHandler({ DataAccessException.class, TransactionException.class })

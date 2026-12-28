@@ -4,9 +4,15 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -19,6 +25,8 @@ import jakarta.validation.ConstraintViolationException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
 	@ExceptionHandler(ApiException.class)
 	ProblemDetail domain(ApiException exception, HttpServletRequest request) {
@@ -46,6 +54,22 @@ public class ApiExceptionHandler {
 			MethodArgumentTypeMismatchException.class, ConstraintViolationException.class })
 	ProblemDetail requestValidation(Exception exception, HttpServletRequest request) {
 		return problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed", List.of(), request);
+	}
+
+	@ExceptionHandler(Exception.class)
+	ResponseEntity<ProblemDetail> unhandled(Exception exception, HttpServletRequest request) throws Exception {
+		if (exception instanceof AccessDeniedException || exception instanceof AuthenticationException) throw exception;
+		if (exception instanceof ErrorResponse response && response.getStatusCode().is4xxClientError()) {
+			var status = HttpStatus.valueOf(response.getStatusCode().value());
+			var body = status == HttpStatus.BAD_REQUEST ? requestValidation(exception, request)
+					: problem(status, status.name(), status.getReasonPhrase(), List.of(), request);
+			return ResponseEntity.status(status).headers(response.getHeaders()).body(body);
+		}
+		var body = problem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "The request could not be completed",
+				List.of(), request);
+		LOGGER.error("care_request_failed correlationId={} category={}", body.getProperties().get("correlationId"),
+				exception.getClass().getName());
+		return ResponseEntity.internalServerError().body(body);
 	}
 
 	private ProblemDetail problem(HttpStatus status, String code, String title,

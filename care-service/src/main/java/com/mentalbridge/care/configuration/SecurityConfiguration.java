@@ -25,6 +25,8 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 
 import com.mentalbridge.care.shared.SecurityProblemSupport;
 
+import jakarta.servlet.DispatcherType;
+
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfiguration {
 
@@ -35,6 +37,7 @@ public class SecurityConfiguration {
 		http.csrf(csrf -> csrf.disable())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(authorize -> authorize
+						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/actuator/health", "/actuator/health/**", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
 						.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
 						.requestMatchers("/api/v1/questionnaires/**", "/api/v1/privacy-disclosures/**",
