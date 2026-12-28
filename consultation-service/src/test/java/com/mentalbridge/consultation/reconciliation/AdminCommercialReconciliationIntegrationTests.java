@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +38,11 @@ class AdminCommercialReconciliationIntegrationTests extends ConsultationTestProp
 	@Autowired JdbcClient jdbc;
 	@Autowired ObjectMapper json;
 	@Autowired SubscriptionBillingService billing;
+
+	@BeforeEach
+	void sandboxCatalogue() {
+		keepMigrationCatalogueWindowsOutsideClockSkew(jdbc);
+	}
 
 	@Test
 	void adminRoleRequiredForCommercialReconciliationEndpoints() throws Exception {

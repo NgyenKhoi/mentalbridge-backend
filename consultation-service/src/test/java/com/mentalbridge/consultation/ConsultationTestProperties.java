@@ -79,6 +79,17 @@ public abstract class ConsultationTestProperties {
 		return payload + "." + encoder.encodeToString(signature.sign());
 	}
 
+	protected static void keepMigrationCatalogueWindowsOutsideClockSkew(JdbcClient jdbc) {
+		jdbc.sql("""
+				update subscription_plan_version set effective_from=current_timestamp-interval '1 minute'
+				where id in ('62200000-0000-4000-8000-000000000002', '62200000-0000-4000-8000-000000000003')
+				""").update();
+		jdbc.sql("""
+				update subscription_plan_version set retired_at=current_timestamp-interval '1 minute'
+				where id in ('51500000-0000-4000-8000-000000000002', '51500000-0000-4000-8000-000000000003')
+				""").update();
+	}
+
 	protected void establishPaidEntitlement(JdbcClient jdbc, UUID accountId) {
 		var subscriptionId = UUID.randomUUID();
 		var paymentId = UUID.randomUUID();

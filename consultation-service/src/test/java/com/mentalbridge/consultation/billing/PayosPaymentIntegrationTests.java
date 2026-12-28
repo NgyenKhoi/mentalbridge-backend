@@ -91,6 +91,7 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
 
     @BeforeEach
     void syntheticProvider() {
+        keepMigrationCatalogueWindowsOutsideClockSkew(jdbc);
         doAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             var order = invocation.getArgument(0, Long.class);
