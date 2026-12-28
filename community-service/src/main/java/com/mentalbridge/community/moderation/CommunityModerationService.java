@@ -21,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import com.mentalbridge.community.feed.CommunityProfileService;
+import com.mentalbridge.community.feed.CommunityChatProfiles;
+import com.mentalbridge.community.feed.CommunityPostService;
 import com.mentalbridge.community.moderation.CommunityModerationModels.Action;
 import com.mentalbridge.community.moderation.CommunityModerationModels.ActionRecord;
 import com.mentalbridge.community.moderation.CommunityModerationModels.CaseState;
@@ -51,16 +52,21 @@ class CommunityModerationService {
 	private final ObjectMapper objectMapper;
 	private final com.mentalbridge.community.chat.CommunityChatVisibility chatVisibility;
 	private final CommunityInteractionEventPublisher interactionEvents;
+	private final CommunityChatProfiles profiles;
+	private final CommunityPostService posts;
 
 	@Autowired
 	public CommunityModerationService(JdbcClient jdbc, Clock clock, ObjectMapper objectMapper,
 			com.mentalbridge.community.chat.CommunityChatVisibility chatVisibility,
-			CommunityInteractionEventPublisher interactionEvents) {
+			CommunityInteractionEventPublisher interactionEvents, CommunityChatProfiles profiles,
+			CommunityPostService posts) {
 		this.jdbc = jdbc;
 		this.clock = clock;
 		this.objectMapper = objectMapper;
 		this.chatVisibility = chatVisibility;
 		this.interactionEvents = interactionEvents;
+		this.profiles = profiles;
+		this.posts = posts;
 	}
 
 	@Transactional
@@ -440,7 +446,7 @@ class CommunityModerationService {
 		jdbc.sql("update " + table + " set state = :state, updated_at = :now, version = version + 1 where id = :id")
 				.param("state", nextState).param("now", timestamp(clock.instant())).param("id", target.id()).update();
 		if (target.type() == TargetType.COMMENT) {
-			adjustCommentCount(target.id(), prior.state(), nextState);
+			posts.moderatedCommentStateChanged(target.id(), prior.state(), nextState, clock.instant());
 			jdbc.sql("""
 					insert into community_comment_revision
 					(id, comment_id, changed_by_profile_id, changed_by_subject, change_type, content_snapshot, state_snapshot, comment_version, changed_at)
@@ -480,29 +486,10 @@ class CommunityModerationService {
 		return warning == null ? "NONE" : warning;
 	}
 
-	private void adjustCommentCount(UUID commentId, String prior, String next) {
-		if (prior.equals("ACTIVE") && !next.equals("ACTIVE")) {
-			jdbc.sql("update community_post set comment_count = greatest(comment_count - 1, 0), updated_at = :now, version = version + 1 where id = (select post_id from community_comment where id = :id)")
-					.param("now", timestamp(clock.instant())).param("id", commentId).update();
-		}
-		else if (!prior.equals("ACTIVE") && next.equals("ACTIVE")) {
-			jdbc.sql("update community_post set comment_count = comment_count + 1, updated_at = :now, version = version + 1 where id = (select post_id from community_comment where id = :id)")
-					.param("now", timestamp(clock.instant())).param("id", commentId).update();
-		}
-	}
-
 	private UUID ensureProfile(UUID subject) {
-		var existing = jdbc.sql("select id from community_profile where account_subject = :subject and status = 'ACTIVE'")
-				.param("subject", subject).query(UUID.class).optional();
-		if (existing.isPresent()) return existing.orElseThrow();
-		var id = UUID.randomUUID();
-		var now = clock.instant();
-		jdbc.sql("""
-				insert into community_profile (id, account_subject, display_name, status, created_at, updated_at, version)
-				values (:id, :subject, :name, 'ACTIVE', :now, :now, 0) on conflict (account_subject) do nothing
-				""").param("id", id).param("subject", subject).param("name", CommunityProfileService.DEFAULT_DISPLAY_NAME).param("now", timestamp(now)).update();
-		return jdbc.sql("select id from community_profile where account_subject = :subject and status = 'ACTIVE'")
-				.param("subject", subject).query(UUID.class).optional().orElseThrow(CommunityApiException::communityAccessUnavailable);
+		var profile = profiles.ensure(subject);
+		if (!profile.active()) throw CommunityApiException.communityAccessUnavailable();
+		return profile.id();
 	}
 
 	private boolean activeProfileExists(UUID id) {

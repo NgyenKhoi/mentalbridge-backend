@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -126,4 +127,18 @@ interface CommunityPostRepository extends JpaRepository<CommunityPostEntity, UUI
 			""")
 	Optional<CommunityPostEntity> findOwnedActiveByIdForUpdate(@Param("postId") UUID postId,
 			@Param("subject") UUID subject, @Param("state") CommunityPostEntity.State state);
+
+	@Modifying
+	@Query(value = """
+			update community_post set comment_count = greatest(comment_count - 1, 0), updated_at = :now, version = version + 1
+			where id = (select post_id from community_comment where id = :commentId)
+			""", nativeQuery = true)
+	int decrementCommentCountOfComment(@Param("commentId") UUID commentId, @Param("now") Instant now);
+
+	@Modifying
+	@Query(value = """
+			update community_post set comment_count = comment_count + 1, updated_at = :now, version = version + 1
+			where id = (select post_id from community_comment where id = :commentId)
+			""", nativeQuery = true)
+	int incrementCommentCountOfComment(@Param("commentId") UUID commentId, @Param("now") Instant now);
 }

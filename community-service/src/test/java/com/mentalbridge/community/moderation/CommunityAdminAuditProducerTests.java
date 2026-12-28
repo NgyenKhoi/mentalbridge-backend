@@ -54,7 +54,9 @@ class CommunityAdminAuditProducerTests {
 		objectMapper = new ObjectMapper().findAndRegisterModules();
 		interactionEvents = mock(CommunityInteractionEventPublisher.class);
 		service = new CommunityModerationService(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), objectMapper,
-				mock(com.mentalbridge.community.chat.CommunityChatVisibility.class), interactionEvents);
+				mock(com.mentalbridge.community.chat.CommunityChatVisibility.class), interactionEvents,
+				mock(com.mentalbridge.community.feed.CommunityChatProfiles.class),
+				mock(com.mentalbridge.community.feed.CommunityPostService.class));
 	}
 
 	@Test
