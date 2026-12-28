@@ -558,6 +558,16 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
     }
 
     @Test
+    void adminFindsPayosPaymentByItsOrderCode() throws Exception {
+        var payment = checkout(PLUS);
+        mvc.perform(get("/api/v1/admin/payments").param("orderId", Long.toString(payment.orderCode())).with(jwt()
+                .jwt(token -> token.subject(UUID.randomUUID().toString()))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1))
+                .andExpect(jsonPath("$.items[0].paymentId").value(payment.original().paymentId().toString()));
+    }
+
+    @Test
     void reviewDeadlineClosesBackedOffUpgradeAndShowsAdminDiscrepancy() throws Exception {
         var plus = checkout(PLUS);
         send(event(plus, "review-deadline-plus"), 204);

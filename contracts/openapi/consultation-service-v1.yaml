@@ -3714,6 +3714,7 @@ paths:
           in: query
           required: false
           schema: { type: string }
+          description: Exact MoMo orderId or PayOS numeric order code
         - name: idempotencyKey
           in: query
           required: false
