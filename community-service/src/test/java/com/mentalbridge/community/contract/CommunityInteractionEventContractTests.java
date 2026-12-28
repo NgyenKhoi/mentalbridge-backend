@@ -2,15 +2,21 @@ package com.mentalbridge.community.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.mentalbridge.community.notification.CommunityInteractionFact;
 import com.mentalbridge.community.notification.CommunityInteractionFact.InteractionKind;
 import com.mentalbridge.community.notification.CommunityInteractionFact.TargetType;
+import com.networknt.schema.InputFormat;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.dialect.Dialects;
 import org.junit.jupiter.api.Test;
 
 class CommunityInteractionEventContractTests {
@@ -68,6 +74,24 @@ class CommunityInteractionEventContractTests {
 				.containsExactlyInAnyOrder("kind", "postId");
 		assertThat(payload.toString()).doesNotContain("content", "media", "email", "displayName", "assessment",
 				"journal", "supportPlan", "aiAnalysis");
+	}
+
+	@Test
+	void commentReactionFactMatchesTheCommentReactionSchema() throws Exception {
+		var fact = CommunityInteractionFact.create(UUID.fromString("00000000-0000-0000-0000-000000000101"),
+				UUID.fromString("00000000-0000-0000-0000-000000000102"), TargetType.COMMENT,
+				UUID.fromString("00000000-0000-0000-0000-000000000105"), InteractionKind.LIKE,
+				UUID.fromString("00000000-0000-0000-0000-000000000103"), Instant.parse("2026-12-28T10:15:30Z"));
+		var schema = Files.readString(Path.of("..", "contracts", "events", "community",
+				"community-comment-reaction-v1.schema.json"));
+
+		// Spring Boot's injected mapper writes Instant as ISO-8601 text.
+		JsonNode wire = objectMapper.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).valueToTree(fact);
+		var errors = SchemaRegistry.withDialect(Dialects.getDraft202012()).getSchema(schema, InputFormat.JSON)
+				.validate(wire,
+						context -> context.executionConfig(configuration -> configuration.formatAssertionsEnabled(true)));
+
+		assertThat(errors).isEmpty();
 	}
 
 	@Test
