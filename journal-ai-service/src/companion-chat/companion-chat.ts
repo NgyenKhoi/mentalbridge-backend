@@ -1640,6 +1640,17 @@ const resourceDetailSchema = z.looseObject({
 
 const dateOnly = (value: Date) => value.toISOString().slice(0, 10);
 
+const readContextJson = async (
+  response: Response,
+  invalidTitle: string,
+): Promise<unknown> => {
+  try {
+    return await response.json();
+  } catch {
+    throw new ChatProblem(503, "CHAT_CONTEXT_UNAVAILABLE", invalidTitle);
+  }
+};
+
 @Injectable()
 export class OwnerVerifiedContextAssembler
   implements ChatContextAssembler, OnApplicationShutdown
@@ -1761,7 +1772,9 @@ export class OwnerVerifiedContextAssembler
           "CHAT_CONTEXT_UNAVAILABLE",
           "Care context is unavailable",
         );
-      const parsed = assessmentHistorySchema.safeParse(await response.json());
+      const parsed = assessmentHistorySchema.safeParse(
+        await readContextJson(response, "Care context is invalid"),
+      );
       if (!parsed.success)
         throw new ChatProblem(
           503,
@@ -1824,17 +1837,9 @@ export class OwnerVerifiedContextAssembler
             "CHAT_CONTEXT_UNAVAILABLE",
             "Care context is unavailable",
           );
-        let body: unknown;
-        try {
-          body = await response.json();
-        } catch {
-          throw new ChatProblem(
-            503,
-            "CHAT_CONTEXT_UNAVAILABLE",
-            "Care context is invalid",
-          );
-        }
-        const parsed = supportPlanSchema.safeParse(body);
+        const parsed = supportPlanSchema.safeParse(
+          await readContextJson(response, "Care context is invalid"),
+        );
         if (!parsed.success)
           throw new ChatProblem(
             503,
@@ -1919,7 +1924,7 @@ export class OwnerVerifiedContextAssembler
           "Resource context is unavailable",
         );
       const progress = resourceProgressSchema.safeParse(
-        await progressResponse.json(),
+        await readContextJson(progressResponse, "Resource context is invalid"),
       );
       if (!progress.success)
         throw new ChatProblem(
@@ -1962,13 +1967,21 @@ export class OwnerVerifiedContextAssembler
               "Resource context is unavailable",
             );
           }
-          if (!response.ok)
+          if (response.status === 404)
             throw new ChatProblem(
               404,
               "CHAT_CONTEXT_NOT_FOUND",
               "Selected resource context was not found",
             );
-          const parsed = resourceDetailSchema.safeParse(await response.json());
+          if (!response.ok)
+            throw new ChatProblem(
+              503,
+              "CHAT_CONTEXT_UNAVAILABLE",
+              "Resource context is unavailable",
+            );
+          const parsed = resourceDetailSchema.safeParse(
+            await readContextJson(response, "Resource context is invalid"),
+          );
           if (!parsed.success)
             throw new ChatProblem(
               503,

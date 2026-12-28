@@ -2786,6 +2786,61 @@ void test("the real assembler omits absent plans and fails closed for bad Care r
   }
 });
 
+void test("broken screening, progress and resource answers are 503 and only an absent resource is 404", async () => {
+  const originalFetch = globalThis.fetch;
+  const assembler = new OwnerVerifiedContextAssembler(configuration, granted);
+  const html = () => new Response("<html>", { status: 200 });
+  const stalled = () =>
+    new Response(
+      new ReadableStream({
+        start: (controller) => {
+          controller.error(new DOMException("timed out", "TimeoutError"));
+        },
+      }),
+    );
+  const status = (value: number) => () => new Response(null, { status: value });
+  const owned = () =>
+    Response.json({ items: [{ resourceId: breathing.resourceId }] });
+  try {
+    for (const [source, answers, expected] of [
+      ["screening", [html], 503],
+      ["screening", [stalled], 503],
+      ["resource", [html], 503],
+      ["resource", [stalled], 503],
+      ["resource", [owned, html], 503],
+      ["resource", [owned, stalled], 503],
+      ["resource", [owned, status(500)], 503],
+      ["resource", [owned, status(429)], 503],
+      ["resource", [owned, status(404)], 404],
+    ] as const) {
+      let read = 0;
+      globalThis.fetch = () => {
+        const answer = answers[read++];
+        assert.ok(answer);
+        return Promise.resolve(answer());
+      };
+      await assert.rejects(
+        assembler.assemble(ownerId, "token", "corr", {
+          plan: false,
+          diary: false,
+          screening: source === "screening",
+          resourceIds: source === "resource" ? [breathing.resourceId] : [],
+        }),
+        chatProblem(
+          expected,
+          expected === 404
+            ? "CHAT_CONTEXT_NOT_FOUND"
+            : "CHAT_CONTEXT_UNAVAILABLE",
+        ),
+      );
+      assert.equal(read, answers.length);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await assembler.onApplicationShutdown();
+  }
+});
+
 void test("retained personal memory taints new messages even when current sources return nothing", async () => {
   let assemblies = 0;
   const { service, repository } = subject(
