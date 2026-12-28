@@ -2,6 +2,7 @@ package com.mentalbridge.identity.account;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.EnumSet;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -33,10 +34,9 @@ class InternalNotificationDeliveryController {
 				candidate.getBytes(StandardCharsets.UTF_8))) {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
 		}
-		var account = accounts.findById(accountId)
-				.filter(value -> value.status() == AccountStatus.ACTIVE && value.emailVerifiedAt() != null)
+		return accounts.findVerifiedDeliveryEmail(accountId, EnumSet.allOf(RoleCode.class))
+				.map(DeliveryContact::new)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-		return new DeliveryContact(account.email());
 	}
 
 	record DeliveryContact(String email) {
