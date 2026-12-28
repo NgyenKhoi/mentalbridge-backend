@@ -163,6 +163,17 @@ describe('notification preference HTTP boundary', () => {
     );
   });
 
+  it('refuses the wellbeing digest preview to a specialist without touching preferences', async () => {
+    wellbeingDigestService.preview.mockClear();
+    await request(app.getHttpServer())
+      .get('/api/v1/wellbeing-digest/preview')
+      .set('Authorization', `Bearer ${await token(OWNER_A, 'SPECIALIST')}`)
+      .expect(403);
+
+    expect(repository.getOrCreate).not.toHaveBeenCalled();
+    expect(wellbeingDigestService.preview).not.toHaveBeenCalled();
+  });
+
   it('requires authentication and returns stable owner defaults without caching', async () => {
     await request(app.getHttpServer()).get('/api/v1/notification-preferences').expect(401);
 

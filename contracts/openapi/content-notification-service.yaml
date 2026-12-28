@@ -1567,6 +1567,11 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/WellbeingDigestPreview" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: USER role required
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ProblemDetails" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   /api/v1/notifications/{notificationId}/read:

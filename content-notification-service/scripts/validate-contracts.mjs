@@ -138,7 +138,7 @@ const implementedResponses = new Map([
   ],
   ['POST /api/v1/safety-directory:lookup', new Set(['200', '422', '503'])],
   ['GET /api/v1/notification-preferences', new Set(['200', '401', '503'])],
-  ['GET /api/v1/wellbeing-digest/preview', new Set(['200', '401', '503'])],
+  ['GET /api/v1/wellbeing-digest/preview', new Set(['200', '401', '403', '503'])],
   ['GET /api/v1/reminder-overview', new Set(['200', '401', '403', '409', '422', '503'])],
   [
     'PATCH /api/v1/notification-preferences',
