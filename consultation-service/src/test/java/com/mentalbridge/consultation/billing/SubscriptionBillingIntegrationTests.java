@@ -241,6 +241,32 @@ class SubscriptionBillingIntegrationTests extends ConsultationTestProperties {
 	}
 
 	@Test
+	void scheduledExpiryEndsTheSubscriptionAtTheInstantItsEntitlementEnds() throws Exception {
+		var userId = UUID.randomUUID();
+		var payment = billing.checkout(userId, PLUS, key("scheduled-expiry"));
+		var success = fixture(payment.paymentId(), 0, Instant.now().toEpochMilli(), 880004);
+		sign(success);
+		postIpn(success, 204);
+		billing.endDueSubscriptions();
+		assertThat(jdbc.sql("select status from user_subscription where id=:id")
+				.param("id", payment.subscriptionId()).query(String.class).single()).isEqualTo("ACTIVE");
+
+		org.mockito.Mockito.doReturn(Instant.now().plusSeconds(40L * 86_400)).when(clock).instant();
+		billing.endDueSubscriptions();
+		billing.endDueSubscriptions();
+
+		assertThat(jdbc.sql("""
+				select s.status='ENDED' and s.ended_at=s.current_period_end and e.effective_until=s.ended_at
+				from user_subscription s join current_service_entitlement e on e.source_reference=s.id::text where s.id=:id
+				""").param("id", payment.subscriptionId()).query(Boolean.class).single()).isTrue();
+		assertThat(jdbc.sql("""
+				select count(*) from subscription_status_history
+				where subscription_id=:id and to_status='ENDED' and reason_code='PERIOD_ENDED'
+				""").param("id", payment.subscriptionId()).query(Long.class).single()).isOne();
+		assertServiceCreditAccess(userId, "FREE", "EXPIRED", false);
+	}
+
+	@Test
 	void checkoutUsesOneInstantWhenCurrentPeriodEndsDuringPreparation() throws Exception {
 		var userId = UUID.randomUUID();
 		var first = billing.checkout(userId, PLUS, key("boundary-first"));
@@ -273,6 +299,7 @@ class SubscriptionBillingIntegrationTests extends ConsultationTestProperties {
 		assertThatThrownBy(() -> billing.checkout(userId, PLUS, key("renew-after-upgrade")))
 				.isInstanceOfSatisfying(ApiException.class,
 						error -> assertThat(error.code()).isEqualTo("SUBSCRIPTION_UPGRADE_PENDING"));
+		billing.endDueSubscriptions();
 		assertThat(jdbc.sql("select status from user_subscription where id=:id")
 				.param("id", first.subscriptionId()).query(String.class).single()).isEqualTo("ACTIVE");
 	}

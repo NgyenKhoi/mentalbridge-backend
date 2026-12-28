@@ -35,10 +35,13 @@ The event does not claim a credit outcome.
 
 ## Account lifecycle consumer retry
 
-A failed `identity.account.state-changed` event is retried every second without a
-limit, so a database outage never drops an account DISABLED fact. The partition
-waits while one event fails; the log names its `messageId`. Malformed events
-(invalid JSON, identifier or timestamp) are logged by offset and skipped.
+An `identity.account.state-changed` event that fails because the database is
+unavailable (transient data access error or lost connection) is retried every
+second without a limit, so an outage never drops an account DISABLED fact. Any
+other failure, such as `ACCOUNT_SUSPENSION_CREDIT_CONFLICT`, gets five attempts;
+malformed events (invalid JSON, identifier or timestamp) get one. The event is then
+skipped with an ERROR log naming its `messageId` and error code. This consumer has
+no dead-letter topic, so an operator must repair and replay a skipped event.
 
 ## MB-795 staging scheduler hotfix
 
@@ -106,16 +109,21 @@ in admin commercial discrepancies. Later verified `PAID` evidence stays
 `VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL` without automatic entitlement or
 refund. Return URLs never settle or cancel payments.
 Cancelling a subscription with a pending PayOS upgrade closes that payment as
-`CANCELLED` and records the same provider-link cancellation intent; the next
-scheduler tick cancels the link outside the transaction.
+`CANCELLED` and records the same provider-link cancellation intent. The link is
+cancelled right after that commit, outside any transaction; if PayOS is
+unavailable, the scheduled retry closes it.
 Failed expiry or subscription cancellation of a link retries with bounded backoff; six failed attempts
 leave `PAYOS_CANCEL_REQUIRES_REVIEW` in the persisted reconciliation audit code.
 The terminal payment and restored credits stay final throughout those retries.
 `terminalReason` is nullable for legacy payments; new known failures persist
 `EXPIRED`, `CANCELLED` or `PROVIDER_FAILED` alongside ledger status `FAILED`.
 An elapsed `ACTIVE` subscription is rendered as `ENDED` in the owner read, admin
-detail and provenance reads, and can no longer be cancelled. The next checkout records the `ACTIVE` to `ENDED` transition
-under the user's checkout lock before creating a new pending period; old credit
+detail and provenance reads, and can no longer be cancelled. A scheduled job every
+`mentalbridge.consultation.billing.expiry-interval` records the `ACTIVE` to `ENDED`
+transition under the user's checkout lock with `ended_at` at the period end, the
+same instant the paid entitlement stops being effective. A pending upgrade delays
+the transition until its payment is final. A checkout also records the transition
+before creating a new pending period; old credit
 history and held credits remain, while period end blocks old credits from reuse.
 
 | Configuration | Meaning |

@@ -8,6 +8,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -22,6 +24,7 @@ import com.mentalbridge.consultation.shared.ApiException;
 @Service
 public class SubscriptionBillingService {
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(SubscriptionBillingService.class);
 	private static final int HISTORY_LIMIT = 50;
 	private static final String SANDBOX_POLICY = "sandbox-full-price-v1";
 	private final JdbcClient jdbc;
@@ -98,8 +101,7 @@ public class SubscriptionBillingService {
 	}
 
 	private CheckoutPreparation prepareCheckout(UUID userId, UUID targetVersionId, String idempotencyKey) {
-		jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:lockKey, 0))")
-				.param("lockKey", "subscription-checkout:" + userId).query(String.class).single();
+		lockCheckout(userId);
 		var replay = findByUserAndKey(userId, idempotencyKey);
 		if (replay != null) {
 			if (!replay.planVersionId().equals(targetVersionId)) throw conflict("IDEMPOTENCY_KEY_REUSED",
@@ -136,6 +138,32 @@ public class SubscriptionBillingService {
 			throw conflict("SUBSCRIPTION_DOWNGRADE_NOT_SUPPORTED", "Subscription downgrade is not supported");
 		}
 		throw conflict("SUBSCRIPTION_PLAN_CHANGE_NOT_ALLOWED", "The requested plan change is not allowed");
+	}
+
+	private void lockCheckout(UUID userId) {
+		jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:lockKey, 0))")
+				.param("lockKey", "subscription-checkout:" + userId).query(String.class).single();
+	}
+
+	@Scheduled(fixedDelayString = "${mentalbridge.consultation.billing.expiry-interval:PT1M}")
+	public void endDueSubscriptions() {
+		var owners = jdbc.sql("""
+				select s.user_id from user_subscription s
+				where s.status='ACTIVE' and s.current_period_end<=:now
+				and not exists(select 1 from subscription_upgrade u where u.subscription_id=s.id and u.status='PENDING_PAYMENT')
+				limit 100
+				""").param("now", databaseNow()).query(UUID.class).list();
+		for (var owner : owners) {
+			try {
+				transactions.executeWithoutResult(ignored -> {
+					lockCheckout(owner);
+					endExpiredSubscriptions(owner, databaseNow());
+				});
+			}
+			catch (RuntimeException exception) {
+				LOGGER.error("Subscription expiry failed for userId={} error={}", owner, exception.getClass().getSimpleName());
+			}
+		}
 	}
 
 	private void endExpiredSubscriptions(UUID userId, OffsetDateTime now) {

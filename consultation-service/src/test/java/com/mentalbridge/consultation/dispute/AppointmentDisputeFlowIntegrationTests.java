@@ -1,6 +1,7 @@
 package com.mentalbridge.consultation.dispute;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -27,6 +28,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -48,6 +51,10 @@ import com.mentalbridge.consultation.specialist.SpecialistCredentialStorage;
 @SpringBootTest
 @AutoConfigureMockMvc
 class AppointmentDisputeFlowIntegrationTests extends ConsultationTestProperties {
+
+	private static final ResolveAppointmentDisputeRequest RELEASE = new ResolveAppointmentDisputeRequest(
+			ResolveAppointmentDisputeRequest.Outcome.RELEASE_USER_CREDIT,
+			ResolveAppointmentDisputeRequest.ReasonCode.TECHNICAL_FAILURE_CONFIRMED);
 
 	@Autowired MockMvc mvc;
 	@Autowired JdbcClient jdbc;
@@ -296,6 +303,76 @@ class AppointmentDisputeFlowIntegrationTests extends ConsultationTestProperties 
 				select count(*) from service_credit_ledger
 				where appointment_id=:id and event_type='ADJUSTED_RELEASED'
 				""").param("id", fixture.appointmentId()).query(Long.class).single()).isOne();
+	}
+
+	@Test
+	void creditReleasedAndHeldByAnotherBookingResolvesWithoutTouchingThatBooking() throws Exception {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		endWithSpecialistNoShow(fixture);
+		var laterAppointment = UUID.randomUUID();
+		jdbc.sql("update service_credit set state='HELD', appointment_id=:later where id=:id")
+				.param("later", laterAppointment).param("id", fixture.creditId()).update();
+		var dispute = openDispute(fixture);
+
+		var resolved = disputeService.resolve(UUID.randomUUID(), dispute.id(), 0, "moved-credit-resolve-01", RELEASE);
+
+		assertThat(resolved.status()).isEqualTo("RESOLVED");
+		assertThat(resolved.creditAction()).isEqualTo("ALREADY_AVAILABLE");
+		assertThat(jdbc.sql("select state || ':' || appointment_id from service_credit where id=:id")
+				.param("id", fixture.creditId()).query(String.class).single()).isEqualTo("HELD:" + laterAppointment);
+		assertThat(operationalState(fixture).adjustmentCount()).isZero();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "REVOKED", "EXPIRED" })
+	void creditTheUserCannotUseIsNotReportedAsAvailable(String state) {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		endWithSpecialistNoShow(fixture);
+		jdbc.sql("update service_credit set state=:state, appointment_id=null where id=:id")
+				.param("state", state).param("id", fixture.creditId()).update();
+		var dispute = openDispute(fixture);
+
+		assertThatThrownBy(() -> disputeService.resolve(UUID.randomUUID(), dispute.id(), 0,
+				"unusable-credit-resolve-1", RELEASE)).isInstanceOfSatisfying(ApiException.class,
+						error -> assertThat(error.code()).isEqualTo("SERVICE_CREDIT_ADJUSTMENT_CONFLICT"));
+		assertThat(operationalState(fixture).creditState()).isEqualTo(state);
+	}
+
+	@Test
+	void resolvedQueueStartsWithTheLatestResolution() {
+		var first = openDispute(completedAppointment(Instant.now().minusSeconds(300)));
+		var second = openDispute(completedAppointment(Instant.now().minusSeconds(300)));
+		disputeService.resolve(UUID.randomUUID(), first.id(), 0, "resolved-order-first-01", RELEASE);
+		disputeService.resolve(UUID.randomUUID(), second.id(), 0, "resolved-order-second-1", RELEASE);
+
+		assertThat(disputeService.adminList("RESOLVED").items()).extracting(AppointmentDisputeResponse::id)
+				.startsWith(second.id(), first.id());
+	}
+
+	@Test
+	void creditStillHeldByTheDisputedAppointmentIsNotReleased() {
+		var fixture = completedAppointment(Instant.now().minusSeconds(300));
+		endWithSpecialistNoShow(fixture);
+		jdbc.sql("update service_credit set state='HELD' where id=:id").param("id", fixture.creditId()).update();
+		var dispute = openDispute(fixture);
+
+		assertThatThrownBy(() -> disputeService.resolve(UUID.randomUUID(), dispute.id(), 0,
+				"held-credit-resolve-001", RELEASE)).isInstanceOfSatisfying(ApiException.class,
+						error -> assertThat(error.code()).isEqualTo("SERVICE_CREDIT_ADJUSTMENT_CONFLICT"));
+		assertThat(operationalState(fixture).creditState()).isEqualTo("HELD");
+	}
+
+	private AppointmentDisputeResponse openDispute(Fixture fixture) {
+		return disputeService.open(fixture.userId(), "USER", fixture.appointmentId(),
+				"open-dispute-" + UUID.randomUUID(), new OpenAppointmentDisputeRequest(
+						OpenAppointmentDisputeRequest.ReasonCode.TECHNICAL_FAILURE, null, null));
+	}
+
+	private void endWithSpecialistNoShow(Fixture fixture) {
+		jdbc.sql("""
+				update appointment set status='SESSION_ENDED', session_outcome='SPECIALIST_NO_SHOW',
+				 completion_fact_id=null where id=:id
+				""").param("id", fixture.appointmentId()).update();
 	}
 
 	@Test

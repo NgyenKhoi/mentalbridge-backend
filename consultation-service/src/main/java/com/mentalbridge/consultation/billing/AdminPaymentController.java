@@ -63,7 +63,7 @@ public class AdminPaymentController {
 			sql.append(" and pt.id = :paymentId");
 		}
 		if (orderId != null && !orderId.isBlank()) {
-			sql.append(" and pt.momo_order_id = :orderId");
+			sql.append(" and (pt.momo_order_id = :orderId or pt.order_code::text = :orderId)");
 		}
 		if (idempotencyKey != null && !idempotencyKey.isBlank()) {
 			sql.append(" and pt.idempotency_key = :idempotencyKey");

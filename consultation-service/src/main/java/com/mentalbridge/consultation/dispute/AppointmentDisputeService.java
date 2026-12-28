@@ -109,7 +109,7 @@ public class AppointmentDisputeService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "APPOINTMENT_DISPUTE_STATUS_INVALID",
 					"Dispute status must be OPEN or RESOLVED");
 		}
-		var items = jdbc.sql(BASE_SELECT + " where d.status=:status order by d.opened_at, d.id limit :limit")
+		var items = jdbc.sql(BASE_SELECT + " where d.status=:status order by d.resolved_at desc, d.opened_at, d.id limit :limit")
 				.param("status", status).param("limit", ADMIN_LIMIT).query(this::map).list();
 		return new AppointmentDisputeResponse.ListResponse(evidenceImages.attach(items), items.size(), clock.instant());
 	}

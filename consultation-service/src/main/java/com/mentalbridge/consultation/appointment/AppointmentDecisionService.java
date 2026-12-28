@@ -48,10 +48,12 @@ public class AppointmentDecisionService {
 				join service_credit c on c.id=a.service_credit_id
 				left join appointment replacement on replacement.replaces_appointment_id=a.id
 				where a.specialist_account_id=:specialistId
-				order by case when a.status='REQUESTED' then 0 else 1 end,
-				         a.decision_deadline_at, a.scheduled_start_at, a.id
+				order by case when a.status='REQUESTED' then 0 when a.scheduled_start_at>=:now then 1 else 2 end,
+				         case when a.status='REQUESTED' then a.decision_deadline_at end,
+				         case when a.scheduled_start_at>=:now then a.scheduled_start_at end,
+				         a.scheduled_start_at desc, a.id
 				limit :limit
-				""").param("specialistId", specialistId).param("limit", LIST_LIMIT)
+				""").param("specialistId", specialistId).param("now", database(clock.instant())).param("limit", LIST_LIMIT)
 				.query(AppointmentRowMapper::map).list();
 		var withHistory = AppointmentHistoryReader.attach(jdbc, items);
 		return new AppointmentResponse.ListResponse(withHistory, withHistory.size(), clock.instant());

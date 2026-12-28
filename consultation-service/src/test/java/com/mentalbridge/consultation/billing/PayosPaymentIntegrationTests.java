@@ -178,16 +178,40 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
                 .param("id", upgrade.original().paymentId()).update();
 
         cancellations.cancel(plus.userId(), plus.original().subscriptionId(), "payos-link-cancel-" + UUID.randomUUID());
-        verify(gateway, times(0)).cancel(upgrade.orderCode());
-        billing.expirePendingCheckouts();
-        billing.expirePendingCheckouts();
 
         verify(gateway, times(1)).cancel(upgrade.orderCode());
+        assertThat(cancelledLinkIsClosed(upgrade)).isTrue();
+        billing.expirePendingCheckouts();
+        verify(gateway, times(1)).cancel(upgrade.orderCode());
         verify(gateway, times(0)).cancel(plus.orderCode());
-        assertThat(jdbc.sql("""
+    }
+
+    @Test
+    void scheduledRetryClosesTheUpgradeLinkWhenTheProviderWasDownAtCancellation() throws Exception {
+        var plus = checkout(PLUS);
+        send(event(plus, "cancel-outage-plus"), 204);
+        var upgrade = checkout(plus.userId(), PREMIUM);
+        doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYOS_STATUS_UNAVAILABLE", "Unavailable"))
+                .when(gateway).cancel(upgrade.orderCode());
+
+        var cancelled = cancellations.cancel(plus.userId(), plus.original().subscriptionId(),
+                "payos-outage-cancel-" + UUID.randomUUID());
+        assertThat(cancelled.status()).isEqualTo("CANCELLED");
+        assertThat(cancelledLinkIsClosed(upgrade)).isFalse();
+
+        due(upgrade);
+        doNothing().when(gateway).cancel(upgrade.orderCode());
+        billing.expirePendingCheckouts();
+
+        verify(gateway, times(2)).cancel(upgrade.orderCode());
+        assertThat(cancelledLinkIsClosed(upgrade)).isTrue();
+    }
+
+    private boolean cancelledLinkIsClosed(Fixture payment) {
+        return jdbc.sql("""
                 select status='FAILED' and terminal_reason='CANCELLED' and reconciliation_failure_code is null
                  and reconciliation_next_at is null from payment_transaction where id=:id
-                """).param("id", upgrade.original().paymentId()).query(Boolean.class).single()).isTrue();
+                """).param("id", payment.original().paymentId()).query(Boolean.class).single();
     }
 
     @Test
@@ -558,6 +582,16 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
     }
 
     @Test
+    void adminFindsPayosPaymentByItsOrderCode() throws Exception {
+        var payment = checkout(PLUS);
+        mvc.perform(get("/api/v1/admin/payments").param("orderId", Long.toString(payment.orderCode())).with(jwt()
+                .jwt(token -> token.subject(UUID.randomUUID().toString()))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1))
+                .andExpect(jsonPath("$.items[0].paymentId").value(payment.original().paymentId().toString()));
+    }
+
+    @Test
     void reviewDeadlineClosesBackedOffUpgradeAndShowsAdminDiscrepancy() throws Exception {
         var plus = checkout(PLUS);
         send(event(plus, "review-deadline-plus"), 204);
@@ -578,6 +612,10 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
                 .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.webhooks[?(@.failureCode == 'PAYOS_REVIEW_DEADLINE')]").isNotEmpty());
+        var total = totalDiscrepancies();
+        reconciliationFailureCode(upgrade, null);
+        assertThat(totalDiscrepancies()).isEqualTo(total - 1);
+        reconciliationFailureCode(upgrade, "PAYOS_REVIEW_DEADLINE");
         verify(gateway, times(0)).query(upgrade.orderCode());
         verify(gateway, times(1)).cancel(upgrade.orderCode());
         due(upgrade);
@@ -588,6 +626,19 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
                 .param("id", upgrade.original().paymentId()).query(String.class).single()).isEqualTo("PAYOS_REVIEW_DEADLINE");
         send(event(upgrade, "paid-after-review-deadline"), 204);
         assertThat(outcome("paid-after-review-deadline")).isEqualTo("VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL");
+    }
+
+    private int totalDiscrepancies() throws Exception {
+        var body = mvc.perform(get("/api/v1/admin/commercial/discrepancies").with(jwt()
+                .jwt(token -> token.subject(UUID.randomUUID().toString()))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.<Integer>read(body, "$.totalDiscrepancies");
+    }
+
+    private void reconciliationFailureCode(Fixture payment, String code) {
+        jdbc.sql("update payment_transaction set reconciliation_failure_code=:code where id=:id")
+                .param("code", code).param("id", payment.original().paymentId()).update();
     }
 
     @Test
