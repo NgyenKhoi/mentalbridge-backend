@@ -55,7 +55,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void specialistSuspensionTransitionsProfileAndEnforcesDownstreamIneligibility() {
+	void specialistSuspensionTransitionsProfileAndEnforcesDownstreamIneligibility() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		when(profiles.findByIdForUpdate(specialistId)).thenReturn(Optional.of(profile));
@@ -115,7 +115,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void specialistRestorationTransitionsProfileAndRestoresDownstreamEligibility() {
+	void specialistRestorationTransitionsProfileAndRestoresDownstreamEligibility() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		profile.suspend(UUID.randomUUID(), SpecialistDecisionReasonCode.POLICY_VIOLATION, NOW.minusSeconds(3600));
@@ -157,7 +157,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void idempotentWhenSpecialistAlreadyInTargetStatus() {
+	void idempotentWhenSpecialistAlreadyInTargetStatus() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		profile.suspend(UUID.randomUUID(), SpecialistDecisionReasonCode.POLICY_VIOLATION, NOW.minusSeconds(3600));
@@ -205,7 +205,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void mapsSafetyConcernAndAccountReviewRequiredProperly() {
+	void mapsSafetyConcernAndAccountReviewRequiredProperly() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		when(profiles.findByIdForUpdate(specialistId)).thenReturn(Optional.of(profile));
@@ -230,7 +230,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void ignoresNonStateChangedOrUnregisteredMessagesSafely() {
+	void ignoresNonStateChangedOrUnregisteredMessagesSafely() throws Exception {
 		var otherPayload = """
 				{
 				  "messageType": "identity.account.registered",
@@ -250,7 +250,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void userSuspensionCancelsUpcomingAppointmentsAndReleasesHeldCredits() {
+	void userSuspensionCancelsUpcomingAppointmentsAndReleasesHeldCredits() throws Exception {
 		var userId = UUID.randomUUID();
 		var apptId = UUID.randomUUID();
 		var creditId = UUID.randomUUID();

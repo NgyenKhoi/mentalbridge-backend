@@ -33,6 +33,13 @@ cancelled the appointment; other transitions emit null. Content uses this fact
 to avoid attributing user or administrative cancellations to the specialist.
 The event does not claim a credit outcome.
 
+## Account lifecycle consumer retry
+
+A failed `identity.account.state-changed` event is retried every second without a
+limit, so a database outage never drops an account DISABLED fact. The partition
+waits while one event fails; the log names its `messageId`. Malformed events
+(invalid JSON, identifier or timestamp) are logged by offset and skipped.
+
 ## MB-795 staging scheduler hotfix
 
 Each due video end and room closure runs independently, so one failing item
