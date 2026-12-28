@@ -632,9 +632,9 @@ optional; confidence is model-reported and not clinical. `suggestedAction` must
 be one of the allow-listed navigation actions and cannot directly change Care
 state. Never persist raw provider responses or hidden reasoning/chain-of-thought,
 including temporary debugging copies. Each result is bound to one exact journal
-revision and is deleted with that revision. Journal deletion removes jobs before
-results, and a worker that finishes after its job was removed deletes the result
-it just stored.
+revision and is deleted with that revision. Journal deletion writes the tombstone
+and removes jobs, then results, in one transaction, and a worker that finishes
+after its job was removed deletes the result it just stored.
 
 Migration `005_exact_revision_analysis.cjs` creates both collections and their
 unique/claim/source indexes. Migration

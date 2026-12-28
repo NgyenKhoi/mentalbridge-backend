@@ -356,22 +356,18 @@ void test("replaying a create after deletion conflicts and returns no content", 
   await assert.rejects(() => subject.value.create(request(payload)), refused);
 });
 
-void test("a later delete finishes an analysis cleanup that failed after the tombstone", async () => {
+void test("a later delete removes analyses an older tombstone left behind", async () => {
   const subject = service();
   const created = await subject.value.create(request(payload));
   const cleaned: string[] = [];
-  subject.store.deleteAnalyses = () => {
-    subject.store.deleteAnalyses = (...target: string[]) => {
-      cleaned.push(...target);
-      return Promise.resolve();
-    };
-    return Promise.reject(new Error("synthetic cleanup outage"));
-  };
-  await assert.rejects(
-    () =>
-      subject.value.remove(request({}, owner, "deletion-key-002"), created.id),
-    /synthetic cleanup outage/,
+  await subject.value.remove(
+    request({}, owner, "deletion-key-002"),
+    created.id,
   );
+  subject.store.deleteAnalyses = (...target: string[]) => {
+    cleaned.push(...target);
+    return Promise.resolve();
+  };
   await assert.rejects(
     () =>
       subject.value.remove(request({}, owner, "deletion-key-003"), created.id),

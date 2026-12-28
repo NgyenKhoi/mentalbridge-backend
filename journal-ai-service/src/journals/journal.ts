@@ -21,7 +21,13 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import type { DynamicModule, OnApplicationShutdown } from "@nestjs/common";
-import { Binary, MongoClient, type Collection, type Filter } from "mongodb";
+import {
+  type ClientSession,
+  Binary,
+  MongoClient,
+  type Collection,
+  type Filter,
+} from "mongodb";
 import {
   createCipheriv,
   createDecipheriv,
@@ -118,6 +124,7 @@ export interface JournalStore {
     analysisState: Entry["analysisState"],
     command: MutationCommand,
   ): Promise<Entry | null>;
+  /** Also deletes every dependent analysis, in the same transaction. */
   tombstone(
     owner: string,
     id: string,
@@ -491,42 +498,57 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
     deletedAt: Date,
     command: MutationCommand,
   ) {
-    return (await this.entries()).findOneAndUpdate(
-      {
-        _id: id,
-        ownerAccountId,
-        deleted: false,
-        "commands.keyHash": { $ne: command.keyHash },
-      },
-      {
-        $set: {
-          deleted: true,
-          deletedAt,
-          deletedBy: ownerAccountId,
-          tombstoneReason: "owner_deleted",
-          updatedAt: deletedAt,
-        },
-        $push: { commands: command },
-      },
-      { returnDocument: "after" },
+    const entries = await this.entries();
+    return this.client.withSession((session) =>
+      session.withTransaction(async () => {
+        const deleted = await entries.findOneAndUpdate(
+          {
+            _id: id,
+            ownerAccountId,
+            deleted: false,
+            "commands.keyHash": { $ne: command.keyHash },
+          },
+          {
+            $set: {
+              deleted: true,
+              deletedAt,
+              deletedBy: ownerAccountId,
+              tombstoneReason: "owner_deleted",
+              updatedAt: deletedAt,
+            },
+            $push: { commands: command },
+          },
+          { returnDocument: "after", session },
+        );
+        if (deleted) await this.deleteAnalyses(ownerAccountId, id, session);
+        return deleted;
+      }),
     );
   }
-  async deleteAnalyses(ownerAccountId: string, id: string) {
+  async deleteAnalyses(
+    ownerAccountId: string,
+    id: string,
+    session?: ClientSession,
+  ) {
     await this.entries();
+    const options = session ? { session } : {};
     // Jobs go first: a result stored after this finds no job and removes itself.
-    await this.analysisJobs.deleteMany({ ownerAccountId, journalId: id });
-    await this.analysisResults.deleteMany({
-      userId: ownerAccountId,
-      entryId: id,
-    });
-    await this.longitudinalAnalysisJobs.deleteMany({
-      ownerAccountId,
-      "sourceJournalRevisions.journalId": id,
-    });
-    await this.longitudinalAnalysisResults.deleteMany({
-      userId: ownerAccountId,
-      "sourceJournalRevisions.journalId": id,
-    });
+    await this.analysisJobs.deleteMany(
+      { ownerAccountId, journalId: id },
+      options,
+    );
+    await this.analysisResults.deleteMany(
+      { userId: ownerAccountId, entryId: id },
+      options,
+    );
+    await this.longitudinalAnalysisJobs.deleteMany(
+      { ownerAccountId, "sourceJournalRevisions.journalId": id },
+      options,
+    );
+    await this.longitudinalAnalysisResults.deleteMany(
+      { userId: ownerAccountId, "sourceJournalRevisions.journalId": id },
+      options,
+    );
   }
 }
 
@@ -874,7 +896,7 @@ export class JournalService {
       return this.replayTombstone(entry, replay);
     }
     if (entry.deleted) {
-      // The first delete may have failed after the tombstone was written.
+      // Tombstones written before deletion was transactional may have leftovers.
       await this.store.deleteAnalyses(ownerAccountId, id);
       throw new NotFoundException();
     }
@@ -893,7 +915,6 @@ export class JournalService {
       }
       throw new NotFoundException();
     }
-    await this.store.deleteAnalyses(ownerAccountId, id);
     return this.replayTombstone(updated, {
       ...command,
       response: { kind: "tombstone" },
