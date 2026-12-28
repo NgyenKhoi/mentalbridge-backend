@@ -322,6 +322,17 @@ class AppointmentDisputeFlowIntegrationTests extends ConsultationTestProperties 
 	}
 
 	@Test
+	void resolvedQueueStartsWithTheLatestResolution() {
+		var first = openDispute(completedAppointment(Instant.now().minusSeconds(300)));
+		var second = openDispute(completedAppointment(Instant.now().minusSeconds(300)));
+		disputeService.resolve(UUID.randomUUID(), first.id(), 0, "resolved-order-first-01", RELEASE);
+		disputeService.resolve(UUID.randomUUID(), second.id(), 0, "resolved-order-second-1", RELEASE);
+
+		assertThat(disputeService.adminList("RESOLVED").items()).extracting(AppointmentDisputeResponse::id)
+				.startsWith(second.id(), first.id());
+	}
+
+	@Test
 	void creditStillHeldByTheDisputedAppointmentIsNotReleased() {
 		var fixture = completedAppointment(Instant.now().minusSeconds(300));
 		endWithSpecialistNoShow(fixture);

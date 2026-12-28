@@ -94,6 +94,28 @@ class AppointmentDecisionIntegrationTests extends ConsultationTestProperties {
 	}
 
 	@Test
+	void upcomingAppointmentStaysListedBehindAFullPageOfHistory() throws Exception {
+		var upcoming = requestedAppointment();
+		decisions.accept(upcoming.specialistId(), upcoming.appointmentId(), 0, "accept-behind-history-command-01");
+		jdbc.sql("""
+				insert into appointment (id, user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
+				 status, modality, scheduled_start_at, scheduled_end_at, display_timezone, requested_at, decision_deadline_at,
+				 decided_at, decision_reason, idempotency_key, created_at, updated_at)
+				select gen_random_uuid(), user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
+				 'REJECTED', modality, now() - n * interval '1 day', now() - n * interval '1 day' + interval '60 minutes',
+				 display_timezone, now() - n * interval '1 day' - interval '2 hours', now() - n * interval '1 day' - interval '1 hour',
+				 now(), 'SPECIALIST_REJECTED', 'history-row-' || gen_random_uuid(), now(), now()
+				from appointment, generate_series(1, 100) n where id=:id
+				""").param("id", upcoming.appointmentId()).update();
+		var request = book(paidUser(), upcoming.specialistId(),
+				slot(upcoming.specialistId(), Instant.now().plusSeconds(172_800)));
+
+		assertThat(decisions.list(upcoming.specialistId()).items()).hasSize(100)
+				.extracting(AppointmentResponse::id)
+				.startsWith(request.appointmentId(), upcoming.appointmentId());
+	}
+
+	@Test
 	void reminderTruthAndOutboxFollowTheConfirmedVersionUntilCancellation() throws Exception {
 		var fixture = requestedAppointment();
 		var endpoint = "/internal/v1/appointments/{id}/notification-eligibility";

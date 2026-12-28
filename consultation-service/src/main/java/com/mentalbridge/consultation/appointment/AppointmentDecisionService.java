@@ -49,7 +49,8 @@ public class AppointmentDecisionService {
 				left join appointment replacement on replacement.replaces_appointment_id=a.id
 				where a.specialist_account_id=:specialistId
 				order by case when a.status='REQUESTED' then 0 else 1 end,
-				         a.decision_deadline_at, a.scheduled_start_at, a.id
+				         case when a.status='REQUESTED' then a.decision_deadline_at end,
+				         a.scheduled_start_at desc, a.id
 				limit :limit
 				""").param("specialistId", specialistId).param("limit", LIST_LIMIT)
 				.query(AppointmentRowMapper::map).list();
