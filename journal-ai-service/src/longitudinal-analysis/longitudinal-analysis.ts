@@ -40,6 +40,7 @@ import {
 import {
   ConsultationEntitlementClient,
   VersionedLongitudinalModelRouter,
+  sameProviderRoute,
   type EntitlementClient,
   type LongitudinalAnalysisRoute,
   type LongitudinalModelRouter,
@@ -284,15 +285,6 @@ const publicSource = (source: LongitudinalSourceRevision) => ({
   journalRevision: source.journalRevision,
   period: source.period,
 });
-
-const sameRoute = (
-  first: LongitudinalAnalysisRoute,
-  second: LongitudinalAnalysisRoute,
-): boolean =>
-  first.routingPolicyVersion === second.routingPolicyVersion &&
-  first.providerApprovalVersion === second.providerApprovalVersion &&
-  first.provider === second.provider &&
-  first.model === second.model;
 
 @Injectable()
 export class MongoLongitudinalAnalysisRepository
@@ -734,7 +726,7 @@ export class LongitudinalAnalysisWorker
     }
     let routedJob = job;
     if (job.route) {
-      if (!sameRoute(job.route, candidateRoute)) {
+      if (!sameProviderRoute(job.route, candidateRoute)) {
         await this.finishFailure(job, leaseOwner, "ENTITLEMENT_CHANGED");
         return;
       }

@@ -892,3 +892,24 @@ void test("longitudinal-v2 asks for short Vietnamese user-facing labels and keep
   assert.match(prompt.system, /changesComparedWithPreviousPeriod\[\]\.signal/);
   assert.match(prompt.system, /Giấc ngủ khó/);
 });
+
+void test("stops a longitudinal job whose stored route has an older prompt version", async () => {
+  const provider = new SequenceProvider([normalized]);
+  const value = subject(
+    new SequenceConsent(Array.from({ length: 4 }, () => granted)),
+    provider,
+  );
+  value.repository.realLoad = () => {
+    const job = value.repository.jobs[0];
+    assert.ok(job);
+    job.route = {
+      ...new FixedRouter().route(freeEntitlement),
+      promptVersion: "longitudinal-v1",
+    };
+    return Promise.resolve(value.repository.sourceLoad);
+  };
+  await value.service.create(request());
+  await waitForTerminal(value.repository);
+  assert.equal(value.repository.jobs[0]?.terminalReason, "ENTITLEMENT_CHANGED");
+  assert.equal(provider.calls, 0);
+});

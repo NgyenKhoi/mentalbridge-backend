@@ -234,23 +234,14 @@ export class VersionedConsultationBriefDraftModelRouter implements ConsultationB
   }
 }
 
+type ProviderRoute = Pick<
+  AnalysisRoute,
+  "routingPolicyVersion" | "providerApprovalVersion" | "provider" | "model"
+> & { readonly promptVersion: string };
+
 export const sameProviderRoute = (
-  first: Pick<
-    AnalysisRoute,
-    | "routingPolicyVersion"
-    | "providerApprovalVersion"
-    | "provider"
-    | "model"
-    | "promptVersion"
-  >,
-  second: Pick<
-    AnalysisRoute,
-    | "routingPolicyVersion"
-    | "providerApprovalVersion"
-    | "provider"
-    | "model"
-    | "promptVersion"
-  >,
+  first: ProviderRoute,
+  second: ProviderRoute,
 ): boolean =>
   first.routingPolicyVersion === second.routingPolicyVersion &&
   first.providerApprovalVersion === second.providerApprovalVersion &&
