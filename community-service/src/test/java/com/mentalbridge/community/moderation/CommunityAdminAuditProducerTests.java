@@ -288,6 +288,22 @@ class CommunityAdminAuditProducerTests {
 		verify(outboxStmt).update();
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "POST", "COMMENT" })
+	void restoringOwnerDeletedContentIsRejectedAndKeepsItDeleted(TargetType type) {
+		var caseId = UUID.randomUUID();
+		var key = UUID.randomUUID().toString();
+		var outboxStmt = setupMocksForAction(UUID.randomUUID(), caseId, UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), type, key, "OWNER_DELETED");
+
+		assertThatThrownBy(() -> service.act(UUID.randomUUID(), caseId, key,
+				new CreateModerationActionRequest(Action.RESTORE, "NO_VIOLATION"), UUID.randomUUID()))
+				.isInstanceOf(CommunityApiException.class).hasMessage("Only moderated content can be restored");
+
+		verify(jdbc, never()).sql(contains("set state = :state"));
+		verify(outboxStmt, never()).update();
+	}
+
 	@Test
 	void repeatedDecisionsOnAnUnchangedTargetEachKeepTheirOwnAuditKey() {
 		var caseId = UUID.randomUUID();
