@@ -1,5 +1,6 @@
 package com.mentalbridge.community.chat;
 
+import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -13,12 +14,14 @@ class ChatOutboxRelay {
     private final ChatRelayPersistence persistence;
     private final ChatKafkaSink sink;
     private final ChatRelayProperties properties;
-    ChatOutboxRelay(ChatRelayPersistence persistence, ChatKafkaSink sink, ChatRelayProperties properties) {
-        this.persistence = persistence; this.sink = sink; this.properties = properties;
+    private final Clock clock;
+    ChatOutboxRelay(ChatRelayPersistence persistence, ChatKafkaSink sink, ChatRelayProperties properties, Clock clock) {
+        this.persistence = persistence; this.sink = sink; this.properties = properties; this.clock = clock;
     }
     @Scheduled(fixedDelayString = "${mentalbridge.community.chat-relay.interval:PT5S}")
     void publishDue() {
-        for (int index = 0; index < properties.batchSize(); index++) {
+        var deadline = clock.instant().plus(properties.runLimit());
+        while (clock.instant().isBefore(deadline)) {
             var pending = persistence.claim();
             if (pending.isEmpty()) return;
             var fact = pending.orElseThrow();

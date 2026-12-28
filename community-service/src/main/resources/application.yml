@@ -59,7 +59,6 @@ mentalbridge:
     chat-group:
       member-limit: ${COMMUNITY_CHAT_GROUP_MEMBER_LIMIT:30}
     chat-relay:
-      batch-size: ${COMMUNITY_CHAT_RELAY_BATCH_SIZE:100}
       interval: ${COMMUNITY_CHAT_RELAY_INTERVAL:PT5S}
     friends:
       enabled: ${COMMUNITY_FRIENDS_ENABLED:false}

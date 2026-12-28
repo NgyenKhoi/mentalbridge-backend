@@ -6,10 +6,8 @@ import org.junit.jupiter.api.Test;
 
 class ChatRelayPropertiesTests {
     @Test
-    void rejectsUnboundedSchedulingAndBatchConfiguration() {
-        assertThatThrownBy(() -> new ChatRelayProperties(0, Duration.ofSeconds(5))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ChatRelayProperties(501, Duration.ofSeconds(5))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ChatRelayProperties(100, Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ChatRelayProperties(100, Duration.ofHours(2))).isInstanceOf(IllegalArgumentException.class);
+    void rejectsUnboundedScheduling() {
+        assertThatThrownBy(() -> new ChatRelayProperties(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ChatRelayProperties(Duration.ofHours(2))).isInstanceOf(IllegalArgumentException.class);
     }
 }
