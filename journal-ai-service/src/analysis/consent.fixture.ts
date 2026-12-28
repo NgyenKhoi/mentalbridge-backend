@@ -39,10 +39,9 @@ export const aiConsentAuthorizationsFixture = (
   };
 };
 
-export const contextConsentClient = (
-  client: Pick<ConsentClient, "check">,
-): ConsentClient => ({
-  check: client.check,
+export const contextConsentClient = (client: {
+  check(bearer: string, correlationId: string): Promise<ConsentDecision>;
+}): ConsentClient => ({
   snapshot: async (bearer, correlationId) =>
     aiConsentAuthorizationsFixture(await client.check(bearer, correlationId)),
 });

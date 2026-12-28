@@ -1,4 +1,7 @@
-import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
+import {
+  aiConsentAuthorizationsFixture,
+  contextConsentClient,
+} from "../analysis/consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -119,14 +122,9 @@ const reviewRequest = {
   },
 } as const satisfies SupportPlanCompanionIntent;
 
-const consentGranted: ConsentClient = {
-  snapshot: async function (bearer, correlationId) {
-    return aiConsentAuthorizationsFixture(
-      await this.check(bearer, correlationId),
-    );
-  },
+const consentGranted: ConsentClient = contextConsentClient({
   check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
-};
+});
 
 const providerOutput = (text: string): SupportPlanCompanionProvider => ({
   phrase: () =>
@@ -214,17 +212,12 @@ void test("rejects raw sensitive and unknown context before consent or provider 
   let consentChecks = 0;
   let providerCalls = 0;
   const service = serviceWith({
-    consent: {
-      snapshot: async function (bearer, correlationId) {
-        return aiConsentAuthorizationsFixture(
-          await this.check(bearer, correlationId),
-        );
-      },
+    consent: contextConsentClient({
       check: () => {
         consentChecks += 1;
         return Promise.resolve({ authorized: true, reason: "GRANTED" });
       },
-    },
+    }),
     provider: {
       phrase: () => {
         providerCalls += 1;
@@ -255,17 +248,12 @@ void test("requires the dedicated Care caller credential before consent or provi
   let consentChecks = 0;
   let providerCalls = 0;
   const service = serviceWith({
-    consent: {
-      snapshot: async function (bearer, correlationId) {
-        return aiConsentAuthorizationsFixture(
-          await this.check(bearer, correlationId),
-        );
-      },
+    consent: contextConsentClient({
       check: () => {
         consentChecks += 1;
         return Promise.resolve({ authorized: true, reason: "GRANTED" });
       },
-    },
+    }),
     provider: {
       phrase: () => {
         providerCalls += 1;
@@ -354,7 +342,6 @@ void test("disabled AI preserves deterministic templates under missing or suspen
           PROVIDER_MODE: "DETERMINISTIC_FAKE",
         },
         consent: {
-          check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
           snapshot: () =>
             Promise.resolve(
               aiConsentAuthorizationsFixture({ authorized: false, reason }),
@@ -576,7 +563,6 @@ void test("uses local fallback without provider access when consent is absent or
       serviceWith({
         provider,
         consent: {
-          check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
           snapshot: () =>
             Promise.resolve(
               aiConsentAuthorizationsFixture(
@@ -604,7 +590,6 @@ void test("uses local fallback without provider access when consent is absent or
       provider,
       consent: {
         snapshot: () => Promise.reject(new Error("Care unavailable")),
-        check: () => Promise.reject(new Error("Care unavailable")),
       },
     }),
     actionRequest,
@@ -721,7 +706,6 @@ void test("rejects non-user callers", async () => {
 void test("preserves caller authentication failure before the plan provider", async () => {
   const service = serviceWith({
     consent: {
-      check: () => Promise.reject(new UnauthorizedException()),
       snapshot: () => Promise.reject(new UnauthorizedException()),
     },
     provider: { phrase: () => Promise.reject(new Error("must not execute")) },

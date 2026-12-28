@@ -145,11 +145,6 @@ void test("persists encrypted quota-governed AI Companion conversations with rea
     companionChat: {
       clock: { now: () => new Date(now) },
       consentClient: {
-        check: () =>
-          Promise.resolve({
-            authorized: consentAuthorized,
-            reason: consentAuthorized ? "GRANTED" : "REVOKED",
-          }),
         snapshot: () =>
           consentUnavailable
             ? Promise.reject(new ConsentUnavailableError())

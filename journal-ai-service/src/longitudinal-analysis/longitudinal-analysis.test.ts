@@ -703,7 +703,6 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
   for (const reason of ["REVOKED", "DEPENDENCY_REQUIRED"] as const) {
     let allowed = true;
     const consent: ConsentClient = {
-      check: () => Promise.reject(new Error("unused")),
       snapshot: () =>
         Promise.resolve(
           allowed

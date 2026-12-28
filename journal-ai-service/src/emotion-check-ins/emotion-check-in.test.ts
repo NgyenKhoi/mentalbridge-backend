@@ -1,4 +1,7 @@
-import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
+import {
+  aiConsentAuthorizationsFixture,
+  contextConsentClient,
+} from "../analysis/consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -154,12 +157,7 @@ const configuration = {
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const otherOwnerId = "22222222-2222-4222-8222-222222222222";
 const now = new Date("2026-09-16T17:30:00.000Z");
-const grantedConsent: ConsentClient = {
-  snapshot: async function (bearer, correlationId) {
-    return aiConsentAuthorizationsFixture(
-      await this.check(bearer, correlationId),
-    );
-  },
+const grantedConsent: ConsentClient = contextConsentClient({
   check: () =>
     Promise.resolve({
       authorized: true,
@@ -167,7 +165,7 @@ const grantedConsent: ConsentClient = {
       policyVersion: "ai-context-processing-capstone-v1",
       decidedAt: "2026-09-16T09:00:00.000Z",
     }),
-};
+});
 
 const request = (
   body: unknown,
@@ -270,14 +268,11 @@ void test("keeps yesterday's streak current while today is still open and resets
 });
 
 void test("completion evidence is a read-only content-free owner fact without decryption or AI consent", async () => {
-  const { repository, crypto, service } = subject({
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
-    check: () => Promise.reject(new Error("Consent must not be queried")),
-  });
+  const { repository, crypto, service } = subject(
+    contextConsentClient({
+      check: () => Promise.reject(new Error("Consent must not be queried")),
+    }),
+  );
   const created = await service.create(request(createBody));
   const before = JSON.stringify(repository.documents);
   crypto.decrypt = () => {
@@ -629,14 +624,11 @@ void test("returns note-free context only under current consent", async () => {
   assert.equal(context.consent.decidedAt, "2026-09-16T09:00:00.000Z");
   assert.equal(context.consent.type, "AI_CONTEXT_PROCESSING");
 
-  const withdrawn = subject({
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
-    check: () => Promise.resolve({ authorized: false, reason: "REVOKED" }),
-  });
+  const withdrawn = subject(
+    contextConsentClient({
+      check: () => Promise.resolve({ authorized: false, reason: "REVOKED" }),
+    }),
+  );
   await withdrawn.service.create(request(createBody));
   await assert.rejects(
     () =>
@@ -647,14 +639,11 @@ void test("returns note-free context only under current consent", async () => {
       error instanceof HttpException && error.getStatus() === 403,
   );
 
-  const unavailable = subject({
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
-    check: () => Promise.reject(new Error("Care unavailable")),
-  });
+  const unavailable = subject(
+    contextConsentClient({
+      check: () => Promise.reject(new Error("Care unavailable")),
+    }),
+  );
   await unavailable.service.create(request(createBody));
   await assert.rejects(
     () =>
@@ -821,7 +810,6 @@ void test("L1 alone cannot query or decrypt emotion context", async () => {
     "DEPENDENCY_REQUIRED",
   ] as const) {
     const value = subject({
-      check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
       snapshot: () =>
         Promise.resolve(
           aiConsentAuthorizationsFixture({ authorized: false, reason }),
@@ -847,7 +835,6 @@ void test("L1 alone cannot query or decrypt emotion context", async () => {
 void test("refuses emotion projection after L2 is withdrawn during the source query", async () => {
   let revoked = false;
   const value = subject({
-    check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
     snapshot: () =>
       Promise.resolve(
         aiConsentAuthorizationsFixture(

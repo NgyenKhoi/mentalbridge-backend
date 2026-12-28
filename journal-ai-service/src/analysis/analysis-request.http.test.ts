@@ -65,9 +65,6 @@ class MemoryRepository implements AnalysisRepository {
   succeed() {
     return Promise.resolve();
   }
-  deleteForJournal() {
-    return Promise.resolve();
-  }
 }
 
 const ownerId = "11111111-1111-4111-8111-111111111111";

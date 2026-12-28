@@ -8,7 +8,6 @@ import {
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 
 export interface Metrics {
-  readonly contentType: string;
   readonly healthChecksTotal: Counter;
   render(): Promise<string>;
 }
@@ -30,7 +29,6 @@ export const createMetrics = (configuration: ServiceConfiguration): Metrics => {
   });
 
   return {
-    contentType: registry.contentType,
     healthChecksTotal,
     render: () => registry.metrics(),
   };

@@ -99,7 +99,6 @@ const fixture = (
     },
   };
   const consent: ConsentClient = options.consent ?? {
-    check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
     snapshot: (bearer, correlationId) => {
       assert.equal(bearer, "user-token");
       assert.equal(correlationId, "journal-reply-correlation");
@@ -177,7 +176,6 @@ void test("crisis cues return SAFETY without a provider call, including beyond p
 const deniedConsent = (
   reason: "MISSING" | "REVOKED" | "DEPENDENCY_REQUIRED",
 ): ConsentClient => ({
-  check: () => Promise.resolve({ authorized: false, reason }),
   snapshot: () =>
     Promise.resolve(
       aiConsentAuthorizationsFixture({ authorized: false, reason }),
@@ -199,7 +197,6 @@ void test("effective L2 denial returns CONSENT_REQUIRED without reading text or 
 void test("Care unavailable fails closed before reading text", async () => {
   const { service, calls } = fixture({
     consent: {
-      check: () => Promise.reject(new ConsentUnavailableError()),
       snapshot: () => Promise.reject(new ConsentUnavailableError()),
     },
   });
@@ -215,7 +212,6 @@ void test("L2 is rechecked after assembly and revocation suppresses provider dis
   let checks = 0;
   const { service, calls } = fixture({
     consent: {
-      check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
       snapshot: () =>
         Promise.resolve(
           ++checks === 1
@@ -240,7 +236,6 @@ void test("invalid bearer reported by Care stays 401 at either consent check", a
     let checks = 0;
     const { service, calls } = fixture({
       consent: {
-        check: () => Promise.reject(new UnauthorizedException()),
         snapshot: () =>
           ++checks === failingCheck
             ? Promise.reject(new UnauthorizedException())

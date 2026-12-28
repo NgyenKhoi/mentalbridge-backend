@@ -1,4 +1,7 @@
-import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
+import {
+  aiConsentAuthorizationsFixture,
+  contextConsentClient,
+} from "../analysis/consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -39,14 +42,9 @@ const request = {
 };
 
 void test("returns only validated phrasing with provider provenance", async () => {
-  const consent: ConsentClient = {
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
+  const consent: ConsentClient = contextConsentClient({
     check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
-  };
+  });
   const provider: SupportGuidePhrasingProvider = {
     phrase: (approvedText) => {
       assert.equal(approvedText, request.body.approvedText);
@@ -92,7 +90,6 @@ void test("refuses Guide provider use for every ineffective L2 reason", async ()
     "DEPENDENCY_REQUIRED",
   ] as const) {
     const consent: ConsentClient = {
-      check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
       snapshot: () =>
         Promise.resolve(
           aiConsentAuthorizationsFixture(
@@ -129,7 +126,6 @@ void test("Guide consent uncertainty refuses provider use and preserves caller 4
     new UnauthorizedException(),
   ]) {
     const consent: ConsentClient = {
-      check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
       snapshot: () => Promise.reject(failure),
     };
     const provider: SupportGuidePhrasingProvider = {
@@ -151,14 +147,9 @@ void test("Guide consent uncertainty refuses provider use and preserves caller 4
 });
 
 void test("maps malformed provider output to dependency unavailable", async () => {
-  const consent: ConsentClient = {
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
+  const consent: ConsentClient = contextConsentClient({
     check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
-  };
+  });
   const provider: SupportGuidePhrasingProvider = {
     phrase: () =>
       Promise.resolve({
@@ -182,17 +173,12 @@ void test("maps malformed provider output to dependency unavailable", async () =
 
 void test("rejects callers without the user role and invalid copy before consent", async () => {
   let consentChecks = 0;
-  const consent: ConsentClient = {
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
+  const consent: ConsentClient = contextConsentClient({
     check: () => {
       consentChecks += 1;
       return Promise.resolve({ authorized: true, reason: "GRANTED" });
     },
-  };
+  });
   const provider: SupportGuidePhrasingProvider = {
     phrase: () => Promise.reject(new Error("provider must not be called")),
   };

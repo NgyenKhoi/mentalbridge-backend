@@ -1,7 +1,4 @@
-import {
-  aiConsentAuthorizationsFixture,
-  pausedRead,
-} from "./consent.fixture.js";
+import { pausedRead, contextConsentClient } from "./consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Server } from "node:http";
@@ -118,12 +115,7 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
   ]);
   let contextGranted = true;
   const forwardedTokens: string[] = [];
-  const consent: ConsentClient = {
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
+  const consent: ConsentClient = contextConsentClient({
     check: (bearer) => {
       forwardedTokens.push(bearer);
       return Promise.resolve(
@@ -132,7 +124,7 @@ void test("runs the owner HTTP flow against migrated MongoDB", async () => {
           : { authorized: false, reason: "MISSING" },
       );
     },
-  };
+  });
   const routed = new RoutedExactRevisionProvider(configuration);
   let paused: ReturnType<typeof pausedRead> | undefined;
   const provider: ExactRevisionProvider = {
