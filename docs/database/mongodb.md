@@ -950,6 +950,12 @@ not deletion: historical runs and exports remain available, while selection for
 a new run is blocked. Aggregate exports exclude cases, normalized outputs,
 provider errors that contain payloads, credentials, journals, and personal data.
 
+`activeRunCount` on a governed dataset blocks its archive while an administrator
+run is active. At startup and then hourly the service checks every dataset with
+a claim: when no run of that version started in the last six hours, its
+`RUNNING` runs become `FAILED` with `EXECUTION_FAILED` and the count returns to
+zero, so a restart cannot lock the dataset.
+
 ## Retention and encryption
 
 - Use TLS and encrypted MongoDB volumes/managed encryption.
