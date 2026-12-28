@@ -162,6 +162,8 @@ void test("limits JSON bodies and accepts the largest contract-valid benchmark d
     for (const path of [
       "/api/v1/journals",
       "/api/v1/admin/ai-benchmarks/runs",
+      // Without a bearer token a dataset body gets the default limit as well.
+      "/api/v1/admin/ai-benchmarks/datasets",
     ]) {
       const tooLarge = await request(server)
         .post(path)

@@ -13,10 +13,13 @@ import {
 } from "./configuration/configuration.js";
 import { VoiceGlobalFilter } from "./companion-voice/voice-session-boundary.js";
 
+// The bearer keeps unauthenticated bodies, parsed before the guard, at the default limit.
 const isBenchmarkDatasetJson = (request: IncomingMessage): boolean =>
+  /^Bearer \S/i.test(request.headers.authorization ?? "") &&
   /^\/api\/v1\/admin\/ai-benchmarks\/datasets(?:[/?]|$)/.test(
     request.url ?? "",
-  ) && /^application\/json\b/i.test(request.headers["content-type"] ?? "");
+  ) &&
+  /^application\/json\b/i.test(request.headers["content-type"] ?? "");
 
 export const createApplication = async (
   configuration: ServiceConfiguration = loadConfiguration(),
