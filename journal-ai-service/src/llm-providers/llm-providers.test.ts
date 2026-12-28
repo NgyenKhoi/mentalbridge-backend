@@ -536,6 +536,52 @@ void test("Bedrock maps throttling and timeout without provider fallback", async
   }
 });
 
+void test("every adapter retries a connection lost inside the answer body but not invalid JSON", async () => {
+  const originalFetch = globalThis.fetch;
+  const lost = (error: Error) =>
+    new ReadableStream({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode('{"partial":'));
+        controller.error(error);
+      },
+    });
+  try {
+    for (const provider of ["GEMINI", "OPENAI", "BEDROCK"] as const)
+      for (const [body, kind, reason] of [
+        [() => lost(new TypeError("terminated")), "RETRYABLE", "UNAVAILABLE"],
+        [
+          () => lost(new DOMException("timed out", "TimeoutError")),
+          "RETRYABLE",
+          "TIMEOUT",
+        ],
+        [
+          () => lost(new DOMException("aborted", "AbortError")),
+          "RETRYABLE",
+          "TIMEOUT",
+        ],
+        [() => '{"partial":', "PERMANENT", "INVALID_RESULT"],
+      ] as const) {
+        globalThis.fetch = () => Promise.resolve(new Response(body()));
+        await assert.rejects(
+          new RoutedExactRevisionProvider(configuration).analyze(
+            "synthetic journal",
+            route(provider),
+          ),
+          (error: unknown) => {
+            assert.ok(error instanceof ProviderFailure);
+            assert.deepEqual(
+              [provider, error.kind, error.reason],
+              [provider, kind, reason],
+            );
+            return true;
+          },
+        );
+      }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 void test("Bedrock rejects malformed output as a permanent invalid result", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = () =>
