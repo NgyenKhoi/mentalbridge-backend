@@ -709,7 +709,6 @@ void test("context-selection consent refusals are problem responses marked no-st
           findConversation: () => Promise.resolve({}),
         } as unknown as ChatRepository,
         consentClient: {
-          check: () => Promise.reject(new Error("unused")),
           snapshot,
         },
         contextAssembler: {

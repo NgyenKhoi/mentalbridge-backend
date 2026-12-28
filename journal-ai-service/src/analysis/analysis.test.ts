@@ -171,23 +171,6 @@ class MemoryRepository implements AnalysisRepository {
     job.leaseExpiresAt = null;
     return Promise.resolve();
   }
-  deleteForJournal(owner: string, journalId: string) {
-    const deleted = new Set(
-      this.jobs
-        .filter(
-          (job) => job.ownerAccountId === owner && job.journalId === journalId,
-        )
-        .map((job) => job._id),
-    );
-    for (let index = this.results.length - 1; index >= 0; index -= 1) {
-      if (deleted.has(this.results[index]?.jobId ?? ""))
-        this.results.splice(index, 1);
-    }
-    for (let index = this.jobs.length - 1; index >= 0; index -= 1) {
-      if (deleted.has(this.jobs[index]?._id ?? "")) this.jobs.splice(index, 1);
-    }
-    return Promise.resolve();
-  }
   private ownedLease(jobId: string, workerId: string) {
     const job = this.jobs.find(
       (candidate) =>
@@ -358,7 +341,9 @@ void test("Care consent adapter preserves policy provenance", async () => {
       CARE_BASE_URL: "http://care.test",
       CARE_TIMEOUT_MS: 500,
     });
-    assert.deepEqual(await client.check("synthetic-token", "correlation-id"), {
+    const { chat } = await client.snapshot("synthetic-token", "correlation-id");
+    assert.deepEqual(chat, {
+      consentType: "AI_PROCESSING",
       authorized: true,
       reason: "GRANTED",
       policyVersion: "ai-processing-capstone-v2",
@@ -517,7 +502,7 @@ void test("fails a reclaimed lease closed when bearer context was lost", async (
   assert.equal(value.provider.calls, 0);
 });
 
-void test("keeps jobs owner scoped and couples journal deletion", async () => {
+void test("keeps jobs owner scoped", async () => {
   const value = subject();
   const accepted = await value.service.create(request(), journalId, "1");
   await waitForTerminal(value.repository);
@@ -525,12 +510,6 @@ void test("keeps jobs owner scoped and couples journal deletion", async () => {
     () => value.service.get(request(otherOwner), accepted.jobId),
     NotFoundException,
   );
-  await value.repository.deleteForJournal(owner, journalId);
-  await assert.rejects(
-    () => value.service.get(request(), accepted.jobId),
-    NotFoundException,
-  );
-  assert.equal(value.repository.results.length, 0);
 });
 
 void test("rejects missing consent and stale revisions before creating a job", async () => {
@@ -963,7 +942,6 @@ void test("Care outage, non-2xx, invalid JSON and malformed levels fail closed",
 
 void test("purpose helpers distinguish valid L1 from refused L2 and preserve caller 401", async () => {
   const client: ConsentClient = {
-    check: () => Promise.resolve(granted),
     snapshot: () =>
       Promise.resolve(
         aiConsentAuthorizationsFixture({

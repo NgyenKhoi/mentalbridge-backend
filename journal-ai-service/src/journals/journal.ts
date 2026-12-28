@@ -71,7 +71,6 @@ export interface MutationCommand {
   keyHash: string;
   fingerprint: string;
   operation: "create" | "revise" | "delete";
-  resultRevision?: number;
   response?:
     | {
         kind: "entry";

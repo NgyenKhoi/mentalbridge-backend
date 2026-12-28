@@ -399,7 +399,6 @@ const consentClient = (
   read: () => AiConsentAuthorizations | Promise<AiConsentAuthorizations>,
 ): ConsentClient => ({
   snapshot: () => Promise.resolve(read()),
-  check: async () => (await read()).chat,
 });
 const granted = consentClient(() => authorizations());
 const context: ChatContextAssembler = {
@@ -3897,7 +3896,7 @@ void test("MB-810 HTTP rename enforces owner, strict inputs, strong precondition
     readinessProbe: { check: () => Promise.resolve() },
     companionChat: {
       repository,
-      consentClient: { check: forbidden, snapshot: forbidden },
+      consentClient: { snapshot: forbidden },
       entitlementClient: { current: forbidden },
       contextAssembler: { assemble: forbidden },
       provider: { reply: forbidden },

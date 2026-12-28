@@ -1,4 +1,4 @@
-import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
+import { contextConsentClient } from "../analysis/consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Server } from "node:http";
@@ -113,17 +113,12 @@ void test("persists owner-isolated daily emotion check-ins with real MongoDB", a
     readinessProbe: { check: () => Promise.resolve() },
     emotionCheckIns: {
       clock: { now: () => new Date("2026-09-16T17:30:00.000Z") },
-      consentClient: {
-        snapshot: async function (bearer, correlationId) {
-          return aiConsentAuthorizationsFixture(
-            await this.check(bearer, correlationId),
-          );
-        },
+      consentClient: contextConsentClient({
         check: () =>
           consentFails
             ? Promise.reject(new Error("synthetic Care outage"))
             : Promise.resolve(consent),
-      },
+      }),
     },
   });
   await app.init();

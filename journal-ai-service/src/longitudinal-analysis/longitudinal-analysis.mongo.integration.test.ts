@@ -1,4 +1,4 @@
-import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
+import { contextConsentClient } from "../analysis/consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Server } from "node:http";
@@ -115,12 +115,7 @@ void test("runs the bounded longitudinal owner and Care flow against migrated Mo
   ]);
   let contextGranted = true;
   const forwardedTokens: string[] = [];
-  const consent: ConsentClient = {
-    snapshot: async function (bearer, correlationId) {
-      return aiConsentAuthorizationsFixture(
-        await this.check(bearer, correlationId),
-      );
-    },
+  const consent: ConsentClient = contextConsentClient({
     check: (bearer) => {
       forwardedTokens.push(bearer);
       return Promise.resolve(
@@ -129,7 +124,7 @@ void test("runs the bounded longitudinal owner and Care flow against migrated Mo
           : { authorized: false, reason: "MISSING" },
       );
     },
-  };
+  });
   const app = await createApplication(configuration, {
     readinessProbe: { check: () => Promise.resolve() },
     longitudinalAnalysis: {

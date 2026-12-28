@@ -1,4 +1,7 @@
-import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
+import {
+  aiConsentAuthorizationsFixture,
+  contextConsentClient,
+} from "../analysis/consent.fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -57,19 +60,15 @@ const request = {
   },
 } as const;
 
-const consent = (authorized = true): ConsentClient => ({
-  snapshot: async function (bearer, correlationId) {
-    return aiConsentAuthorizationsFixture(
-      await this.check(bearer, correlationId),
-    );
-  },
-  check: () =>
-    Promise.resolve({
-      authorized,
-      reason: authorized ? "GRANTED" : "REVOKED",
-      policyVersion: "ai-context-processing-capstone-v1",
-    }),
-});
+const consent = (authorized = true): ConsentClient =>
+  contextConsentClient({
+    check: () =>
+      Promise.resolve({
+        authorized,
+        reason: authorized ? "GRANTED" : "REVOKED",
+        policyVersion: "ai-context-processing-capstone-v1",
+      }),
+  });
 
 const entitlement: EntitlementClient = {
   current: () =>
@@ -260,7 +259,6 @@ void test("rechecks L2 after entitlement assembly and refuses late denial or unc
   ] as const) {
     let reads = 0;
     const client: ConsentClient = {
-      check: () => Promise.resolve({ authorized: true, reason: "GRANTED" }),
       snapshot: () => {
         reads += 1;
         if (reads === 1)

@@ -20,13 +20,7 @@ import {
   type OnModuleInit,
   type Provider,
 } from "@nestjs/common";
-import {
-  Binary,
-  MongoClient,
-  type Collection,
-  type Filter,
-  type WithId,
-} from "mongodb";
+import { Binary, MongoClient, type Collection, type Filter } from "mongodb";
 import { createDecipheriv, createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
 
@@ -247,7 +241,6 @@ export interface AnalysisRepository {
     result: AnalysisResult,
     now: Date,
   ): Promise<void>;
-  deleteForJournal(ownerAccountId: string, journalId: string): Promise<void>;
 }
 
 export interface ConsentDecision {
@@ -279,7 +272,6 @@ export const parseAiConsentAuthorizations = (
 };
 
 export interface ConsentClient {
-  check(bearerToken: string, correlationId: string): Promise<ConsentDecision>;
   snapshot(
     bearerToken: string,
     correlationId: string,
@@ -616,35 +608,11 @@ export class MongoAnalysisRepository
       { $set: { analysisState: "current" } },
     );
   }
-
-  async deleteForJournal(ownerAccountId: string, journalId: string) {
-    await this.connect();
-    const jobs = await this.jobs
-      .find({ ownerAccountId, journalId })
-      .project<{ _id: string }>({ _id: 1 })
-      .toArray();
-    const jobIds = jobs.map((job: WithId<{ _id: string }>) => job._id);
-    if (jobIds.length > 0)
-      await this.results.deleteMany({ jobId: { $in: jobIds } });
-    await this.jobs.deleteMany({ ownerAccountId, journalId });
-  }
 }
 
 @Injectable()
 export class CareConsentClient implements ConsentClient {
   constructor(private readonly configuration: Configuration) {}
-
-  async check(bearer: string, correlationId: string) {
-    const { authorized, reason, policyVersion, decidedAt } = (
-      await this.snapshot(bearer, correlationId)
-    ).chat;
-    return {
-      authorized,
-      reason,
-      policyVersion: policyVersion ?? null,
-      decidedAt: decidedAt ?? null,
-    };
-  }
 
   async snapshot(
     bearer: string,
