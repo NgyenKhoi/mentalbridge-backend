@@ -118,8 +118,12 @@ The terminal payment and restored credits stay final throughout those retries.
 `terminalReason` is nullable for legacy payments; new known failures persist
 `EXPIRED`, `CANCELLED` or `PROVIDER_FAILED` alongside ledger status `FAILED`.
 An elapsed `ACTIVE` subscription is rendered as `ENDED` in the owner read, admin
-detail and provenance reads, and can no longer be cancelled. The next checkout records the `ACTIVE` to `ENDED` transition
-under the user's checkout lock before creating a new pending period; old credit
+detail and provenance reads, and can no longer be cancelled. A scheduled job every
+`mentalbridge.consultation.billing.expiry-interval` records the `ACTIVE` to `ENDED`
+transition under the user's checkout lock with `ended_at` at the period end, the
+same instant the paid entitlement stops being effective. A pending upgrade delays
+the transition until its payment is final. A checkout also records the transition
+before creating a new pending period; old credit
 history and held credits remain, while period end blocks old credits from reuse.
 
 | Configuration | Meaning |

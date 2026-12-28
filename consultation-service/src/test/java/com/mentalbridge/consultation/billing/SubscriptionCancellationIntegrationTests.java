@@ -230,8 +230,6 @@ class SubscriptionCancellationIntegrationTests extends ConsultationTestPropertie
 		assertThatThrownBy(() -> cancellations.cancel(owner, subscription, "elapsed-cancel-" + UUID.randomUUID()))
 				.isInstanceOfSatisfying(ApiException.class,
 					error -> assertThat(error.code()).isEqualTo("SUBSCRIPTION_CANCELLATION_INVALID_STATE"));
-		assertThat(jdbc.sql("select status from user_subscription where id=:id").param("id", subscription)
-				.query(String.class).single()).isEqualTo("ACTIVE");
 	}
 
 	@Test
