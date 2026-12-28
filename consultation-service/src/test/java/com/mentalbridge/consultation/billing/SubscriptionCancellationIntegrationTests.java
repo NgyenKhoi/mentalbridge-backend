@@ -218,6 +218,23 @@ class SubscriptionCancellationIntegrationTests extends ConsultationTestPropertie
 	}
 
 	@Test
+	void elapsedSubscriptionReadsAsEndedAndCannotBeCancelled() {
+		var owner = UUID.randomUUID();
+		var subscription = activeSubscription(owner, 1);
+		var end = Instant.now().minusSeconds(60);
+		jdbc.sql("update user_subscription set current_period_start=:start, current_period_end=:end where id=:id")
+				.param("start", database(end.minusSeconds(86_400))).param("end", database(end))
+				.param("id", subscription).update();
+
+		assertThat(cancellations.current(owner).status()).isEqualTo("ENDED");
+		assertThatThrownBy(() -> cancellations.cancel(owner, subscription, "elapsed-cancel-" + UUID.randomUUID()))
+				.isInstanceOfSatisfying(ApiException.class,
+					error -> assertThat(error.code()).isEqualTo("SUBSCRIPTION_CANCELLATION_INVALID_STATE"));
+		assertThat(jdbc.sql("select status from user_subscription where id=:id").param("id", subscription)
+				.query(String.class).single()).isEqualTo("ACTIVE");
+	}
+
+	@Test
 	void endpointRequiresOwnerAuthenticationAndIdempotencyKey() throws Exception {
 		var owner = UUID.randomUUID();
 		var subscription = activeSubscription(owner, 0);
