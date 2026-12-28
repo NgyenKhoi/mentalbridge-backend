@@ -14,7 +14,7 @@
 [![Kafka](https://img.shields.io/badge/Apache_Kafka-outbox-2F5A53?style=flat-square&logo=apachekafka&logoColor=white)](https://kafka.apache.org/)
 [![Claude on Bedrock](https://img.shields.io/badge/Claude_Sonnet_4.6-AWS_Bedrock-D9A35B?style=flat-square&logo=amazonwebservices&logoColor=white)](https://aws.amazon.com/bedrock/)
 [![LiveKit](https://img.shields.io/badge/LiveKit-voice-D9A35B?style=flat-square)](https://livekit.io/)
-[![SEP490 Fall 2026](https://img.shields.io/badge/Capstone-SEP490_Fall_2026-5B7C99?style=flat-square)](#-capstone-project)
+[![Website](https://img.shields.io/badge/Website-mentalbridge.online-5B7C99?style=flat-square)](https://mentalbridge.online)
 
 **[Features](#-features)** · **[Architecture](#-architecture)** · **[Getting started](#-getting-started)** · **[Documentation](#-documentation)** · **[Frontend repo](https://github.com/NgyenKhoi/mentalbridge-frontend)**
 
@@ -222,19 +222,20 @@ Spring integration tests start their own containers through Testcontainers, so a
 | Requirements | [Requirements traceability](docs/requirements-traceability.md) |
 | Ways of working | [Engineering rules](docs/engineering-rules.md) · [Contributor and agent workflow](docs/agent-guides/README.md) |
 
-## 🎓 Capstone project
+## 🌱 Project status
+
+MentalBridge is in active development and is maintained by Vũ Hữu Nguyên Khôi.
 
 | | |
 | --- | --- |
-| Course | SEP490 Capstone Project, Software Engineering, Fall 2026 |
-| Supervisor | Lê Thị Bích Tra |
-| Team | Vũ Hữu Nguyên Khôi (leader) · Trần Hồ Thảo Nguyên · Phan Thị Ngọc Quyên · Nguyễn Hữu Hoàng Vũ · Nguyễn Phương Thảo |
-| Project tracking | Jira project `MB` |
+| Website | [mentalbridge.online](https://mentalbridge.online) |
+| Contact | [hello@mentalbridge.online](mailto:hello@mentalbridge.online) |
+| Earlier contributions | Credited in the Git history |
 
 ## 📄 License
 
 See [LICENSE](LICENSE).
 
 <div align="center">
-<sub>Made with care by the MentalBridge team 🌱</sub>
+<sub>Made with care for MentalBridge 🌱</sub>
 </div>
