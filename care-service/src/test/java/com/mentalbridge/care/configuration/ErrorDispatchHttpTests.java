@@ -13,6 +13,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.ConversionNotSupportedException;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -33,6 +35,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.BindException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -92,6 +95,19 @@ class ErrorDispatchHttpTests extends CareTestProperties {
 		var parameter = send(request(PUBLIC + "/parameter").GET());
 		assertThat(parameter.statusCode()).isEqualTo(400);
 		assertProblem(parameter, "VALIDATION_FAILED");
+
+		for (var path : java.util.List.of("/mismatch", "/binding")) {
+			var binding = send(request(PUBLIC + path).GET());
+			assertThat(binding.statusCode()).as(path).isEqualTo(400);
+			assertProblem(binding, "VALIDATION_FAILED");
+		}
+	}
+
+	@Test
+	void unsupportedServerConversionStays500() throws Exception {
+		var response = send(request(PUBLIC + "/conversion").GET());
+		assertThat(response.statusCode()).isEqualTo(500);
+		assertProblem(response, "INTERNAL_ERROR");
 	}
 
 	@Test
@@ -158,6 +174,15 @@ class ErrorDispatchHttpTests extends CareTestProperties {
 
 		@GetMapping(PUBLIC + "/parameter")
 		String parameter(@RequestParam String required) { return required; }
+
+		@GetMapping(PUBLIC + "/mismatch")
+		String mismatch() { throw new TypeMismatchException("synthetic", Integer.class); }
+
+		@GetMapping(PUBLIC + "/binding")
+		String binding() throws BindException { throw new BindException(new Object(), "synthetic"); }
+
+		@GetMapping(PUBLIC + "/conversion")
+		String conversion() { throw new ConversionNotSupportedException("synthetic", Integer.class, null); }
 
 		@GetMapping(PUBLIC + "/denied")
 		String denied() { throw new AccessDeniedException("synthetic denial"); }

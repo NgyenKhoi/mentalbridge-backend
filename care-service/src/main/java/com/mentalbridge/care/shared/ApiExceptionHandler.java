@@ -6,12 +6,15 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.ConversionNotSupportedException;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.validation.BindException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -51,12 +54,13 @@ public class ApiExceptionHandler {
 	}
 
 	@ExceptionHandler({ HandlerMethodValidationException.class, HttpMessageNotReadableException.class,
-			MethodArgumentTypeMismatchException.class, ConstraintViolationException.class })
+			MethodArgumentTypeMismatchException.class, TypeMismatchException.class, BindException.class,
+			ConstraintViolationException.class })
 	ProblemDetail requestValidation(Exception exception, HttpServletRequest request) {
 		return problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed", List.of(), request);
 	}
 
-	@ExceptionHandler(Exception.class)
+	@ExceptionHandler({ Exception.class, ConversionNotSupportedException.class })
 	ResponseEntity<ProblemDetail> unhandled(Exception exception, HttpServletRequest request) throws Exception {
 		if (exception instanceof AccessDeniedException || exception instanceof AuthenticationException) throw exception;
 		if (exception instanceof ErrorResponse response && response.getStatusCode().is4xxClientError()) {
