@@ -2,6 +2,7 @@ package com.mentalbridge.identity.registration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -17,6 +18,7 @@ public class RegistrationDeliveryListener {
 		this.delivery = delivery;
 	}
 
+	@Async("applicationTaskExecutor")
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void deliver(RegistrationRequested registration) {
 		try {
