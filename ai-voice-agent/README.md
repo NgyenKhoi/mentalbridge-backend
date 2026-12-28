@@ -238,7 +238,8 @@ failures stop safely. Renew every 5 seconds against Journal's 10-second lease,
 or sooner to retain 4.5 seconds of lease headroom after a delayed acknowledgement.
 The previous acknowledged lease and original hard stop remain authoritative
 while renewal is in flight; neither can be extended locally. Muting clears
-pending speech and input; owner disconnect between turns permits the same owner
+pending speech and input and cuts a reply that is playing; a reply still being
+generated is played with the microphone off. Owner disconnect between turns permits the same owner
 to return within 30 seconds after fresh authorization. Agent network loss or
 disconnect during generation/playback ends the attempt. Reconnect creates no
 new quota or extended duration.

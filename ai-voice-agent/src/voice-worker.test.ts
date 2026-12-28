@@ -263,6 +263,7 @@ function fixture(
   );
   return {
     worker,
+    journal,
     acknowledgements,
     streamCancelled: () => streamCancelled,
     failAcknowledgement: () => {
@@ -469,6 +470,70 @@ void test("reply expression starts only with trusted first audio and clears on m
   assert.equal(f.mediaStates.at(-1), "MUTED");
   assert.equal(f.mediaExpressions.at(-1), undefined);
   playback.release();
+  await f.worker.stop("USER_ENDED");
+});
+
+for (const speechUnits of [false, true])
+  void test(`muting while the ${speechUnits ? "speech-unit" : "single"} reply is generated still plays it and unmute accepts a new turn`, async () => {
+    const f = fixture(1500, speechUnits, speechUnits ? 2 : 1);
+    const generation = hold();
+    if (!speechUnits) f.generation(generation.wait);
+    const receive = f.journal.turnSpeechUnits;
+    f.journal.turnSpeechUnits = async (...values) => {
+      await generation.wait;
+      return receive(...values);
+    };
+    await f.start();
+    f.emit("Mình muốn kể thêm một chút");
+    f.advance(1500);
+    const turn = f.tick();
+    await flush();
+    f.mute(true);
+    await flush();
+    assert.equal(f.worker.state, "MUTED");
+    assert.equal(f.input(), false);
+    generation.release();
+    await turn;
+    assert.equal(f.closes(), 0);
+    assert.equal(f.played.length, speechUnits ? 2 : 1);
+    assert.equal(f.states.includes("SPEAKING"), true);
+    assert.equal(f.worker.state, "MUTED");
+    f.advance(1001);
+    f.mute(false);
+    await flush();
+    assert.equal(f.worker.state, "LISTENING");
+    f.emit("Đây là câu tiếp theo của mình");
+    f.advance(1500);
+    await f.tick();
+    assert.equal(f.turns.length, 2);
+    await f.worker.stop("USER_ENDED");
+  });
+
+void test("unmuting while the reply is generated or played keeps the real activity state", async () => {
+  const f = fixture();
+  const generation = hold();
+  const playback = hold();
+  f.generation(generation.wait);
+  f.play(playback.wait);
+  await f.start();
+  f.emit("Mình muốn kể thêm một chút");
+  f.advance(1500);
+  const turn = f.tick();
+  await flush();
+  f.mute(true);
+  f.mute(false);
+  await flush();
+  assert.equal(f.worker.state, "WAITING_FOR_REPLY");
+  f.mute(true);
+  generation.release();
+  await flush();
+  assert.equal(f.worker.state, "SPEAKING");
+  f.mute(false);
+  await flush();
+  assert.equal(f.worker.state, "SPEAKING");
+  playback.release();
+  await turn;
+  assert.equal(f.worker.state, "LISTENING");
   await f.worker.stop("USER_ENDED");
 });
 

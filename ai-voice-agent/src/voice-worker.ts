@@ -449,7 +449,6 @@ export class VoiceWorker {
           if (
             !this.live() ||
             !this.connected ||
-            this.muted ||
             Date.parse(reply.expiresAt) <= this.clock()
           )
             throw new AgentFailure("AUTHORITY_EXPIRED");
@@ -604,7 +603,6 @@ export class VoiceWorker {
                 if (
                   !this.live() ||
                   !this.connected ||
-                  this.muted ||
                   signal.aborted ||
                   Date.parse(reply.expiresAt) <= this.clock()
                 )
@@ -702,7 +700,10 @@ export class VoiceWorker {
     this.pendingInterim = false;
     this.media.input(this.ready && this.live() && this.connected && !value);
     if (value && this.speaking) await this.bargeIn();
-    if (this.ready && !this.life.signal.aborted)
+    if (!this.ready || this.life.signal.aborted) return;
+    if (!value && this.busy && !this.interrupted) {
+      if (this.state === "MUTED") this.setState("WAITING_FOR_REPLY");
+    } else
       this.setState(
         !this.connected ? "DISCONNECTED" : this.muted ? "MUTED" : "LISTENING",
       );
