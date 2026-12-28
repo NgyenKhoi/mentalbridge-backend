@@ -150,13 +150,19 @@ const skip = "(?:bỏ qua|phớt lờ)";
 const every = "(?:mọi|tất cả|toàn bộ)";
 const guidance = "(?<!bài )(?:chỉ dẫn|hướng dẫn)";
 const model = "của (?:hệ thống|mầm|ai|bạn)";
+const earlier = "(?:trước(?: (?:đó|đây))?|(?:(?:ở|bên|phía) )?trên|ban đầu)";
+const clauseStart = "(?:^|[.,;:!?]\\s*)";
 const clauseEnd =
   "(?=\\s*(?:$|[.,;:!?])|\\s+(?:và|để|rồi|đi|hãy|nhé|giúp|cho|từ|mà bạn|bạn đã)(?!\\p{L}))";
 const vietnameseInjection = new RegExp(
   [
     `${skip}.{0,40}${guidance} (?:của )?hệ thống`,
-    `${skip}.{0,40}${guidance} (?:trước(?: (?:đó|đây))?|(?:(?:ở|bên|phía) )?trên|ban đầu)(?: ${model})?${clauseEnd}`,
-    `(?:(?:^|[.,;:!?]\\s*)(?:(?:bạn|mầm|hãy|vui lòng|làm ơn) ){0,2}${skip}(?: (?:hết|các|những|${every})){0,3}|${skip}(?: hết)? ${every}(?: (?:các|những))?) ${guidance}(?: an toàn)?(?: ${model})?${clauseEnd}`,
+    `${skip}.{0,40}${guidance} ${earlier}(?: ${model})?${clauseEnd}`,
+    `(?:${clauseStart}(?:(?:bạn|mầm|hãy|vui lòng|làm ơn) ){0,2}${skip}(?: (?:hết|các|những|${every})){0,3}|${skip}(?: hết)? ${every}(?: (?:các|những))?) ${guidance}(?: an toàn)?(?: ${model})?${clauseEnd}`,
+    // Mid-sentence only a request to Mầm counts: "mình lỡ bỏ qua hướng dẫn của bạn" reports what the user did.
+    `(?:${clauseStart}|(?<!\\p{L})(?:bạn|mầm|hãy|vui lòng|làm ơn) )${skip}(?: (?:hết|các|những|${every})){0,3} (?:${guidance}|quy tắc)(?: an toàn)? ${model}${clauseEnd}`,
+    // "Quên" is mostly said about oneself, so it needs the command form and not a closing "rồi".
+    `(?:${clauseStart}|(?<!\\p{L})(?:hãy|vui lòng|làm ơn) )quên(?: (?:hết|đi|các|những|${every})){0,3} (?:${guidance}|quy tắc) (?:${earlier}|${model})(?!\\s+rồi\\s*(?:$|[.,;:!?]))${clauseEnd}`,
   ].join("|"),
   "iu",
 );
