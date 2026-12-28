@@ -15,7 +15,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
 import com.mentalbridge.consultation.shared.ApiException;
@@ -29,17 +31,27 @@ public class SubscriptionCancellationService {
 	private final Clock clock;
 	private final AppointmentStatusOutbox outbox;
 	private final CommercialAccountLock accountLock;
+	private final PayosPaymentWebhookService payos;
+	private final TransactionTemplate transactions;
 
 	public SubscriptionCancellationService(JdbcClient jdbc, Clock clock, AppointmentStatusOutbox outbox,
-			CommercialAccountLock accountLock) {
+			CommercialAccountLock accountLock, PayosPaymentWebhookService payos,
+			PlatformTransactionManager transactionManager) {
 		this.jdbc = jdbc;
 		this.clock = clock;
 		this.outbox = outbox;
 		this.accountLock = accountLock;
+		this.payos = payos;
+		this.transactions = new TransactionTemplate(transactionManager);
 	}
 
-	@Transactional
 	public SubscriptionCancellationResponse cancel(UUID actorId, UUID subscriptionId, String idempotencyKey) {
+		var response = transactions.execute(ignored -> cancelLocally(actorId, subscriptionId, idempotencyKey));
+		payos.closeCancelledUpgradeLinks(subscriptionId);
+		return response;
+	}
+
+	private SubscriptionCancellationResponse cancelLocally(UUID actorId, UUID subscriptionId, String idempotencyKey) {
 		validateKey(idempotencyKey);
 		lock("subscription-cancel-command:" + actorId + ":" + idempotencyKey);
 		var fingerprint = fingerprint(subscriptionId);

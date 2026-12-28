@@ -178,16 +178,40 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
                 .param("id", upgrade.original().paymentId()).update();
 
         cancellations.cancel(plus.userId(), plus.original().subscriptionId(), "payos-link-cancel-" + UUID.randomUUID());
-        verify(gateway, times(0)).cancel(upgrade.orderCode());
-        billing.expirePendingCheckouts();
-        billing.expirePendingCheckouts();
 
         verify(gateway, times(1)).cancel(upgrade.orderCode());
+        assertThat(cancelledLinkIsClosed(upgrade)).isTrue();
+        billing.expirePendingCheckouts();
+        verify(gateway, times(1)).cancel(upgrade.orderCode());
         verify(gateway, times(0)).cancel(plus.orderCode());
-        assertThat(jdbc.sql("""
+    }
+
+    @Test
+    void scheduledRetryClosesTheUpgradeLinkWhenTheProviderWasDownAtCancellation() throws Exception {
+        var plus = checkout(PLUS);
+        send(event(plus, "cancel-outage-plus"), 204);
+        var upgrade = checkout(plus.userId(), PREMIUM);
+        doThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYOS_STATUS_UNAVAILABLE", "Unavailable"))
+                .when(gateway).cancel(upgrade.orderCode());
+
+        var cancelled = cancellations.cancel(plus.userId(), plus.original().subscriptionId(),
+                "payos-outage-cancel-" + UUID.randomUUID());
+        assertThat(cancelled.status()).isEqualTo("CANCELLED");
+        assertThat(cancelledLinkIsClosed(upgrade)).isFalse();
+
+        due(upgrade);
+        doNothing().when(gateway).cancel(upgrade.orderCode());
+        billing.expirePendingCheckouts();
+
+        verify(gateway, times(2)).cancel(upgrade.orderCode());
+        assertThat(cancelledLinkIsClosed(upgrade)).isTrue();
+    }
+
+    private boolean cancelledLinkIsClosed(Fixture payment) {
+        return jdbc.sql("""
                 select status='FAILED' and terminal_reason='CANCELLED' and reconciliation_failure_code is null
                  and reconciliation_next_at is null from payment_transaction where id=:id
-                """).param("id", upgrade.original().paymentId()).query(Boolean.class).single()).isTrue();
+                """).param("id", payment.original().paymentId()).query(Boolean.class).single();
     }
 
     @Test

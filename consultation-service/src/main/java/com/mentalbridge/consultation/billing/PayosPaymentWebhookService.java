@@ -285,6 +285,13 @@ class PayosPaymentWebhookService {
         transactions.executeWithoutResult(ignored -> settlement.fail(settlement.lock(paymentId), clock.instant(), "CANCELLED"));
     }
 
+    void closeCancelledUpgradeLinks(UUID subscriptionId) {
+        jdbc.sql("""
+                select id from payment_transaction where subscription_id=:subscriptionId and purpose='UPGRADE'
+                 and terminal_reason='CANCELLED' and reconciliation_failure_code='PAYOS_CANCEL_PENDING'
+                """).param("subscriptionId", subscriptionId).query(UUID.class).list().forEach(this::retryCancellation);
+    }
+
     private void retryCancellation(UUID paymentId) {
         var now = clock.instant();
         var orderCode = jdbc.sql("""
