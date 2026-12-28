@@ -349,14 +349,16 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
     ownerAccountId: string;
     journalId: string;
   }>;
-  private readonly analysisResults: Collection<{ jobId: string }>;
+  private readonly analysisResults: Collection<{
+    userId: string;
+    entryId: string;
+  }>;
   private readonly longitudinalAnalysisJobs: Collection<{
     _id: string;
     ownerAccountId: string;
     sourceJournalRevisions: { journalId: string }[];
   }>;
   private readonly longitudinalAnalysisResults: Collection<{
-    jobId: string;
     userId: string;
     sourceJournalRevisions: { journalId: string }[];
   }>;
@@ -372,9 +374,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
       ownerAccountId: string;
       journalId: string;
     }>("analysis_jobs");
-    this.analysisResults = database.collection<{ jobId: string }>(
-      "journal_analysis_results",
-    );
+    this.analysisResults = database.collection("journal_analysis_results");
     this.longitudinalAnalysisJobs = database.collection(
       "longitudinal_analysis_jobs",
     );
@@ -510,34 +510,18 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
   }
   async deleteAnalyses(ownerAccountId: string, id: string) {
     await this.entries();
-    const jobs = await this.analysisJobs
-      .find({ ownerAccountId, journalId: id })
-      .project<{ _id: string }>({ _id: 1 })
-      .toArray();
-    if (jobs.length > 0)
-      await this.analysisResults.deleteMany({
-        jobId: { $in: jobs.map((job) => job._id) },
-      });
+    // Jobs go first: a result stored after this finds no job and removes itself.
     await this.analysisJobs.deleteMany({ ownerAccountId, journalId: id });
-    const longitudinalJobs = await this.longitudinalAnalysisJobs
-      .find({
-        ownerAccountId,
-        "sourceJournalRevisions.journalId": id,
-      })
-      .project<{ _id: string }>({ _id: 1 })
-      .toArray();
-    const longitudinalJobIds = longitudinalJobs.map((job) => job._id);
-    await this.longitudinalAnalysisResults.deleteMany({
+    await this.analysisResults.deleteMany({
       userId: ownerAccountId,
-      $or: [
-        { "sourceJournalRevisions.journalId": id },
-        ...(longitudinalJobIds.length === 0
-          ? []
-          : [{ jobId: { $in: longitudinalJobIds } }]),
-      ],
+      entryId: id,
     });
     await this.longitudinalAnalysisJobs.deleteMany({
       ownerAccountId,
+      "sourceJournalRevisions.journalId": id,
+    });
+    await this.longitudinalAnalysisResults.deleteMany({
+      userId: ownerAccountId,
       "sourceJournalRevisions.journalId": id,
     });
   }
@@ -882,7 +866,11 @@ export class JournalService {
       await this.store.deleteAnalyses(ownerAccountId, id);
       return this.replayTombstone(entry, replay);
     }
-    if (entry.deleted) throw new NotFoundException();
+    if (entry.deleted) {
+      // The first delete may have failed after the tombstone was written.
+      await this.store.deleteAnalyses(ownerAccountId, id);
+      throw new NotFoundException();
+    }
     const updated = await this.store.tombstone(
       ownerAccountId,
       id,

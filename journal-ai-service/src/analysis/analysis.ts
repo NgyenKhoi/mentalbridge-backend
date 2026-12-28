@@ -589,7 +589,7 @@ export class MongoAnalysisRepository
     } catch (error) {
       if ((error as { code?: number }).code !== 11_000) throw error;
     }
-    await this.jobs.updateOne(
+    const completed = await this.jobs.updateOne(
       { _id: job._id, status: "RUNNING", leaseOwner: workerId },
       {
         $set: {
@@ -602,6 +602,8 @@ export class MongoAnalysisRepository
         },
       },
     );
+    if (completed.matchedCount === 0)
+      await this.results.deleteOne({ _id: result._id });
   }
 
   async deleteForJournal(ownerAccountId: string, journalId: string) {

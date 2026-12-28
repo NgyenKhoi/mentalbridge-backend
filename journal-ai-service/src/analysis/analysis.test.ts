@@ -796,6 +796,40 @@ void test("takes a new lease owner for every claim", async () => {
   assert.equal(new Set(value.repository.claimedBy).size, 2);
 });
 
+void test("removes the new result when its job was deleted during the provider call", async () => {
+  const real = new MongoAnalysisRepository({
+    ...configuration,
+    MONGODB_URI: "mongodb://127.0.0.1:1",
+    MONGODB_DATABASE: "synthetic_orphan",
+    MONGODB_CONNECTION_TIMEOUT_MS: 1,
+  });
+  const stored: { _id: string }[] = [];
+  Object.assign(real, {
+    connect: () => Promise.resolve(),
+    results: {
+      insertOne: (result: { _id: string }) => {
+        stored.push(result);
+        return Promise.resolve();
+      },
+      deleteOne: (filter: { _id: string }) => {
+        stored.splice(
+          stored.findIndex((result) => result._id === filter._id),
+          1,
+        );
+        return Promise.resolve();
+      },
+    },
+    jobs: { updateOne: () => Promise.resolve({ matchedCount: 0 }) },
+  });
+  await real.succeed(
+    { _id: "job" } as AnalysisJob,
+    "lease",
+    { _id: "late-result", jobId: "job" } as AnalysisResult,
+    new Date(),
+  );
+  assert.deepEqual(stored, []);
+});
+
 const randomJobId = (state: "STALE" | "DELETED") =>
   state === "STALE"
     ? "66666666-6666-4666-8666-666666666666"
