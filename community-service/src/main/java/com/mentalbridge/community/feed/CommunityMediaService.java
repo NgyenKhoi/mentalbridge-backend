@@ -30,7 +30,6 @@ import com.mentalbridge.community.shared.CommunityApiException;
 public class CommunityMediaService {
 
 	private static final Logger LOG = LoggerFactory.getLogger(CommunityMediaService.class);
-	private static final String DEFAULT_DISPLAY_NAME = "ThĂ nh viĂªn MentalBridge";
 	private static final int MAX_UNATTACHED_MEDIA = 10;
 	private static final Set<String> IMAGE_MIME_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
 	private static final Set<String> VIDEO_MIME_TYPES = Set.of("video/mp4", "video/webm", "video/quicktime");
@@ -62,7 +61,7 @@ public class CommunityMediaService {
 		var input = validate(request);
 		var fingerprint = fingerprint(input);
 		var now = clock.instant();
-		profiles.createIfAbsent(UUID.randomUUID(), subject, DEFAULT_DISPLAY_NAME, now);
+		profiles.createIfAbsent(UUID.randomUUID(), subject, CommunityProfileService.DEFAULT_DISPLAY_NAME, now);
 		var owner = profiles.findByAccountSubjectForUpdate(subject)
 				.filter(profile -> profile.status() == CommunityProfileEntity.Status.ACTIVE)
 				.orElseThrow(CommunityApiException::communityAccessUnavailable);

@@ -69,7 +69,7 @@ class ChatKafkaRelayIntegrationTests extends ChatIntegrationSupport {
         messages.send(a, group.conversationId(), UUID.randomUUID(), new ChatModels.SendMessage(UUID.randomUUID(), "Tin nhóm không vào Kafka"), UUID.randomUUID());
         var ids = jdbc.sql("select id from community_chat_outbox where event_payload->'payload'->>'kind' in ('GROUP_INVITED','GROUP_INVITATION_ACCEPTED','MESSAGE_RECEIVED')").query(UUID.class).list();
         assertThat(ids).hasSize(3);
-        new ChatOutboxRelay(persistence, sink, new ChatRelayProperties(100, Duration.ofSeconds(5))).publishDue();
+        new ChatOutboxRelay(persistence, sink, new ChatRelayProperties(Duration.ofSeconds(5)), clock).publishDue();
         for (var id : ids) {
             var records = received(id, 1); assertThat(records).hasSize(1);
             assertThat(ChatWireContracts.validFact(records.getFirst().value())).isTrue();
@@ -108,7 +108,7 @@ class ChatKafkaRelayIntegrationTests extends ChatIntegrationSupport {
         sink.publish(warmup); persistence.published(warmup);
         pending(a, profile(outsider));
         var original = jdbc.sql("select id from community_chat_outbox where published_at is null").query(UUID.class).single();
-        var relay = new ChatOutboxRelay(persistence, sink, new ChatRelayProperties(100, Duration.ofSeconds(5)));
+        var relay = new ChatOutboxRelay(persistence, sink, new ChatRelayProperties(Duration.ofSeconds(5)), clock);
         KAFKA.getDockerClient().pauseContainerCmd(KAFKA.getContainerId()).exec();
         try {
             var started = System.nanoTime();

@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0028-community-default-display-name
+      author: mentalbridge
+      comment: Replace the double-encoded default display name stored for members whose first action was a media upload (MB-1565).
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE community_profile
+              SET display_name = U&'Th\00E0nh vi\00EAn MentalBridge',
+                  updated_at = now(),
+                  version = version + 1
+              WHERE display_name = U&'Th\0102\00A0nh vi\0102\00AAn MentalBridge';

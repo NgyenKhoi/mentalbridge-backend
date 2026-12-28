@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import com.mentalbridge.community.feed.CommunityProfileService;
 import com.mentalbridge.community.moderation.CommunityModerationModels.Action;
 import com.mentalbridge.community.moderation.CommunityModerationModels.ActionRecord;
 import com.mentalbridge.community.moderation.CommunityModerationModels.CaseState;
@@ -40,7 +41,6 @@ import com.mentalbridge.community.shared.CommunityApiException;
 @Service
 class CommunityModerationService {
 
-	private static final String DEFAULT_DISPLAY_NAME = "Thành viên MentalBridge";
 	private static final int MAX_DETAILS_CODE_POINTS = 1000;
 	private static final String[] REPORT_REASONS = { "HARASSMENT", "PRIVACY_OR_DOXXING",
 			"MEDICAL_MISINFORMATION", "SELF_HARM_OR_CRISIS_CONCERN", "SPAM",
@@ -500,7 +500,7 @@ class CommunityModerationService {
 		jdbc.sql("""
 				insert into community_profile (id, account_subject, display_name, status, created_at, updated_at, version)
 				values (:id, :subject, :name, 'ACTIVE', :now, :now, 0) on conflict (account_subject) do nothing
-				""").param("id", id).param("subject", subject).param("name", DEFAULT_DISPLAY_NAME).param("now", timestamp(now)).update();
+				""").param("id", id).param("subject", subject).param("name", CommunityProfileService.DEFAULT_DISPLAY_NAME).param("now", timestamp(now)).update();
 		return jdbc.sql("select id from community_profile where account_subject = :subject and status = 'ACTIVE'")
 				.param("subject", subject).query(UUID.class).optional().orElseThrow(CommunityApiException::communityAccessUnavailable);
 	}

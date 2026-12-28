@@ -227,6 +227,25 @@ class CommunityMediaIntegrationTests extends CommunityTestProperties {
 				.containsEntry("delivery_url", null);
 	}
 
+	@Test
+	void firstUploadAndTheNameMigrationLeaveOnlyTheReadableDefaultName() throws Exception {
+		createIntent(OWNER, "media-upload-first-name-1", "photo.jpg", "IMAGE", "image/jpeg", 1234)
+				.andExpect(status().isCreated());
+		var chosenName = DefaultDisplayNameMigrationTests.GARBLED_NAME + " 2";
+		for (var name : java.util.List.of(DefaultDisplayNameMigrationTests.GARBLED_NAME, chosenName)) {
+			jdbc.sql("""
+					insert into community_profile
+					(id, account_subject, display_name, status, created_at, updated_at, version)
+					values (:id, :subject, :name, 'ACTIVE', now(), now(), 0)
+					""").param("id", UUID.randomUUID()).param("subject", UUID.randomUUID()).param("name", name).update();
+		}
+
+		assertThat(jdbc.sql(DefaultDisplayNameMigrationTests.sql()).update()).isOne();
+
+		assertThat(jdbc.sql("select display_name from community_profile").query(String.class).list())
+				.containsExactlyInAnyOrder("Thành viên MentalBridge", "Thành viên MentalBridge", chosenName);
+	}
+
 	private org.springframework.test.web.servlet.ResultActions createIntent(UUID subject, String key, String fileName,
 			String type, String mimeType, long sizeBytes) throws Exception {
 		return mvc.perform(post("/api/v1/community/media/upload-intents")
