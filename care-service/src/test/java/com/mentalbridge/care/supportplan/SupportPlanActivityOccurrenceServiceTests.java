@@ -85,4 +85,22 @@ class SupportPlanActivityOccurrenceServiceTests {
 				.isInstanceOf(ApiException.class);
 		verifyNoMoreInteractions(occurrences);
 	}
+
+	@Test
+	void editingFeedbackKeepsTheOriginalCompletionAndSkipTime() {
+		Instant monday = Instant.parse("2026-10-12T08:00:00Z");
+		Instant tuesday = monday.plusSeconds(86_400);
+		var completed = new SupportPlanActivityOccurrenceEntity();
+		var skipped = new SupportPlanActivityOccurrenceEntity();
+		org.springframework.test.util.ReflectionTestUtils.setField(completed, "state", "SCHEDULED");
+		org.springframework.test.util.ReflectionTestUtils.setField(skipped, "state", "SCHEDULED");
+
+		completed.replaceEngagement("COMPLETED", false, null, null, null, false, monday);
+		completed.replaceEngagement("COMPLETED", true, null, null, "Thêm suy ngẫm", false, tuesday);
+		skipped.replaceEngagement("SKIPPED", false, null, null, null, false, monday);
+		skipped.replaceEngagement("SKIPPED", true, null, null, null, false, tuesday);
+
+		assertThat(completed.completedAt()).isEqualTo(monday);
+		assertThat(skipped.skippedAt()).isEqualTo(monday);
+	}
 }
