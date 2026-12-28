@@ -35,10 +35,13 @@ The event does not claim a credit outcome.
 
 ## Account lifecycle consumer retry
 
-A failed `identity.account.state-changed` event is retried every second without a
-limit, so a database outage never drops an account DISABLED fact. The partition
-waits while one event fails; the log names its `messageId`. Malformed events
-(invalid JSON, identifier or timestamp) are logged by offset and skipped.
+An `identity.account.state-changed` event that fails because the database is
+unavailable (transient data access error or lost connection) is retried every
+second without a limit, so an outage never drops an account DISABLED fact. Any
+other failure, such as `ACCOUNT_SUSPENSION_CREDIT_CONFLICT`, gets five attempts;
+malformed events (invalid JSON, identifier or timestamp) get one. The event is then
+skipped with an ERROR log naming its `messageId` and error code. This consumer has
+no dead-letter topic, so an operator must repair and replay a skipped event.
 
 ## MB-795 staging scheduler hotfix
 
