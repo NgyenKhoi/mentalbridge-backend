@@ -714,7 +714,7 @@ public class SupportPlanActivityOccurrenceService {
 	private void generateOne(SupportPlanActivityScheduleEntity schedule,
 			LocalDate from, LocalDate through, LocalDate cycleStartedOn, LocalDate reviewDueOn, Instant now) {
 		LocalDate start = from.isBefore(schedule.effectiveFrom()) ? schedule.effectiveFrom() : from;
-		if (schedule.activatedAt() != null) {
+		if (schedule.activatedAt() != null && !"REASSESSMENT_SCREENING".equals(schedule.sourceActionType())) {
 			LocalDate activatedOn = schedule.activatedAt().atZone(zone(schedule.timezone())).toLocalDate();
 			if (start.isBefore(activatedOn)) start = activatedOn;
 		}

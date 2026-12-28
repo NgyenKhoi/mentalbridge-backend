@@ -106,6 +106,16 @@ class SupportPlanActivityOccurrenceServiceTests {
 
 	@Test
 	void readsDoNotGenerateDaysBeforeTheScheduleWasActivated() {
+		assertThat(datesReadAfterLateActivation("RESOURCE", "DAILY"))
+				.containsExactly("2026-10-16", "2026-10-17", "2026-10-18");
+	}
+
+	@Test
+	void lateActivationKeepsAnEarlierReassessmentDueDay() {
+		assertThat(datesReadAfterLateActivation("REASSESSMENT_SCREENING", "ONCE")).containsExactly("2026-10-12");
+	}
+
+	private List<String> datesReadAfterLateActivation(String actionType, String recurrence) {
 		UUID user = UUID.randomUUID();
 		LocalDate monday = LocalDate.parse("2026-10-12");
 		Instant friday = Instant.parse("2026-10-16T03:00:00Z");
@@ -113,7 +123,7 @@ class SupportPlanActivityOccurrenceServiceTests {
 		when(plan.id()).thenReturn(UUID.randomUUID());
 		when(plan.userId()).thenReturn(user);
 		when(plan.status()).thenReturn("ACTIVE");
-		var schedule = schedule(plan, monday, friday);
+		var schedule = schedule(plan, actionType, recurrence, monday, friday);
 		var plans = mock(SupportPlanRepository.class);
 		var schedules = mock(SupportPlanActivityScheduleRepository.class);
 		var occurrences = mock(SupportPlanActivityOccurrenceRepository.class);
@@ -126,7 +136,7 @@ class SupportPlanActivityOccurrenceServiceTests {
 
 		reader.loadV3Window(user, monday, monday.plusDays(6));
 
-		assertThat(generatedDates(occurrences)).containsExactly("2026-10-16", "2026-10-17", "2026-10-18");
+		return generatedDates(occurrences);
 	}
 
 	@Test
@@ -138,7 +148,7 @@ class SupportPlanActivityOccurrenceServiceTests {
 		var plan = mock(SupportPlanEntity.class);
 		when(plan.id()).thenReturn(planId);
 		when(plan.userId()).thenReturn(UUID.randomUUID());
-		var schedule = schedule(plan, LocalDate.parse("2026-10-01"), activatedAt);
+		var schedule = schedule(plan, "RESOURCE", "DAILY", LocalDate.parse("2026-10-01"), activatedAt);
 		schedule.pause(pausedAt);
 		var plans = mock(SupportPlanRepository.class);
 		var schedules = mock(SupportPlanActivityScheduleRepository.class);
@@ -154,14 +164,14 @@ class SupportPlanActivityOccurrenceServiceTests {
 		verify(occurrences).cancelPausedGap(schedule.id(), pausedAt, resumedAt);
 	}
 
-	private SupportPlanActivityScheduleEntity schedule(SupportPlanEntity plan, LocalDate effectiveFrom,
-			Instant activatedAt) {
+	private SupportPlanActivityScheduleEntity schedule(SupportPlanEntity plan, String actionType, String recurrence,
+			LocalDate effectiveFrom, Instant activatedAt) {
 		var action = mock(PlanActionEntity.class);
 		when(action.id()).thenReturn(UUID.randomUUID());
-		when(action.actionType()).thenReturn("RESOURCE");
+		when(action.actionType()).thenReturn(actionType);
 		when(action.presentationTitle()).thenReturn("Read");
 		return SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
-				SupportPlanActivityOccurrenceService.SCHEDULE_POLICY_VERSION_V2, "DAILY", null, null, 5,
+				SupportPlanActivityOccurrenceService.SCHEDULE_POLICY_VERSION_V2, recurrence, null, null, 5,
 				LocalTime.of(9, 0), "Asia/Ho_Chi_Minh", effectiveFrom, null, false, "ACTIVE", activatedAt);
 	}
 
