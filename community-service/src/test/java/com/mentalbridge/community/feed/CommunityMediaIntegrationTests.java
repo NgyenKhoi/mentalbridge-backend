@@ -141,7 +141,7 @@ class CommunityMediaIntegrationTests extends CommunityTestProperties {
 				.with(user(OWNER)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.author.state").value("ANONYMOUS"))
-				.andExpect(jsonPath("$.media[0].deliveryUrl").exists())
+				.andExpect(jsonPath("$.media[0].url").exists())
 				.andReturn().getResponse().getContentAsString();
 		assertThat(response).doesNotContain(profileId.toString(), OWNER.toString());
 	}
