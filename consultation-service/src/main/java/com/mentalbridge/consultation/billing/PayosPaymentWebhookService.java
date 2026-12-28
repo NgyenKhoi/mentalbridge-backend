@@ -289,7 +289,7 @@ class PayosPaymentWebhookService {
         var now = clock.instant();
         var orderCode = jdbc.sql("""
                 update payment_transaction set reconciliation_next_at=:next
-                where id=:id and payment_provider='PAYOS' and status='FAILED' and terminal_reason='EXPIRED'
+                where id=:id and payment_provider='PAYOS' and status='FAILED' and terminal_reason in ('EXPIRED','CANCELLED')
                  and reconciliation_failure_code in ('PAYOS_CANCEL_PENDING','PAYOS_CANCEL_UNAVAILABLE','PAYOS_REVIEW_DEADLINE')
                  and reconciliation_failures<:limit and reconciliation_next_at<=:now
                 returning order_code

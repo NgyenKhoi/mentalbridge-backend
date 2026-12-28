@@ -33,6 +33,13 @@ cancelled the appointment; other transitions emit null. Content uses this fact
 to avoid attributing user or administrative cancellations to the specialist.
 The event does not claim a credit outcome.
 
+## Account lifecycle consumer retry
+
+A failed `identity.account.state-changed` event is retried every second without a
+limit, so a database outage never drops an account DISABLED fact. The partition
+waits while one event fails; the log names its `messageId`. Malformed events
+(invalid JSON, identifier or timestamp) are logged by offset and skipped.
+
 ## MB-795 staging scheduler hotfix
 
 Each due video end and room closure runs independently, so one failing item
@@ -98,13 +105,16 @@ credits, attempts provider-link cancellation, and appears as `PAYMENT_REVIEW`
 in admin commercial discrepancies. Later verified `PAID` evidence stays
 `VERIFIED_UNMATCHED:PAYMENT_ALREADY_FINAL` without automatic entitlement or
 refund. Return URLs never settle or cancel payments.
-Failed expiry cancellation retries with bounded backoff; six failed attempts
+Cancelling a subscription with a pending PayOS upgrade closes that payment as
+`CANCELLED` and records the same provider-link cancellation intent; the next
+scheduler tick cancels the link outside the transaction.
+Failed expiry or subscription cancellation of a link retries with bounded backoff; six failed attempts
 leave `PAYOS_CANCEL_REQUIRES_REVIEW` in the persisted reconciliation audit code.
 The terminal payment and restored credits stay final throughout those retries.
 `terminalReason` is nullable for legacy payments; new known failures persist
 `EXPIRED`, `CANCELLED` or `PROVIDER_FAILED` alongside ledger status `FAILED`.
-An elapsed `ACTIVE` subscription is rendered as `ENDED` in admin detail and
-provenance reads. The next checkout records the `ACTIVE` to `ENDED` transition
+An elapsed `ACTIVE` subscription is rendered as `ENDED` in the owner read, admin
+detail and provenance reads, and can no longer be cancelled. The next checkout records the `ACTIVE` to `ENDED` transition
 under the user's checkout lock before creating a new pending period; old credit
 history and held credits remain, while period end blocks old credits from reuse.
 

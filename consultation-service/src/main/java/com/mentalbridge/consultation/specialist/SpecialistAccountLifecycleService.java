@@ -7,9 +7,13 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
+import com.mentalbridge.consultation.shared.ApiException;
 
 @Service
 public class SpecialistAccountLifecycleService {
@@ -21,15 +25,17 @@ public class SpecialistAccountLifecycleService {
 	private final SpecialistProfileStatusHistoryRepository history;
 	private final SpecialistSuspensionEffects suspensionEffects;
 	private final JdbcClient jdbc;
+	private final AppointmentStatusOutbox outbox;
 
 	public SpecialistAccountLifecycleService(SpecialistProfileRepository profiles,
 			SpecialistProfileStatusHistoryRepository history,
 			SpecialistSuspensionEffects suspensionEffects,
-			JdbcClient jdbc) {
+			JdbcClient jdbc, AppointmentStatusOutbox outbox) {
 		this.profiles = profiles;
 		this.history = history;
 		this.suspensionEffects = suspensionEffects;
 		this.jdbc = jdbc;
+		this.outbox = outbox;
 	}
 
 	@Transactional
@@ -112,7 +118,7 @@ public class SpecialistAccountLifecycleService {
 				where id=:appointmentId and status in ('REQUESTED', 'CONFIRMED')
 				""").param("now", databaseInstant(now)).param("userId", userId)
 				.param("appointmentId", appt.id()).update();
-		if (cancelled != 1) return;
+		if (cancelled != 1) throw consistencyConflict();
 
 		var released = jdbc.sql("""
 				update service_credit credit set state='AVAILABLE', appointment_id=null,
@@ -125,7 +131,7 @@ public class SpecialistAccountLifecycleService {
 				)
 				""").param("now", databaseInstant(now)).param("creditId", appt.creditId())
 				.param("appointmentId", appt.id()).param("userId", userId).update();
-		if (released != 1) return;
+		if (released != 1) throw consistencyConflict();
 
 		jdbc.sql("""
 				insert into service_credit_ledger (
@@ -142,6 +148,12 @@ public class SpecialistAccountLifecycleService {
 				""").param("id", UUID.randomUUID()).param("appointmentId", appt.id())
 				.param("fromStatus", appt.status()).param("changedBy", SYSTEM_ACTOR_ID)
 				.param("now", databaseInstant(now)).update();
+		outbox.record(appt.id(), UUID.randomUUID(), now);
+	}
+
+	private ApiException consistencyConflict() {
+		return new ApiException(HttpStatus.CONFLICT, "ACCOUNT_SUSPENSION_CREDIT_CONFLICT",
+				"A future appointment credit could not be released safely");
 	}
 
 	private SpecialistDecisionReasonCode mapSuspensionReason(String reasonCode) {

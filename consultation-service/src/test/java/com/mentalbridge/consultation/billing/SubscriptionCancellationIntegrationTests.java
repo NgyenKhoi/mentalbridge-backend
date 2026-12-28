@@ -127,6 +127,27 @@ class SubscriptionCancellationIntegrationTests extends ConsultationTestPropertie
 	}
 
 	@Test
+	void undecidedRequestInAStartedWindowIsCancelledAndItsCreditRevoked() {
+		var owner = UUID.randomUUID();
+		var subscription = activeSubscription(owner, 1);
+		var appointment = futureAppointment(owner, subscription);
+		var start = Instant.now().minusSeconds(600);
+		jdbc.sql("""
+				update appointment set requested_at=:requested, scheduled_start_at=:start,
+				 scheduled_end_at=:end, decision_deadline_at=:end where id=:id
+				""").param("requested", database(start.plusSeconds(60))).param("start", database(start))
+				.param("end", database(start.plusSeconds(3_600))).param("id", appointment).update();
+
+		var accepted = cancellations.cancel(owner, subscription, "started-request-" + UUID.randomUUID());
+
+		assertThat(accepted.status()).isEqualTo("CANCELLED");
+		assertThat(jdbc.sql("select status || ':' || cancellation_credit_outcome from appointment where id=:id")
+				.param("id", appointment).query(String.class).single()).isEqualTo("CANCELLED:REVOKED");
+		assertThat(jdbc.sql("select state from service_credit where id=(select service_credit_id from appointment where id=:id)")
+				.param("id", appointment).query(String.class).single()).isEqualTo("REVOKED");
+	}
+
+	@Test
 	void bookingAndCancellationShareOwnerSerializationFence() throws Exception {
 		var owner = UUID.randomUUID();
 		var subscription = activeSubscription(owner, 2);
@@ -194,6 +215,23 @@ class SubscriptionCancellationIntegrationTests extends ConsultationTestPropertie
 		assertThatThrownBy(() -> cancellations.cancel(owner, subscription,
 				"second-cancel-key-" + UUID.randomUUID())).isInstanceOfSatisfying(ApiException.class,
 					error -> assertThat(error.code()).isEqualTo("SUBSCRIPTION_CANCELLATION_INVALID_STATE"));
+	}
+
+	@Test
+	void elapsedSubscriptionReadsAsEndedAndCannotBeCancelled() {
+		var owner = UUID.randomUUID();
+		var subscription = activeSubscription(owner, 1);
+		var end = Instant.now().minusSeconds(60);
+		jdbc.sql("update user_subscription set current_period_start=:start, current_period_end=:end where id=:id")
+				.param("start", database(end.minusSeconds(86_400))).param("end", database(end))
+				.param("id", subscription).update();
+
+		assertThat(cancellations.current(owner).status()).isEqualTo("ENDED");
+		assertThatThrownBy(() -> cancellations.cancel(owner, subscription, "elapsed-cancel-" + UUID.randomUUID()))
+				.isInstanceOfSatisfying(ApiException.class,
+					error -> assertThat(error.code()).isEqualTo("SUBSCRIPTION_CANCELLATION_INVALID_STATE"));
+		assertThat(jdbc.sql("select status from user_subscription where id=:id").param("id", subscription)
+				.query(String.class).single()).isEqualTo("ACTIVE");
 	}
 
 	@Test

@@ -18,7 +18,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 @ConditionalOnProperty(prefix = "mentalbridge.consultation.admin-audit", name = "relay-enabled", havingValue = "true", matchIfMissing = true)
@@ -32,11 +33,13 @@ public class ConsultationAdminAuditRelay {
 	private final String topic;
 	private final Duration sendTimeout;
 	private final int batchSize;
+	private final TransactionTemplate transactions;
 
 	public ConsultationAdminAuditRelay(
 			JdbcClient jdbc,
 			ObjectProvider<KafkaTemplate<String, String>> kafkaProvider,
 			Clock clock,
+			PlatformTransactionManager transactionManager,
 			@Value("${mentalbridge.consultation.admin-audit.topic:mentalbridge.admin.audit-event.v1}") String topic,
 			@Value("${mentalbridge.consultation.admin-audit.send-timeout:PT5S}") Duration sendTimeout,
 			@Value("${mentalbridge.consultation.admin-audit.batch-size:50}") int batchSize) {
@@ -46,17 +49,17 @@ public class ConsultationAdminAuditRelay {
 		this.topic = topic;
 		this.sendTimeout = sendTimeout;
 		this.batchSize = batchSize;
+		this.transactions = new TransactionTemplate(transactionManager);
 	}
 
 	@Scheduled(fixedDelayString = "${mentalbridge.consultation.admin-audit.relay-interval:PT5S}")
 	public void publishDue() {
-		for (var event : claim()) {
+		for (var event : transactions.execute(ignored -> claim())) {
 			publish(event);
 		}
 	}
 
-	@Transactional
-	List<PendingOutboxEvent> claim() {
+	private List<PendingOutboxEvent> claim() {
 		var now = clock.instant();
 		var leaseUntil = now.plus(sendTimeout).plusSeconds(5);
 		var events = jdbc.sql("""

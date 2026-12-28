@@ -57,15 +57,8 @@ class SubscriptionBillingIntegrationTests extends ConsultationTestProperties {
 	@Autowired com.mentalbridge.consultation.credits.ServiceCreditService credits;
 
 	@BeforeEach
-	void keepMigrationCatalogueWindowsOutsideClockSkew() {
-		jdbc.sql("""
-				update subscription_plan_version set effective_from=current_timestamp-interval '1 minute'
-				where id in (:plus,:premium)
-				""").param("plus", PLUS).param("premium", PREMIUM).update();
-		jdbc.sql("""
-				update subscription_plan_version set retired_at=current_timestamp-interval '1 minute'
-				where id in ('51500000-0000-4000-8000-000000000002', '51500000-0000-4000-8000-000000000003')
-				""").update();
+	void sandboxCatalogue() {
+		keepMigrationCatalogueWindowsOutsideClockSkew(jdbc);
 	}
 
 	@Test

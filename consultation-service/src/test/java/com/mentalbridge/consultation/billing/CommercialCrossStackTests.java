@@ -66,6 +66,7 @@ class CommercialCrossStackTests extends ConsultationTestProperties {
 	void browserPurchaseUpgradeBookingSettlementAndPayoutUseTheSameCanonicalFacts() throws Exception {
 		var frontend = Path.of(System.getProperty("mb622.frontend")).toAbsolutePath().normalize();
 		assertThat(Files.isRegularFile(frontend.resolve("scripts/run-commercial-cross-stack.mjs"))).isTrue();
+		keepMigrationCatalogueWindowsOutsideClockSkew(jdbc);
 		tokens = Map.of("USER", signedTestToken(userId, "USER"), "SPECIALIST", signedTestToken(specialistId, "SPECIALIST"),
 				"ADMIN", signedTestToken(adminId, "ADMIN"));
 		jdbc.sql("""

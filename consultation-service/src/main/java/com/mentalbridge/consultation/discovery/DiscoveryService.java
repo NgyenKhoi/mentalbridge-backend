@@ -27,7 +27,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.consultation.appointment.AppointmentModality;
 import com.mentalbridge.consultation.availability.AvailabilityProperties;
@@ -66,7 +65,6 @@ public class DiscoveryService {
 		this.clock = clock;
 	}
 
-	@Transactional(readOnly = true)
 	public DiscoveryResponse.Page discover(UUID userId, String bearerToken, Criteria suppliedCriteria,
 			int limit, String encodedCursor) {
 		var now = clock.instant();
@@ -85,7 +83,6 @@ public class DiscoveryService {
 				entitlement.packageCode(), handoff(entitlement.packageCode()), availability.videoEnabled());
 	}
 
-	@Transactional(readOnly = true)
 	public DiscoveryResponse.Item detail(UUID userId, String bearerToken, UUID specialistAccountId,
 			Criteria suppliedCriteria) {
 		var now = clock.instant();

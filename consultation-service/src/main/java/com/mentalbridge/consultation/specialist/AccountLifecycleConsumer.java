@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -28,9 +29,9 @@ public class AccountLifecycleConsumer {
 	}
 
 	@KafkaListener(topics = "${mentalbridge.consultation.account-lifecycle.topic:mentalbridge.identity.account-lifecycle.v1}")
-	public void onMessage(String message) {
+	public void onMessage(String message) throws JsonProcessingException {
+		JsonNode root = objectMapper.readTree(message);
 		try {
-			JsonNode root = objectMapper.readTree(message);
 			String messageType = root.path("messageType").asText();
 			if (!ACCOUNT_STATE_CHANGED.equals(messageType)) {
 				LOGGER.debug("Ignoring unsupported message type: {}", messageType);
@@ -47,9 +48,10 @@ public class AccountLifecycleConsumer {
 
 			lifecycleService.handleAccountStateChanged(accountId, status, role, reasonCode, occurredAt);
 		}
-		catch (Exception exception) {
-			LOGGER.error("Failed to process account lifecycle message: {}", message, exception);
-			throw new RuntimeException("Account lifecycle consumption failed", exception);
+		catch (RuntimeException exception) {
+			LOGGER.error("Account lifecycle processing failed messageId={} error={}", root.path("messageId").asText(),
+					exception.getClass().getSimpleName());
+			throw exception;
 		}
 	}
 }

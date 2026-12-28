@@ -15,7 +15,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,23 +31,25 @@ public class AppointmentOutboxRelay {
 	private final KafkaTemplate<String, String> kafka;
 	private final ObjectMapper mapper;
 	private final Clock clock;
+	private final TransactionTemplate transactions;
 
 	public AppointmentOutboxRelay(JdbcClient jdbc, AppointmentNotificationProperties properties,
-			KafkaTemplate<String, String> kafka, ObjectMapper mapper, Clock clock) {
+			KafkaTemplate<String, String> kafka, ObjectMapper mapper, Clock clock,
+			PlatformTransactionManager transactionManager) {
 		this.jdbc = jdbc;
 		this.properties = properties;
 		this.kafka = kafka;
 		this.mapper = mapper;
 		this.clock = clock;
+		this.transactions = new TransactionTemplate(transactionManager);
 	}
 
 	@Scheduled(fixedDelayString = "${mentalbridge.consultation.appointment-notifications.relay-interval}")
 	public void publishDue() {
-		for (var event : claim()) publish(event);
+		for (var event : transactions.execute(ignored -> claim())) publish(event);
 	}
 
-	@Transactional
-	List<PendingEvent> claim() {
+	private List<PendingEvent> claim() {
 		var now = clock.instant();
 		var events = jdbc.sql("""
 				select id, appointment_id, appointment_version, correlation_id,

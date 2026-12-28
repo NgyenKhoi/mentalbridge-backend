@@ -15,7 +15,7 @@ class AppointmentOutboxRelayTests {
 	@Test
 	void serializesNewAppointmentFactsAsVersionTwoWithoutSensitiveContent() throws Exception {
 		var mapper = new ObjectMapper().findAndRegisterModules();
-		var relay = new AppointmentOutboxRelay(null, null, null, mapper, Clock.systemUTC());
+		var relay = new AppointmentOutboxRelay(null, null, null, mapper, Clock.systemUTC(), null);
 		var appointmentId = UUID.fromString("25000000-0000-4000-8000-000000000003");
 		var specialistId = UUID.fromString("25000000-0000-4000-8000-000000000005");
 		var payload = """

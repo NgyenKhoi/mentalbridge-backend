@@ -56,11 +56,11 @@ public class SubscriptionCancellationService {
 		accountLock.lock(actorId);
 		lock("subscription-cancel:" + subscriptionId);
 		var subscription = owned(actorId, subscriptionId, true);
-		if (!"ACTIVE".equals(subscription.status())) {
+		var now = clock.instant();
+		if (!"ACTIVE".equals(subscription.status()) || !subscription.periodEnd().isAfter(now)) {
 			throw conflict("SUBSCRIPTION_CANCELLATION_INVALID_STATE",
 					"Only an active subscription can be cancelled");
 		}
-		var now = clock.instant();
 		var live = liveAppointments(actorId, now);
 		if (live.size() > 1) {
 			throw conflict("SUBSCRIPTION_LIVE_SESSION_CONFLICT",
@@ -107,12 +107,14 @@ public class SubscriptionCancellationService {
 	public OwnSubscriptionResponse current(UUID actorId) {
 		finalizePending(actorId, SYSTEM_ACTOR_ID, clock.instant());
 		return jdbc.sql("""
-				select s.id, v.plan_code, s.status, s.current_period_start, s.current_period_end,
+				select s.id, v.plan_code,
+				 case when s.status='ACTIVE' and s.current_period_end<=:now then 'ENDED' else s.status end as status,
+				 s.current_period_start, s.current_period_end,
 				 s.cancellation_requested_at, s.cancellation_effective_at, s.cancellation_live_appointment_id,
 				 a.scheduled_end_at from user_subscription s join subscription_plan_version v on v.id=s.plan_version_id
 				 left join appointment a on a.id=s.cancellation_live_appointment_id
 				 where s.user_id=:actorId order by s.created_at desc, s.id desc limit 1
-				""").param("actorId", actorId).query((row, ignored) -> new OwnSubscriptionResponse(
+				""").param("actorId", actorId).param("now", database(clock.instant())).query((row, ignored) -> new OwnSubscriptionResponse(
 				row.getObject("id", UUID.class), row.getString("plan_code"), row.getString("status"),
 				instant(row, "current_period_start"), instant(row, "current_period_end"),
 				instant(row, "cancellation_requested_at"), instant(row, "cancellation_effective_at"),
@@ -158,7 +160,7 @@ public class SubscriptionCancellationService {
 	private int cancelFutureAppointments(UUID actorId, Instant now) {
 		var appointments = jdbc.sql("""
 				select id, service_credit_id, status from appointment where user_account_id=:actorId
-				 and scheduled_start_at>:now and status in ('REQUESTED','CONFIRMED')
+				 and (status='REQUESTED' or (status='CONFIRMED' and scheduled_start_at>:now))
 				 order by scheduled_start_at, id for update
 				""").param("actorId", actorId).param("now", database(now))
 				.query((row, ignored) -> new Appointment(row.getObject("id", UUID.class),
@@ -219,6 +221,9 @@ public class SubscriptionCancellationService {
 	private void failPendingUpgrade(UUID subscriptionId, Instant now) {
 		jdbc.sql("""
 				update payment_transaction set status='FAILED', terminal_reason='CANCELLED', failed_at=:now,
+				 reconciliation_failures=0,
+				 reconciliation_failure_code=case when payment_provider='PAYOS' then 'PAYOS_CANCEL_PENDING' end,
+				 reconciliation_next_at=case when payment_provider='PAYOS' then :now end,
 				 updated_at=:now, version=version+1 where subscription_id=:subscriptionId
 				 and purpose='UPGRADE' and status='PENDING'
 				""").param("now", database(now)).param("subscriptionId", subscriptionId).update();

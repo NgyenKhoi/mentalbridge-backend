@@ -3,12 +3,14 @@ package com.mentalbridge.consultation.specialist;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.ResultSet;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -25,6 +27,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
 import com.mentalbridge.consultation.shared.ApiException;
 
 class AccountLifecycleConsumerTests {
@@ -35,6 +38,7 @@ class AccountLifecycleConsumerTests {
 	private SpecialistProfileStatusHistoryRepository history;
 	private SpecialistSuspensionEffects suspensionEffects;
 	private JdbcClient jdbc;
+	private AppointmentStatusOutbox outbox;
 	private ObjectMapper objectMapper;
 	private SpecialistAccountLifecycleService lifecycleService;
 	private AccountLifecycleConsumer consumer;
@@ -46,8 +50,9 @@ class AccountLifecycleConsumerTests {
 		history = mock(SpecialistProfileStatusHistoryRepository.class);
 		suspensionEffects = mock(SpecialistSuspensionEffects.class);
 		jdbc = mock(JdbcClient.class);
+		outbox = mock(AppointmentStatusOutbox.class);
 		objectMapper = new ObjectMapper();
-		lifecycleService = new SpecialistAccountLifecycleService(profiles, history, suspensionEffects, jdbc);
+		lifecycleService = new SpecialistAccountLifecycleService(profiles, history, suspensionEffects, jdbc, outbox);
 		consumer = new AccountLifecycleConsumer(lifecycleService, objectMapper);
 		profileService = new SpecialistProfileService(profiles, history, suspensionEffects,
 				Clock.fixed(NOW, ZoneOffset.UTC), mock(ApprovedProfileVersionRepository.class),
@@ -55,7 +60,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void specialistSuspensionTransitionsProfileAndEnforcesDownstreamIneligibility() {
+	void specialistSuspensionTransitionsProfileAndEnforcesDownstreamIneligibility() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		when(profiles.findByIdForUpdate(specialistId)).thenReturn(Optional.of(profile));
@@ -115,7 +120,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void specialistRestorationTransitionsProfileAndRestoresDownstreamEligibility() {
+	void specialistRestorationTransitionsProfileAndRestoresDownstreamEligibility() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		profile.suspend(UUID.randomUUID(), SpecialistDecisionReasonCode.POLICY_VIOLATION, NOW.minusSeconds(3600));
@@ -157,7 +162,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void idempotentWhenSpecialistAlreadyInTargetStatus() {
+	void idempotentWhenSpecialistAlreadyInTargetStatus() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		profile.suspend(UUID.randomUUID(), SpecialistDecisionReasonCode.POLICY_VIOLATION, NOW.minusSeconds(3600));
@@ -205,7 +210,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void mapsSafetyConcernAndAccountReviewRequiredProperly() {
+	void mapsSafetyConcernAndAccountReviewRequiredProperly() throws Exception {
 		var specialistId = UUID.randomUUID();
 		var profile = approvedProfile(specialistId);
 		when(profiles.findByIdForUpdate(specialistId)).thenReturn(Optional.of(profile));
@@ -230,7 +235,7 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void ignoresNonStateChangedOrUnregisteredMessagesSafely() {
+	void ignoresNonStateChangedOrUnregisteredMessagesSafely() throws Exception {
 		var otherPayload = """
 				{
 				  "messageType": "identity.account.registered",
@@ -250,19 +255,49 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
-	void userSuspensionCancelsUpcomingAppointmentsAndReleasesHeldCredits() {
-		var userId = UUID.randomUUID();
+	void userSuspensionCancelsUpcomingAppointmentsAndReleasesHeldCredits() throws Exception {
 		var apptId = UUID.randomUUID();
-		var creditId = UUID.randomUUID();
+		var statement = upcomingAppointment(apptId);
+		when(statement.update()).thenReturn(1);
 
-		var querySpec = mock(JdbcClient.StatementSpec.class);
-		var queryMapped = mock(JdbcClient.MappedQuerySpec.class);
-		when(jdbc.sql(any(String.class))).thenReturn(querySpec);
-		when(querySpec.param(any(String.class), any())).thenReturn(querySpec);
-		when(querySpec.query(any(RowMapper.class))).thenReturn(queryMapped);
-		when(querySpec.update()).thenReturn(1);
+		consumer.onMessage(disabledUser());
 
-		var userPayload = """
+		verify(jdbc).sql(contains("update appointment set status='CANCELLED'"));
+		verify(jdbc).sql(contains("insert into appointment_status_history"));
+		verify(outbox).record(eq(apptId), any(UUID.class), eq(NOW));
+	}
+
+	@Test
+	void userSuspensionRollsBackWhenTheHeldCreditCannotBeReleased() throws Exception {
+		var statement = upcomingAppointment(UUID.randomUUID());
+		when(statement.update()).thenReturn(1, 0);
+
+		assertThatThrownBy(() -> consumer.onMessage(disabledUser())).isInstanceOfSatisfying(ApiException.class,
+				error -> assertThat(error.code()).isEqualTo("ACCOUNT_SUSPENSION_CREDIT_CONFLICT"));
+
+		verify(outbox, never()).record(any(), any(), any());
+	}
+
+	@SuppressWarnings("unchecked")
+	private JdbcClient.StatementSpec upcomingAppointment(UUID appointmentId) throws Exception {
+		var row = mock(ResultSet.class);
+		when(row.getObject("id", UUID.class)).thenReturn(appointmentId);
+		when(row.getObject("service_credit_id", UUID.class)).thenReturn(UUID.randomUUID());
+		when(row.getString("status")).thenReturn("CONFIRMED");
+		var statement = mock(JdbcClient.StatementSpec.class);
+		var rows = mock(JdbcClient.MappedQuerySpec.class);
+		when(jdbc.sql(any(String.class))).thenReturn(statement);
+		when(statement.param(any(String.class), any())).thenReturn(statement);
+		when(statement.query(any(RowMapper.class))).thenAnswer(invocation -> {
+			var appointment = invocation.getArgument(0, RowMapper.class).mapRow(row, 0);
+			when(rows.list()).thenReturn(List.of(appointment));
+			return rows;
+		});
+		return statement;
+	}
+
+	private String disabledUser() {
+		return """
 				{
 				  "messageType": "identity.account.state-changed",
 				  "occurredAt": "%s",
@@ -273,10 +308,7 @@ class AccountLifecycleConsumerTests {
 				    "reasonCode": "POLICY_VIOLATION"
 				  }
 				}
-				""".formatted(NOW, userId);
-
-		consumer.onMessage(userPayload);
-		verify(jdbc).sql(any(String.class));
+				""".formatted(NOW, UUID.randomUUID());
 	}
 
 	private SpecialistProfileEntity approvedProfile(UUID specialistId) {
