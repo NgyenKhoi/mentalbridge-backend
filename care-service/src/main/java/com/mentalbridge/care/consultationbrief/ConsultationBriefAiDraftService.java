@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
@@ -29,6 +30,7 @@ import com.mentalbridge.care.shared.ApiException;
 public class ConsultationBriefAiDraftService {
 
 	public static final String SOURCE_SET_VERSION = "consultation-brief-ai-source-v1";
+	private static final Duration STALLED_AFTER = Duration.ofMinutes(5);
 	private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() { };
 	private final ConsultationBriefService briefs;
 	private final ConsentService consents;
@@ -110,6 +112,13 @@ public class ConsultationBriefAiDraftService {
 	}
 
 	private JobView view(UUID id) {
+		var now = clock.instant();
+		jdbc.sql("""
+				update consultation_brief_ai_draft_job set status='FAILED',terminal_reason='PROVIDER_UNAVAILABLE',
+				 completed_at=:now,updated_at=:now
+				where id=:id and status='RUNNING' and updated_at<:stalledBefore
+				""").param("now", Timestamp.from(now)).param("id", id)
+				.param("stalledBefore", Timestamp.from(now.minus(STALLED_AFTER))).update();
 		return jdbc.sql("""
 				select id,appointment_id,brief_id,brief_version,support_evaluation_id,source_set_version,status,
 				 attempt_count,terminal_reason,suggested_current_situation,suggested_user_goals::text,

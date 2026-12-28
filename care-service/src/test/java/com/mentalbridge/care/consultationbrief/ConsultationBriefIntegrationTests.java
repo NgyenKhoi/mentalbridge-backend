@@ -201,6 +201,34 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
+	void jobLostByARestartFailsOnReadAndReplayWhileARecentJobStaysRunning() throws Exception {
+		var fixture = fixture(Instant.now().plusSeconds(3_600));
+		grantAi(fixture.userId());
+		doThrow(new IllegalStateException("synthetic provider unavailable"))
+				.when(aiDrafts).draft(anyString(), anyString(), any());
+		mvc.perform(put("/api/v1/consultation-briefs/{id}/draft", fixture.appointmentId()).with(user(fixture.userId()))
+				.contentType(MediaType.APPLICATION_JSON).content(body(fixture.evaluationId()))).andExpect(status().isOk());
+		var create = post("/api/v1/consultation-briefs/{id}/ai-draft-jobs", fixture.appointmentId())
+				.with(user(fixture.userId())).header("If-Match", "\"0\"").header("Idempotency-Key", "synthetic-brief-lost-job");
+		var accepted = mvc.perform(create).andExpect(status().isAccepted()).andReturn();
+		var jobId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+				accepted.getResponse().getContentAsByteArray()).get("jobId").asText();
+		awaitJob(jobId, "FAILED");
+		var read = get("/api/v1/consultation-briefs/{id}/ai-draft-jobs/{jobId}", fixture.appointmentId(), jobId)
+				.with(user(fixture.userId()));
+
+		runningSince(jobId, Instant.now().minusSeconds(60));
+		mvc.perform(read).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RUNNING"));
+		runningSince(jobId, Instant.now().minusSeconds(600));
+		mvc.perform(read).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
+				.andExpect(jsonPath("$.terminalReason").value("PROVIDER_UNAVAILABLE"))
+				.andExpect(jsonPath("$.completedAt").isNotEmpty());
+		runningSince(jobId, Instant.now().minusSeconds(600));
+		mvc.perform(create).andExpect(status().isAccepted()).andExpect(jsonPath("$.jobId").value(jobId))
+				.andExpect(jsonPath("$.status").value("FAILED"));
+	}
+
+	@Test
 	void ownerApprovesExactSnapshotAndRevocationBlocksFutureSpecialistReads() throws Exception {
 		var fixture = fixture(Instant.now().plusSeconds(3_600));
 
@@ -584,6 +612,13 @@ class ConsultationBriefIntegrationTests extends CareTestProperties {
 				.param("hash", "a".repeat(64)).update();
 		consents.record(userId, "synthetic-brief-context-" + UUID.randomUUID(), new ConsentService.DecisionCommand(
 				"AI_CONTEXT_PROCESSING", "ai-context-processing-capstone-v1", true));
+	}
+
+	private void runningSince(String jobId, Instant updatedAt) {
+		jdbc.sql("""
+				update consultation_brief_ai_draft_job
+				set status='RUNNING',terminal_reason=null,completed_at=null,updated_at=:updatedAt where id=:id
+				""").param("updatedAt", java.sql.Timestamp.from(updatedAt)).param("id", UUID.fromString(jobId)).update();
 	}
 
 	private void awaitJob(String jobId, String expected) throws InterruptedException {
