@@ -105,6 +105,15 @@ try {
         }
     }
 
+    # Eureka is off in Compose, so an empty Feign base URL cannot resolve its owner.
+    $careBaseUrlKeys = [regex]::Matches((Get-Content -LiteralPath 'care-service/src/main/resources/application.yml' -Raw), '\$\{([A-Z0-9_]+_BASE_URL)[:}]') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+    foreach ($key in $careBaseUrlKeys) {
+        if (-not (Has-Property $configuration.services.care.environment $key) -or [string]::IsNullOrWhiteSpace([string]$configuration.services.care.environment.PSObject.Properties[$key].Value)) {
+            Add-Failure "Service 'care' is missing owner URL '$key'"
+        }
+    }
+
     if (-not (Has-Property $configuration.services 'consultation')) {
         Add-Failure "Missing Compose service 'consultation'"
     }
