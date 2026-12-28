@@ -303,6 +303,8 @@ contains only valid numeric confidence and language-match booleans, never raw
 language or transcript. Media errors expose a closed component enum, optional
 recoverability and HTTP status class, never error messages, response bodies or
 headers. The first failure survives shutdown; a later SDK close cannot replace it.
+Output stops at 512 records per call, except for the failure, lease-expiry and
+stop phases, which are always written.
 
 `input_audio_level` contains only approximately one-second numeric RMS, peak
 amplitude and duration aggregates. Frames are forwarded unchanged and are not

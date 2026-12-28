@@ -753,6 +753,26 @@ void test("diagnostic records are bounded, monotonic and contain no conversation
   assert.equal(JSON.stringify(records).includes("PRIVATE"), false);
 });
 
+void test("failure and stop records are written after the routine record cap", () => {
+  const records: { phase?: string; sequence?: number }[] = [];
+  const report = agentDiagnostics(randomUUID(), (r) => records.push(r));
+  for (let i = 0; i < 600; i++) report({ phase: "heartbeat_ack" });
+  const ends = [
+    "startup_failed",
+    "turn_failed",
+    "media_failed",
+    "heartbeat_fail",
+    "lease_expired",
+    "agent_stopped",
+  ] as const;
+  for (const phase of ends) report({ phase });
+  report({ phase: "input_audio_level" });
+  assert.deepEqual(
+    records.slice(512).map((value) => [value.phase, value.sequence]),
+    ends.map((phase, index) => [phase, 513 + index]),
+  );
+});
+
 void test("claims before audio and aggregates final Vietnamese segments, ignoring interim/duplicates", async () => {
   const f = fixture();
   await f.start();
