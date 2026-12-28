@@ -110,6 +110,18 @@ class EmotionCheckInReconciliationTests {
 	}
 
 	@Test
+	void aliasOfTheFrozenTimezoneCompletesTheOccurrence() {
+		var context = writer.context(USER, OCCURRENCE);
+		when(completion.completeFromOwnerFact(eq(USER), eq(OCCURRENCE), any(), eq(CORRELATION)))
+				.thenAnswer(invocation -> new ActionOccurrenceCompletion(OCCURRENCE, 1, "COMPLETED", NOW,
+						invocation.<AuthoritativeOwnerFact>getArgument(2).fact()));
+		var alias = new Evidence("emotion-check-in-completion-evidence-v1", USER, DATE, "RECORDED",
+				new Fact("JOURNAL_AI", "EMOTION_CHECK_IN", FACT, "1", NOW.minusSeconds(10), "Asia/Saigon"), NOW);
+
+		assertThat(writer.accept(USER, context, alias, CORRELATION).occurrenceState()).isEqualTo("COMPLETED");
+	}
+
+	@Test
 	void missingAndDeletedDoNotCreateCompletion() {
 		var context = writer.context(USER, OCCURRENCE);
 		for (String state : new String[] { "MISSING", "DELETED" }) {

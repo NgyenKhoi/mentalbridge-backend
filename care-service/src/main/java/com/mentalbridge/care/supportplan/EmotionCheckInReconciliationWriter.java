@@ -62,7 +62,9 @@ public class EmotionCheckInReconciliationWriter {
 		}
 		if ("RECORDED".equals(evidence.state())) {
 			var fact = evidence.fact();
-			if (fact == null || !expected.timezone().equals(fact.timezone())
+			// Browsers may report an IANA alias (Asia/Saigon) of the frozen zone; compare rules, not names.
+			if (fact == null || fact.timezone() == null
+					|| !ZoneId.of(expected.timezone()).getRules().equals(ZoneId.of(fact.timezone()).getRules())
 					|| !fact.occurredAt().atZone(ZoneId.of(expected.timezone())).toLocalDate()
 							.equals(expected.localDate())
 					|| action.activatedAt() == null || fact.occurredAt().isBefore(action.activatedAt())
