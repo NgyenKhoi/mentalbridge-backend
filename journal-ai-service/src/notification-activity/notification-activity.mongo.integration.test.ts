@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { MongoClient } from "mongodb";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -8,6 +9,10 @@ import {
   MongoNotificationActivityRepository,
   NotificationActivityService,
 } from "./notification-activity.js";
+
+const { cursorIndex } = createRequire(import.meta.url)(
+  "../../migrations/003_journal_replay_snapshots_and_cursor_index.cjs",
+) as { cursorIndex: Record<string, 1 | -1> };
 
 const OWNER = "46639739-07ca-44a4-bf18-0fffdbe0f92a";
 const OTHER_OWNER = "a67d9b98-1d92-4302-b53e-683ff3142969";
@@ -30,7 +35,10 @@ void test("recomputes owner-isolated factual activity from real MongoDB", async 
 
   try {
     await client.connect();
-    await database.collection("journal_entries").insertMany([
+    await database.collection("journal_entries").createIndex(cursorIndex, {
+      name: "journal_entries_owner_cursor_idx",
+    });
+    const journalRows = [
       {
         ownerAccountId: OWNER,
         occurredAt: new Date("2026-09-20T18:00:00.000Z"),
@@ -67,7 +75,17 @@ void test("recomputes owner-isolated factual activity from real MongoDB", async 
         occurredAt: new Date("2026-09-20T18:00:00.000Z"),
         deleted: false,
       },
-    ]);
+    ];
+    await database.collection("journal_entries").insertMany(
+      journalRows.map((row, index) => ({
+        ...row,
+        cursor: {
+          sortOccurredAt: row.occurredAt,
+          sortCreatedAt: row.occurredAt,
+          entryId: String(index),
+        },
+      })),
+    );
     await database.collection("emotion_check_ins").insertMany([
       {
         ownerAccountId: OWNER,
@@ -138,7 +156,17 @@ void test("recomputes owner-isolated factual activity from real MongoDB", async 
     const service = new NotificationActivityService(repository, {
       now: () => new Date("2026-09-24T12:00:00.000Z"),
     });
+    await database.command({ profile: 2 });
     const result = await service.get(OWNER, "Asia/Ho_Chi_Minh");
+    await database.command({ profile: 0 });
+    const journalRead = await database
+      .collection("system.profile")
+      .findOne({ op: "query", ns: `${databaseName}.journal_entries` });
+    assert.equal(
+      journalRead?.planSummary,
+      "IXSCAN { ownerAccountId: 1, deleted: 1, cursor.sortOccurredAt: -1, cursor.sortCreatedAt: -1, cursor.entryId: 1 }",
+    );
+    assert.equal(journalRead.docsExamined, 0);
 
     assert.deepEqual(result, {
       asOfLocalDate: "2026-09-24",

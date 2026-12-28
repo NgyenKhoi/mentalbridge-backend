@@ -9,6 +9,7 @@ import request from "supertest";
 
 import { createApplication } from "../application.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { MongoJournalStore } from "./journal.js";
 
 const require = createRequire(import.meta.url);
 const baseline =
@@ -413,6 +414,26 @@ void test("persists encrypted owner-isolated CRUD with real MongoDB", async () =
       );
     }
     assert.ok(currentRevision > 32);
+    const revisedList = await request(server)
+      .get("/api/v1/journals?limit=50")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .expect(200);
+    const revisedItem = (
+      revisedList.body as {
+        items: { id: string; content: { preview: string } }[];
+      }
+    ).items.find((item) => item.id === created.id);
+    assert.equal(revisedItem?.content.preview, "retained revision 32");
+    const store = new MongoJournalStore(configuration);
+    try {
+      const { rows } = await store.list(ownerId, 50);
+      assert.deepEqual(
+        rows.map((row) => row.revisions.map(({ revision }) => revision)),
+        rows.map((row) => [row.currentRevision]),
+      );
+    } finally {
+      await store.onApplicationShutdown();
+    }
     const replayedCreateAfterRevisions = await request(server)
       .post("/api/v1/journals")
       .set("Authorization", `Bearer ${ownerToken}`)

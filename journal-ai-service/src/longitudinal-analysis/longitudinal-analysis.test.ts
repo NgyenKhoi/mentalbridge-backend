@@ -726,7 +726,9 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
     const read = pausedRead();
     const internals = real as unknown as {
       connect: () => Promise<void>;
-      journals: { find: () => { toArray: () => Promise<unknown[]> } };
+      journals: {
+        find: () => { project: () => { toArray: () => Promise<unknown[]> } };
+      };
       decrypt: (...args: unknown[]) => string;
     };
     const decrypt = internals.decrypt.bind(real);
@@ -734,10 +736,12 @@ void test("longitudinal worker reauthorizes L2 after a paused source read and de
     internals.connect = () => Promise.resolve();
     internals.journals = {
       find: () => ({
-        toArray: async () => {
-          await read.wait();
-          return rows;
-        },
+        project: () => ({
+          toArray: async () => {
+            await read.wait();
+            return rows;
+          },
+        }),
       }),
     };
     internals.decrypt = (...args) => {

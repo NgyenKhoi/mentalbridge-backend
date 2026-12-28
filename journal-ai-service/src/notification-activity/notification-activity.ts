@@ -25,7 +25,7 @@ import { z } from "zod";
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 import { Public } from "../security/public.decorator.js";
-import { localDateAt } from "../emotion-check-ins/emotion-check-in.js";
+import { localDateFormatter } from "../emotion-check-ins/emotion-check-in.js";
 import {
   calculateEmotionStreak,
   localDateOrdinal,
@@ -36,7 +36,7 @@ const CLOCK = "NOTIFICATION_ACTIVITY_CLOCK";
 
 interface JournalActivityRow {
   readonly ownerAccountId: string;
-  readonly occurredAt: Date;
+  readonly cursor: { readonly sortOccurredAt: Date };
   readonly deleted: boolean;
 }
 
@@ -181,7 +181,11 @@ export class MongoNotificationActivityRepository
       const [journals, emotions] = await Promise.all([
         this.journals
           .find({ ownerAccountId, deleted: false })
-          .project<{ occurredAt: Date }>({ _id: 0, occurredAt: 1 })
+          .project<Pick<JournalActivityRow, "cursor">>({
+            _id: 0,
+            "cursor.sortOccurredAt": 1,
+          })
+          .sort({ "cursor.sortOccurredAt": -1 })
           .toArray(),
         this.emotions
           .find({ ownerAccountId, deleted: false })
@@ -193,7 +197,7 @@ export class MongoNotificationActivityRepository
           .toArray(),
       ]);
       return {
-        journalOccurredAt: journals.map((row) => row.occurredAt),
+        journalOccurredAt: journals.map((row) => row.cursor.sortOccurredAt),
         emotionActivity: emotions.map((row) => ({
           localDate: row.localDate,
           occurredAt: row.createdAt,
@@ -260,25 +264,26 @@ export class NotificationActivityService {
     const parsedTimezone = timezoneSchema.safeParse(timezone);
     if (!parsedTimezone.success) throw new BadRequestException();
     const now = this.clock.now();
-    const asOfLocalDate = localDateAt(now, parsedTimezone.data);
+    const toLocalDate = localDateFormatter(parsedTimezone.data);
+    const asOfLocalDate = toLocalDate(now);
     const [snapshot, firstCompanionMessageAt] = await Promise.all([
       this.repository.snapshot(ownerAccountId),
       includeCompanion
         ? this.repository.firstCompanionMessageAt(ownerAccountId)
         : null,
     ]);
-    const journalDates = snapshot.journalOccurredAt.map((occurredAt) =>
-      localDateAt(occurredAt, parsedTimezone.data),
-    );
     const journalActivity = snapshot.journalOccurredAt.map((occurredAt) => ({
-      localDate: localDateAt(occurredAt, parsedTimezone.data),
+      localDate: toLocalDate(occurredAt),
       occurredAt,
     }));
     const emotionDates = snapshot.emotionActivity.map((item) => item.localDate);
     return {
       asOfLocalDate,
       timezone: parsedTimezone.data,
-      journal: calculateEmotionStreak(journalDates, asOfLocalDate),
+      journal: calculateEmotionStreak(
+        journalActivity.map((item) => item.localDate),
+        asOfLocalDate,
+      ),
       emotionCheckIn: calculateEmotionStreak(emotionDates, asOfLocalDate),
       achievementFacts: {
         ownerAccountId,

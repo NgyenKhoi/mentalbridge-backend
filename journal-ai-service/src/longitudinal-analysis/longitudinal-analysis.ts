@@ -412,6 +412,9 @@ export class MongoLongitudinalAnalysisRepository
         ownerAccountId,
         _id: { $in: sources.map((source) => source.journalId) },
       })
+      .project<
+        Pick<Entry, "_id" | "currentRevision" | "deleted" | "revisions">
+      >({ currentRevision: 1, deleted: 1, revisions: { $slice: -1 } })
       .toArray();
     if (!(await authorize())) return { state: "UNAUTHORIZED" };
     const byId = new Map(journals.map((journal) => [journal._id, journal]));

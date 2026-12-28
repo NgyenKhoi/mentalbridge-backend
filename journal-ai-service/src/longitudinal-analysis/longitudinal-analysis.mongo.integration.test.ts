@@ -174,6 +174,13 @@ void test("runs the bounded longitudinal owner and Care flow against migrated Mo
         .expect(201);
       journalIds.push(String((response.body as { id: unknown }).id));
     }
+    await request(server)
+      .patch(`/api/v1/journals/${String(journalIds[1])}`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("Idempotency-Key", "longitudinal-journal-revise-1")
+      .set("If-Match-Revision", "1")
+      .send({ content: { text: "sensitive synthetic revised entry" } })
+      .expect(200);
 
     const comparison = {
       previousPeriod: {

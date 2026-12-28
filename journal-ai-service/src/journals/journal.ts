@@ -446,6 +446,7 @@ export class MongoJournalStore implements JournalStore, OnApplicationShutdown {
         deleted: false,
         ...cursorFilter,
       })
+      .project<Entry>({ revisions: { $slice: -1 } })
       .sort({
         "cursor.sortOccurredAt": -1,
         "cursor.sortCreatedAt": -1,

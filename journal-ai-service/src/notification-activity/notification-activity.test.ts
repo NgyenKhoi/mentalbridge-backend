@@ -182,3 +182,27 @@ void test("rejects an invalid timezone before reading activity", async () => {
   await assert.rejects(service.get(OWNER, "Not/A_Timezone"));
   assert.equal(reads, 0);
 });
+
+void test("builds a constant number of date formatters however many journals exist", async (context) => {
+  const formatter = context.mock.method(Intl, "DateTimeFormat");
+  const callsFor = async (count: number) => {
+    formatter.mock.resetCalls();
+    await new NotificationActivityService(
+      {
+        snapshot: () =>
+          Promise.resolve({
+            journalOccurredAt: Array.from(
+              { length: count },
+              () => new Date("2026-09-23T17:30:00.000Z"),
+            ),
+            emotionActivity: [],
+          }),
+        firstCompanionMessageAt: () => Promise.resolve(null),
+      },
+      { now: () => new Date("2026-09-24T00:00:00.000Z") },
+    ).get(OWNER, "Asia/Ho_Chi_Minh");
+    return formatter.mock.callCount();
+  };
+
+  assert.equal(await callsFor(50), await callsFor(1));
+});
