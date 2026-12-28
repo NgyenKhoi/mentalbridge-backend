@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: community-service
+  task:
+    scheduling:
+      pool:
+        size: 4
   datasource:
     url: ${COMMUNITY_DB_URL}
     username: ${COMMUNITY_DB_USERNAME}
@@ -34,6 +38,7 @@ spring:
       properties:
         enable.idempotence: true
         max.in.flight.requests.per.connection: 5
+        max.block.ms: 2000
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
 

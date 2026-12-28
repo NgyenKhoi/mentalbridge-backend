@@ -138,6 +138,11 @@ Copy `.env.example` to `.env` for local development. Real environment variables 
 | `IDENTITY_JWT_ISSUER` | yes | Exact trusted Identity token issuer |
 | `IDENTITY_JWT_AUDIENCE` | yes | Required Community API audience |
 | `IDENTITY_JWT_PUBLIC_KEY` | yes | Identity RS256 public key; escaped PEM or base64 DER |
+| `IDENTITY_SERVICE_BASE_URL` | yes | Identity base URL for the account-status read |
+| `COMMUNITY_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN` | yes | Dedicated 32–512 character credential, equal to Identity's `IDENTITY_ACCOUNT_STATUS_COMMUNITY_SERVICE_TOKEN`; without it every authenticated request returns 503 |
+| `IDENTITY_ACCOUNT_STATUS_CONNECT_TIMEOUT` | no | Account-status connect timeout, 1–250 ms; defaults to `PT0.25S` |
+| `IDENTITY_ACCOUNT_STATUS_READ_TIMEOUT` | no | Account-status read timeout, 1–750 ms; defaults to `PT0.75S` |
+| `COMMUNITY_FRIENDS_ENABLED` | no | Enables reciprocal friendships and circles; defaults to `false` |
 | `CLOUDINARY_CLOUD_NAME` | yes | Cloudinary tenant name |
 | `CLOUDINARY_API_KEY` | yes | Cloudinary API identifier |
 | `CLOUDINARY_API_SECRET` | yes | Cloudinary signing credential |
@@ -150,7 +155,7 @@ Copy `.env.example` to `.env` for local development. Real environment variables 
 | `COMMUNITY_MEDIA_CLEANUP_INTERVAL` | no | Scheduled cleanup cadence; defaults to `1h` |
 | `KAFKA_BOOTSTRAP_SERVERS` | when a relay is enabled | Comma-separated brokers for the independent interaction/chat relays |
 | `COMMUNITY_INTERACTION_RELAY_ENABLED` | no | Publishes due interaction facts; defaults to `false` unless the topic is provisioned |
-| `COMMUNITY_INTERACTION_RELAY_BATCH_SIZE` | no | Maximum outbox rows claimed per relay run; defaults to `100` |
+| `COMMUNITY_INTERACTION_RELAY_BATCH_SIZE` | no | Maximum outbox rows claimed per relay run; the run ends at the first failed send and the other claimed rows return after their lease; defaults to `100` |
 | `COMMUNITY_INTERACTION_RELAY_INTERVAL` | no | Delay between relay runs; defaults to `PT5S` |
 | `COMMUNITY_INTERACTION_RELAY_SEND_TIMEOUT` | no | Maximum Kafka acknowledgement wait; defaults to `PT5S` |
 | `COMMUNITY_INTERACTION_RELAY_RETRY_BASE` | no | Initial independent retry delay; defaults to `PT5S` |
@@ -174,7 +179,7 @@ The test suite starts disposable PostgreSQL, applies the Community migrations, b
 
 The canonical REST contract is [`contracts/openapi/community-service-v1.yaml`](../contracts/openapi/community-service-v1.yaml). Contract v1.11 adds independent selection/removal of a verified Community-only uploaded avatar to feed, owner-private newest-saved browsing, governed active topic discovery, bounded multi-topic filtering, post/comment/media/profile lifecycle, optional stable Resource attachment, explicit sensitive-content warning, reports, personal hide/block controls, moderation cases/actions, supportive reactions, and private bookmarks. Saved results never accept another owner identifier and omit any post that the normal Community visibility policy makes inaccessible. Topic selection is explicit and matches any of at most three selected active labels; it never consults Care, assessment, Journal, emotion, severity, or AI data. Deactivation prevents new selection while preserving historical post membership and moderation provenance. Resource attachment is a logical UUID reference only: Content remains authoritative for current publication and metadata, the frontend resolves it through the existing Content REST/BFF boundary, and an unavailable Content response never causes Community to expose copied fallback content. A warning is only the explicit `SENSITIVE_CONTENT` governance marker selected by the author or an authorized moderator; it does not classify distress, infer diagnosis/severity, or alter post lifecycle. The versioned event schema is [`contracts/events/community/community-interaction-v1.schema.json`](../contracts/events/community/community-interaction-v1.schema.json), published on `mentalbridge.community.interaction.v1`.
 
-Eligible external root comments route to the post owner, replies route to the parent-comment owner, and the first reaction for an actor/post pair routes to the post owner. Self-interactions, bookmarks, reaction replacement/removal, and repeated logical commands do not create notification facts. Kafka and Notification are never called inside Community commands; an unavailable broker leaves the committed outbox row retryable.
+Eligible external root comments route to the post owner, replies route to the parent-comment owner, and the first reaction for an actor/post pair routes to the post owner. Self-interactions, bookmarks, reaction replacement/removal, and repeated logical commands do not create notification facts. The two relays, media cleanup and chat erasure each have their own scheduler thread, and the interaction producer waits at most two seconds for broker metadata. Kafka and Notification are never called inside Community commands; an unavailable broker leaves the committed outbox row retryable.
 
 MB-579 uses a compatibility-first rollout: deploy the frontend that accepts both v1.5 responses without `viewerState` and v1.6 responses with it before deploying Community v1.6. The frontend treats the presence of valid `viewerState` as the capability signal and does not render or call reaction/bookmark controls against v1.5. Do not deploy this backend ahead of that compatibility consumer.
 

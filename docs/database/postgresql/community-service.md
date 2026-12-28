@@ -138,7 +138,7 @@ Safe metadata for Community-owned image/video objects. Binary content and provid
 | `state` | Provider-independent lifecycle `PENDING`, `PROCESSING`, `READY`, `REJECTED`, `DELETED`, or `EXPIRED`; only `READY` delivery metadata is returned publicly. |
 | `delivery_url` | Signed HTTPS transformed-delivery URL present only for `READY` media. It delivers a metadata-stripped derivative rather than exposing the authenticated original object. |
 | `storage_provider` | Nullable provider discriminator. MB-576-created objects use `CLOUDINARY`; the value is cleared after confirmed provider deletion and remains nullable for legacy fixture rows. |
-| `storage_key` | Unique provider-side public identifier scoped beneath the Community profile and media UUID. It is not a delivery URL or credential and is cleared only after provider deletion succeeds. |
+| `storage_key` | Unique provider-side public identifier built from the media UUID only, because it is part of the public delivery URL and must not link an anonymous post to its author. Rows created before MB-1558 also contain the owner profile UUID. It is not a delivery URL or credential and is cleared only after provider deletion succeeds. |
 | `expected_mime_type` | Normalized allowlisted MIME type declared from the browser file before upload and verified against the provider-detected format during finalize. |
 | `expected_size_bytes` | Browser-observed byte count used with the media-type limit and exact provider byte count to reject substituted or oversized uploads. |
 | `upload_expires_at` | UTC deadline for the signed upload intent; pending objects beyond it are expired by the retention job. |

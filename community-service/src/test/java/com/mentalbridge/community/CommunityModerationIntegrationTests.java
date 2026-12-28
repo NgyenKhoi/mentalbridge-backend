@@ -214,6 +214,50 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 	}
 
 	@Test
+	void moderationCannotRepublishAPostOrCommentItsOwnerDeleted() throws Exception {
+		var postId = createPost();
+		var commentId = createComment(postId);
+		reportTarget("COMMENT", commentId, "SPAM", "moderation-deleted-report-01");
+		report(postId, "SPAM", "moderation-deleted-report-02");
+		mvc.perform(delete("/api/v1/community/comments/{id}", commentId).with(user(REPORTER))
+				.header("If-Match", "\"0\"")).andExpect(status().isNoContent());
+		var postVersion = jdbc.sql("select version from community_post where id = :id").param("id", postId)
+				.query(Long.class).single();
+		mvc.perform(delete("/api/v1/community/posts/{id}", postId).with(user(AUTHOR))
+				.header("If-Match", "\"" + postVersion + "\"")).andExpect(status().isNoContent());
+
+		for (var target : Map.of("COMMENT", "community_comment", "POST", "community_post").entrySet()) {
+			var caseId = jdbc.sql("select id from community_moderation_case where target_type = :type")
+					.param("type", target.getKey()).query(UUID.class).single();
+			act(caseId, "moderation-deleted-hide-" + target.getKey(), "HIDE", "CONFIRMED_SPAM");
+			mvc.perform(post("/api/v1/community/admin/moderation-cases/{id}/actions", caseId).with(admin())
+					.header("Idempotency-Key", "moderation-deleted-restore-" + target.getKey())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("{\"action\":\"RESTORE\",\"reasonCode\":\"APPEAL_ACCEPTED\"}"))
+					.andExpect(status().isBadRequest());
+			assertThat(jdbc.sql("select state from " + target.getValue()).query(String.class).single())
+					.isEqualTo("OWNER_DELETED");
+			assertThat(jdbc.sql("select resulting_state from community_moderation_action where case_id = :id")
+					.param("id", caseId).query(String.class).list()).containsExactly("OWNER_DELETED");
+		}
+		assertThat(jdbc.sql("select comment_count from community_post").query(Integer.class).single()).isZero();
+	}
+
+	@Test
+	void repeatedDecisionsWithoutAVersionChangeEachQueueAnAuditEvent() throws Exception {
+		var postId = createPost();
+		report(postId, "SPAM", "moderation-audit-report-0001");
+		var caseId = jdbc.sql("select id from community_moderation_case").query(UUID.class).single();
+
+		act(caseId, "moderation-audit-action-0001", "NO_ACTION", "NO_VIOLATION");
+		act(caseId, "moderation-audit-action-0001", "NO_ACTION", "NO_VIOLATION");
+		act(caseId, "moderation-audit-action-0002", "NO_ACTION", "NO_VIOLATION");
+
+		assertThat(jdbc.sql("select count(*) from community_interaction_outbox where deduplication_key like 'audit:moderation:%'")
+				.query(Long.class).single()).isEqualTo(2);
+	}
+
+	@Test
 	void moderatorSensitiveWarningActionsAreAuditedIdempotentAndDoNotChangeVisibilityState() throws Exception {
 		var postId = createPost();
 		report(postId, "SEXUAL_OR_VIOLENT_CONTENT", "moderation-warning-report-0001");

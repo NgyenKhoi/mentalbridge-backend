@@ -13,12 +13,15 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -74,7 +77,9 @@ class CommunityAdminAuditProducerTests {
 		verify(outboxStmt).param(eq("payload"), payloadCaptor.capture());
 		verify(outboxStmt).param(eq("dedupKey"), dedupKeyCaptor.capture());
 
-		assertThat(dedupKeyCaptor.getValue()).isEqualTo("audit:moderation:" + caseId + ":2:REMOVE");
+		var actionId = ArgumentCaptor.forClass(Object.class);
+		verify(jdbc.sql("insert into community_moderation_action")).param(eq("id"), actionId.capture());
+		assertThat(dedupKeyCaptor.getValue()).isEqualTo("audit:moderation:" + actionId.getValue());
 
 		JsonNode json = objectMapper.readTree(payloadCaptor.getValue());
 		assertThat(json.path("eventId").asText()).isNotBlank();
@@ -265,6 +270,58 @@ class CommunityAdminAuditProducerTests {
 		assertThat(json.path("targetIdentifier").asText()).isEqualTo("account:" + authorAccountSubject);
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "POST,HIDE", "POST,REMOVE", "COMMENT,HIDE", "COMMENT,REMOVE" })
+	void moderatingOwnerDeletedContentKeepsItDeletedAndIsStillAudited(TargetType type, Action action) {
+		var caseId = UUID.randomUUID();
+		var key = UUID.randomUUID().toString();
+		var outboxStmt = setupMocksForAction(UUID.randomUUID(), caseId, UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), type, key, "OWNER_DELETED");
+
+		service.act(UUID.randomUUID(), caseId, key, new CreateModerationActionRequest(action, "SPAM"),
+				UUID.randomUUID());
+
+		verify(jdbc, never()).sql(contains("set state = :state"));
+		var actionInsert = jdbc.sql("insert into community_moderation_action");
+		verify(actionInsert).param("prior", "OWNER_DELETED");
+		verify(actionInsert).param("result", "OWNER_DELETED");
+		verify(outboxStmt).update();
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "POST", "COMMENT" })
+	void restoringOwnerDeletedContentIsRejectedAndKeepsItDeleted(TargetType type) {
+		var caseId = UUID.randomUUID();
+		var key = UUID.randomUUID().toString();
+		var outboxStmt = setupMocksForAction(UUID.randomUUID(), caseId, UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), type, key, "OWNER_DELETED");
+
+		assertThatThrownBy(() -> service.act(UUID.randomUUID(), caseId, key,
+				new CreateModerationActionRequest(Action.RESTORE, "NO_VIOLATION"), UUID.randomUUID()))
+				.isInstanceOf(CommunityApiException.class).hasMessage("Only moderated content can be restored");
+
+		verify(jdbc, never()).sql(contains("set state = :state"));
+		verify(outboxStmt, never()).update();
+	}
+
+	@Test
+	void repeatedDecisionsOnAnUnchangedTargetEachKeepTheirOwnAuditKey() {
+		var caseId = UUID.randomUUID();
+		var postId = UUID.randomUUID();
+		var auditKeys = new ArrayList<String>();
+		for (var attempt = 0; attempt < 2; attempt++) {
+			var key = UUID.randomUUID().toString();
+			var outboxStmt = setupMocksForAction(UUID.randomUUID(), caseId, postId, UUID.randomUUID(),
+					UUID.randomUUID(), TargetType.POST, key, "ACTIVE");
+			service.act(UUID.randomUUID(), caseId, key,
+					new CreateModerationActionRequest(Action.NO_ACTION, "NO_VIOLATION"), UUID.randomUUID());
+			var dedupKey = ArgumentCaptor.forClass(String.class);
+			verify(outboxStmt).param(eq("dedupKey"), dedupKey.capture());
+			auditKeys.add(dedupKey.getValue());
+		}
+		assertThat(auditKeys).doesNotHaveDuplicates();
+	}
+
 	@Test
 	void idempotentReplayDoesNotProduceDuplicateAuditEvent() {
 		var actor = UUID.randomUUID();
@@ -368,6 +425,9 @@ class CommunityAdminAuditProducerTests {
 		when(commentStmt.param(any(String.class), any())).thenReturn(commentStmt);
 		when(commentStmt.query(any(RowMapper.class))).thenReturn(commentQuery);
 		when(commentQuery.optional()).thenReturn(Optional.of(new CommunityModerationService.Snapshot("Sample content", state, 1L, authorProfileId, null)));
+		var commentPostQuery = mock(JdbcClient.MappedQuerySpec.class);
+		when(commentStmt.query(UUID.class)).thenReturn(commentPostQuery);
+		when(commentPostQuery.single()).thenReturn(UUID.randomUUID());
 
 		// 4. Mutation updates/inserts
 		var updateStmt = mock(JdbcClient.StatementSpec.class);
@@ -375,7 +435,10 @@ class CommunityAdminAuditProducerTests {
 		when(updateStmt.update()).thenReturn(1);
 		when(jdbc.sql(contains("update community_post"))).thenReturn(updateStmt);
 		when(jdbc.sql(contains("update community_comment"))).thenReturn(updateStmt);
-		when(jdbc.sql(contains("insert into community_moderation_action"))).thenReturn(updateStmt);
+		when(jdbc.sql(contains("insert into community_comment_revision"))).thenReturn(updateStmt);
+		var actionInsertStmt = mock(JdbcClient.StatementSpec.class);
+		when(actionInsertStmt.param(any(String.class), any())).thenReturn(actionInsertStmt);
+		when(jdbc.sql(contains("insert into community_moderation_action"))).thenReturn(actionInsertStmt);
 		when(jdbc.sql(contains("update community_moderation_case set state = 'RESOLVED'"))).thenReturn(updateStmt);
 
 		var accessRestrictionStmt = mock(JdbcClient.StatementSpec.class);

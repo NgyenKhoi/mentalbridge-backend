@@ -79,7 +79,7 @@ public class CommunityMediaService {
 		var id = UUID.randomUUID();
 		var expiresAt = now.plus(properties.uploadIntentTtl());
 		var entity = new CommunityMediaEntity(id, owner, input.mediaType(),
-				"mentalbridge/community/" + owner.id() + "/" + id, input.mimeType(), input.sizeBytes(), expiresAt,
+				"mentalbridge/community/" + id, input.mimeType(), input.sizeBytes(), expiresAt,
 				key, fingerprint, now);
 		media.saveAndFlush(entity);
 		return uploadIntent(entity);

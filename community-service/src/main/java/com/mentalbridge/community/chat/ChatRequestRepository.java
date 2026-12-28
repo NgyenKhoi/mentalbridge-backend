@@ -7,7 +7,6 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.domain.Pageable;
 
 interface ChatRequestRepository extends JpaRepository<ChatRequestEntity, UUID> {
     @Query(value = """
@@ -26,9 +25,4 @@ interface ChatRequestRepository extends JpaRepository<ChatRequestEntity, UUID> {
     List<ChatRequestEntity> findByConversationIdAndState(UUID conversationId, String state);
     boolean existsByConversationIdAndRequesterProfileIdAndStateIn(UUID conversation, UUID requester, List<String> states);
     long countByRequesterProfileIdAndCreatedAtAfter(UUID requester, Instant since);
-    @Query("""
-            select request from ChatRequestEntity request where request.recipientProfileId = :viewer
-            and request.state = 'PENDING' and request.expiresAt > :now order by request.createdAt desc, request.id desc
-            """)
-    List<ChatRequestEntity> incoming(@Param("viewer") UUID viewer, @Param("now") Instant now, Pageable page);
 }

@@ -27,18 +27,20 @@ class CommunityInteractionOutboxRelay {
 	@Scheduled(fixedDelayString = "${mentalbridge.community.interaction-relay.interval}")
 	void publishDue() {
 		for (var event : persistence.claimBatch()) {
-			publish(event);
+			if (!publish(event)) return;
 		}
 	}
 
-	private void publish(PendingInteractionEvent event) {
+	private boolean publish(PendingInteractionEvent event) {
 		try {
 			sink.publish(event.targetId(), event.eventPayload());
 			persistence.markPublished(event.id());
+			return true;
 		}
 		catch (Exception exception) {
 			persistence.markFailed(event.id(), event.attemptCount());
 			LOGGER.warn("Community interaction relay failed eventId={} attempt={}", event.id(), event.attemptCount());
+			return false;
 		}
 	}
 }

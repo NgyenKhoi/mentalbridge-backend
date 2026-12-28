@@ -45,12 +45,6 @@ class ChatReadTransactions {
         return requests.candidates(anchor.viewer(), clock.instant(), before.time(), before.id(), 50).stream()
                 .map(request -> candidate(request.id, request.requesterProfileId, request.createdAt)).toList();
     }
-    @Transactional(readOnly = true)
-    List<Candidate> conversationCandidates(Anchor anchor, ChatCursors.Position before) {
-        return conversations.candidates(anchor.viewer(), before.time(), before.id(), 50, clock.instant()).stream()
-                .map(value -> new Candidate(value.getId(), value.getPeerId(), value.getPeerSubject(),
-                        new ChatCursors.Position(value.getActivityAt(), value.getId()))).toList();
-    }
     private Candidate candidate(UUID id, UUID peerId, java.time.Instant time) {
         var peer = profiles.byId(peerId).orElseThrow(ChatException::target);
         return new Candidate(id, peer.id(), peer.subject(), new ChatCursors.Position(time, id));
@@ -67,20 +61,6 @@ class ChatReadTransactions {
             if (request == null || !request.recipientProfileId.equals(actor.id()) || !request.pending(clock.instant())) continue;
             results.add(new ChatModels.Request(request.id, access.peer(peer), request.state, request.createdAt, request.expiresAt,
                     Long.toString(request.version)));
-        }
-        return results;
-    }
-    @Transactional
-    List<ChatModels.Conversation> conversations(UUID subject, List<Candidate> candidates, Set<UUID> activeSubjects) {
-        var actor = profiles.bySubject(subject).orElseThrow(ChatException::target);
-        var current = locked(actor.id(), candidates);
-        var results = new ArrayList<ChatModels.Conversation>();
-        for (var candidate : candidates) {
-            var peer = current.get(candidate.peerId());
-            if (!eligible(actor.id(), peer, activeSubjects)) continue;
-            var conversation = conversations.findById(candidate.id()).orElse(null);
-            if (conversation == null || !conversation.state.equals("ACTIVE") || !conversation.other(actor.id()).equals(peer.id())) continue;
-            results.add(view(conversation, current.get(actor.id()), peer));
         }
         return results;
     }

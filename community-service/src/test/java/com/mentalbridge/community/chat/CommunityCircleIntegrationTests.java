@@ -76,6 +76,16 @@ class CommunityCircleIntegrationTests extends ChatIntegrationSupport {
         mvc.perform(get(CIRCLES).with(user(b))).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
     }
 
+    @Test
+    void invitationCanBeDeclinedButNotAcceptedAfterTheFriendshipEnded() throws Exception {
+        befriend(); var id = circle(UUID.randomUUID()).path("id").asText();
+        jdbc.sql("delete from community_friendship").update();
+        mvc.perform(post(CIRCLES+"/{id}/decision",id).with(user(b)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"ACCEPT\"}")).andExpect(status().isNotFound());
+        decide(id,"DECLINE");
+        mvc.perform(get(CIRCLES).with(user(b))).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+    }
+
     private void befriend() {
         var first = ap.toString().compareTo(bp.toString()) < 0 ? ap : bp;
         var second = first.equals(ap) ? bp : ap;

@@ -227,11 +227,12 @@ class CommunityModerationService {
 		var prior = currentTarget(target);
 		var outcome = applyAction(actorSubject, caseId, target, prior, request);
 		var now = clock.instant();
+		var actionId = UUID.randomUUID();
 		jdbc.sql("""
 				insert into community_moderation_action
 				(id, case_id, actor_subject, action, reason_code, prior_state, resulting_state, target_version, idempotency_key, request_fingerprint, created_at)
 				values (:id, :caseId, :actor, :action, :reason, :prior, :result, :version, :key, :fingerprint, :now)
-				""").param("id", UUID.randomUUID()).param("caseId", caseId).param("actor", actorSubject)
+				""").param("id", actionId).param("caseId", caseId).param("actor", actorSubject)
 				.param("action", request.action().name()).param("reason", request.reasonCode())
 				.param("prior", outcome.priorState()).param("result", outcome.resultingState())
 				.param("version", outcome.target().version())
@@ -296,7 +297,7 @@ class CommunityModerationService {
 						    :id, :dedupKey, :targetId, :payload::jsonb, :occurredAt, :createdAt
 						) on conflict (deduplication_key) do nothing
 						""").param("id", auditEvent.eventId())
-						.param("dedupKey", "audit:moderation:" + caseId + ":" + outcome.target().version() + ":" + request.action().name())
+						.param("dedupKey", "audit:moderation:" + actionId)
 						.param("targetId", targetAccountId != null ? targetAccountId : caseId)
 						.param("payload", payloadJson)
 						.param("occurredAt", timestamp(now))
@@ -423,6 +424,9 @@ class CommunityModerationService {
 					.param("actor", actor).param("now", timestamp(clock.instant())).update();
 			var resulting = new Snapshot(prior.content(), prior.state(), prior.version(), prior.authorId(), prior.warning());
 			return new ActionOutcome(resulting, prior.state(), "COMMUNITY_ACCESS_RESTRICTED");
+		}
+		if (prior.state().equals("OWNER_DELETED") && request.action() != Action.RESTORE) {
+			return unchanged(prior, prior.state());
 		}
 		var nextState = switch (request.action()) {
 			case HIDE -> "MODERATION_HIDDEN";

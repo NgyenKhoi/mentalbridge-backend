@@ -18,14 +18,14 @@ class CloudinaryCommunityMediaStorageTests {
 
 	@Test
 	void uploadAuthorizationIsSignedScopedAndNeverExposesTheSecret() {
-		var authorization = storage.authorize("mentalbridge/community/owner/media",
+		var authorization = storage.authorize("mentalbridge/community/media",
 				CommunityMediaEntity.Type.IMAGE, 1_790_756_400L);
 
 		assertThat(authorization.uploadUrl().toString())
 				.isEqualTo("https://api.cloudinary.com/v1_1/test-cloud/image/upload");
 		assertThat(authorization.fields())
 				.containsEntry("api_key", "public-key")
-				.containsEntry("public_id", "mentalbridge/community/owner/media")
+				.containsEntry("public_id", "mentalbridge/community/media")
 				.containsEntry("type", "authenticated")
 				.containsEntry("overwrite", "false")
 				.containsKey("signature")
@@ -34,13 +34,13 @@ class CloudinaryCommunityMediaStorageTests {
 
 	@Test
 	void deliveryUsesSignedAuthenticatedTransformationsThatStripMetadata() {
-		var asset = new CommunityMediaStorage.StoredAsset("mentalbridge/community/owner/media", "image",
+		var asset = new CommunityMediaStorage.StoredAsset("mentalbridge/community/media", "image",
 				"authenticated", "jpg", 100, 800, 600, null, 7);
 
 		assertThat(storage.deliveryUrl(asset, CommunityMediaEntity.Type.IMAGE))
 				.startsWith("https://res.cloudinary.com/test-cloud/image/authenticated/")
 				.contains("s--")
 				.contains("f_auto,q_auto")
-				.contains("/v7/mentalbridge/community/owner/media");
+				.contains("/v7/mentalbridge/community/media");
 	}
 }
