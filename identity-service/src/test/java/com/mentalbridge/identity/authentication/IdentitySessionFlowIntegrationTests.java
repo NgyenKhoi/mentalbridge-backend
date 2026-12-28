@@ -30,6 +30,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -105,6 +107,15 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 
 	@Autowired
 	private JdbcClient jdbc;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private RefreshSessionService refreshSessions;
+
+	@Autowired
+	private LogoutService logoutService;
 
 	@Autowired
 	private OutboxRelayPersistence outboxRelayPersistence;
@@ -421,6 +432,30 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 	}
 
 	@Test
+	void logoutAllConcurrentWithRefreshLeavesNoActiveSession() throws Exception {
+		var email = "logout-all-race@example.com";
+		var refreshToken = registerVerifyAndLogin(email, "registration-logout-race-01").get("refreshToken").asText();
+		var accountId = jdbc.sql("select id from account where email = :email").param("email", email)
+				.query(UUID.class).single();
+		var executor = Executors.newSingleThreadExecutor();
+		try {
+			var logout = new TransactionTemplate(transactionManager).execute(status -> {
+				refreshSessions.refresh(refreshToken, "refresh-logout-race-01");
+				var pending = executor.submit(() -> logoutService.logoutAll(accountId));
+				awaitLockWait();
+				return pending;
+			});
+			logout.get(30, TimeUnit.SECONDS);
+		}
+		finally {
+			executor.shutdownNow();
+		}
+
+		assertThat(jdbc.sql("select count(*) from refresh_session where account_id = :id and revoked_at is null")
+				.param("id", accountId).query(Long.class).single()).isZero();
+	}
+
+	@Test
 	void verificationResendRecoveryResetAndPasswordChangeCompleteTheCredentialLifecycle() throws Exception {
 		var email = "credential-lifecycle@example.com";
 		mvc.perform(post("/api/v1/auth/registrations").header("Idempotency-Key", "credential-lifecycle-register")
@@ -560,6 +595,16 @@ class IdentitySessionFlowIntegrationTests extends IdentityTestProperties {
 		}
 		return mvc.perform(post("/api/v1/auth/refresh").header("Idempotency-Key", idempotencyKey)
 				.contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+	}
+
+	private void awaitLockWait() {
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+		while (jdbc.sql("select count(*) from pg_locks where not granted").query(Long.class).single() == 0) {
+			if (System.nanoTime() > deadline) {
+				throw new IllegalStateException("Logout-all never waited for the refresh transaction");
+			}
+			java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+		}
 	}
 
 	private JsonNode json(String value) throws Exception {
