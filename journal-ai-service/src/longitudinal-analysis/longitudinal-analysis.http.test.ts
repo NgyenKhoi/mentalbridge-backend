@@ -23,7 +23,7 @@ import type {
   LongitudinalSourceLoad,
   LongitudinalSourceRevision,
   LongitudinalTerminalReason,
-} from "./longitudinal-analysis.js";
+} from "./longitudinal-analysis.types.js";
 
 // MB-1541: HTTP-level coverage for longitudinal request validation and coverage.
 class MemoryRepository implements LongitudinalAnalysisRepository {

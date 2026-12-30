@@ -34,10 +34,8 @@ import {
   registerCompanionStateModule,
   type CompanionStateDependencies,
 } from "./companion-state/companion-state.js";
-import {
-  registerLongitudinalAnalysisModule,
-  type LongitudinalAnalysisDependencies,
-} from "./longitudinal-analysis/longitudinal-analysis.js";
+import { registerLongitudinalAnalysisModule } from "./longitudinal-analysis/longitudinal-analysis.module.js";
+import type { LongitudinalAnalysisDependencies } from "./longitudinal-analysis/longitudinal-analysis.types.js";
 import {
   registerCompanionChatModule,
   type CompanionChatDependencies,
