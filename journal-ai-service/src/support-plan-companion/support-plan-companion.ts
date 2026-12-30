@@ -15,7 +15,8 @@ import {
 import type { Logger } from "pino";
 import { z } from "zod";
 
-import { CareConsentClient, type ConsentClient } from "../analysis/analysis.js";
+import { CareConsentClient } from "../analysis/care-consent.client.js";
+import type { ConsentClient } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import {
   ProviderFailure,

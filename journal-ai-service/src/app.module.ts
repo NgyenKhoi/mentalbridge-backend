@@ -26,10 +26,8 @@ import {
 import { IdentityJwtVerifier } from "./security/identity-jwt-verifier.js";
 import { JwtAuthenticationGuard } from "./security/jwt-authentication.guard.js";
 import { registerJournalModule } from "./journals/journal.module.js";
-import {
-  registerAnalysisModule,
-  type AnalysisDependencies,
-} from "./analysis/analysis.js";
+import { registerAnalysisModule } from "./analysis/analysis.module.js";
+import type { AnalysisDependencies } from "./analysis/analysis.types.js";
 import {
   registerEmotionCheckInModule,
   type EmotionCheckInDependencies,

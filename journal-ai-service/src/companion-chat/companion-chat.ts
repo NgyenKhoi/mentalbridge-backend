@@ -85,12 +85,12 @@ import {
 } from "./companion-response-mode.js";
 import { ResourceCatalog } from "./resource-catalog.js";
 
+import { CareConsentClient } from "../analysis/care-consent.client.js";
 import {
-  CareConsentClient,
   ConsentUnavailableError,
   assertAiContextProcessingConsent,
   type ConsentClient,
-} from "../analysis/analysis.js";
+} from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { Entry, Revision } from "../journals/journal.types.js";
 import {

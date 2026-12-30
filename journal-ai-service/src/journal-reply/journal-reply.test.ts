@@ -14,7 +14,7 @@ import request from "supertest";
 import {
   ConsentUnavailableError,
   type ConsentClient,
-} from "../analysis/analysis.js";
+} from "../analysis/ai-consent.js";
 import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import { ProblemDetailsFilter } from "../http/problem-details.filter.js";

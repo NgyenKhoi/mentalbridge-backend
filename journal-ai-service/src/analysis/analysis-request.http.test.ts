@@ -13,7 +13,7 @@ import type {
   AnalysisRepository,
   AnalysisResult,
   JournalSource,
-} from "./analysis.js";
+} from "./analysis.types.js";
 
 // MB-1541: HTTP-level coverage for exact-revision analysis request and status.
 class MemoryRepository implements AnalysisRepository {

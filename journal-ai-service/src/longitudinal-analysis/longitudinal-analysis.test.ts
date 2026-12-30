@@ -13,7 +13,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 
-import type { ConsentClient, ConsentDecision } from "../analysis/analysis.js";
+import type { ConsentClient, ConsentDecision } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import {
   ProviderFailure,

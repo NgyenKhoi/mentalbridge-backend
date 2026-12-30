@@ -25,12 +25,9 @@ import { Binary, MongoClient, type Collection, type Filter } from "mongodb";
 import { createDecipheriv, createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import {
-  CareConsentClient,
-  ProviderFailure,
-  type ConsentClient,
-  type ConsentDecision,
-} from "../analysis/analysis.js";
+import { CareConsentClient } from "../analysis/care-consent.client.js";
+import { ProviderFailure } from "../llm-providers/llm-providers.js";
+import type { ConsentClient, ConsentDecision } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
 import type { Entry, Revision } from "../journals/journal.types.js";
 import {

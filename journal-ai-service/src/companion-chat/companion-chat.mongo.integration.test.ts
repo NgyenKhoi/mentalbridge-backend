@@ -10,7 +10,7 @@ import request from "supertest";
 
 import { createApplication } from "../application.js";
 import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
-import { ConsentUnavailableError } from "../analysis/analysis.js";
+import { ConsentUnavailableError } from "../analysis/ai-consent.js";
 import {
   ChatCrypto,
   MongoChatRepository,

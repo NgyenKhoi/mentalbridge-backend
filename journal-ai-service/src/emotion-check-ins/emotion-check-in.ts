@@ -33,11 +33,11 @@ import {
 import { z } from "zod";
 
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
+import { CareConsentClient } from "../analysis/care-consent.client.js";
 import {
-  CareConsentClient,
   assertAiContextProcessingConsent,
   type ConsentClient,
-} from "../analysis/analysis.js";
+} from "../analysis/ai-consent.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 import {
   calculateEmotionStreak,

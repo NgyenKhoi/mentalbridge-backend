@@ -14,7 +14,7 @@ import {
   RoutedExactRevisionProvider,
   type ExactRevisionProvider,
 } from "../llm-providers/llm-providers.js";
-import type { ConsentClient } from "./analysis.js";
+import type { ConsentClient } from "./ai-consent.js";
 
 const require = createRequire(import.meta.url);
 const migrations = [

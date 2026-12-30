@@ -8,7 +8,7 @@ import { MongoClient } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import request from "supertest";
 
-import type { ConsentDecision } from "../analysis/analysis.js";
+import type { ConsentDecision } from "../analysis/ai-consent.js";
 import { createApplication } from "../application.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 

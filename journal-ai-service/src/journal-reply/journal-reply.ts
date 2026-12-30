@@ -18,9 +18,9 @@ import { z } from "zod";
 
 import {
   assertAiContextProcessingConsent,
-  CareConsentClient,
   type ConsentClient,
-} from "../analysis/analysis.js";
+} from "../analysis/ai-consent.js";
+import { CareConsentClient } from "../analysis/care-consent.client.js";
 import { selectCompanionProviderRoute } from "../companion-chat/companion-chat.js";
 import { crisisCue } from "../companion-chat/companion-response-mode.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";

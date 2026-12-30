@@ -11,7 +11,7 @@ import {
   ConsentUnavailableError,
   type AiConsentAuthorizations,
   type ConsentClient,
-} from "../analysis/analysis.js";
+} from "../analysis/ai-consent.js";
 import { pausedRead } from "../analysis/consent.fixture.js";
 import { loadConfiguration } from "../configuration/configuration.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
