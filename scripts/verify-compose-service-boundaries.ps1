@@ -167,7 +167,7 @@ try {
     }
 
     # Care fails closed on account status, so the controlled E2E stack needs the Identity URL and a shared token.
-    $e2eLines = @(& docker compose --file 'docker-compose.e2e.yml' config --format json --no-env-resolution)
+    $e2eLines = @(& docker compose --file 'docker-compose.local.yml' --file 'docker-compose.e2e.yml' config --format json --no-env-resolution)
     if ($LASTEXITCODE -ne 0) {
         throw 'docker compose config failed for docker-compose.e2e.yml'
     }
