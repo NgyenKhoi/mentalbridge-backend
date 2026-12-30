@@ -290,9 +290,9 @@ class ResourceReconciliationIntegrationTests extends CareTestProperties {
 			action = actions.saveAndFlush(action);
 			action.activate(activatedAt);
 			action = actions.saveAndFlush(action);
-			schedules.saveAndFlush(new SupportPlanActivityScheduleEntity(UUID.randomUUID(), plan.id(), userId,
-					ordinal, plan.version(), action, "support-plan-activity-schedule-v2", "DAILY", null,
-					LocalTime.of(9, 0), "Asia/Ho_Chi_Minh", date, true, activatedAt));
+			schedules.saveAndFlush(SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
+					"support-plan-activity-schedule-v2", "DAILY", null, null, 5, LocalTime.of(9, 0), "Asia/Ho_Chi_Minh",
+					date, null, true, "ACTIVE", activatedAt));
 		}
 		String response = mvc.perform(get("/api/v2/support-plan-occurrences").with(user(userId))
 				.param("from", date.toString()).param("through", date.toString())).andExpect(status().isOk())

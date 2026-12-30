@@ -126,7 +126,7 @@ public class SupportPlanV3Service {
 
 	@Transactional(readOnly = true)
 	public Optional<PlanHistoryStatusView> latestHistoryStatus(UUID userId) {
-		return plans.findTerminalHistory(userId, null, null, 1).stream().findFirst()
+		return plans.findTerminalHistory(userId, null, null, null, 1).stream().findFirst()
 				.map(plan -> new PlanHistoryStatusView(plan.id(), plan.status(), plan.completedAt()));
 	}
 

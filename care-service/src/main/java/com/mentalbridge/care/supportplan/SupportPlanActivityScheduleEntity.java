@@ -45,34 +45,6 @@ class SupportPlanActivityScheduleEntity {
 
 	protected SupportPlanActivityScheduleEntity() { }
 
-	SupportPlanActivityScheduleEntity(UUID id, UUID supportPlanId, UUID userId, int ordinal,
-			long sourcePlanVersion, SupportPlanSlotEntity slot, String recurrenceType,
-			Short recurrenceDayOfWeek, LocalTime localTime, String timezone, LocalDate effectiveFrom,
-			Instant now) {
-		var resource = slot.selectedResource();
-		this.id = id;
-		this.supportPlanId = supportPlanId;
-		this.userId = userId;
-		this.ordinal = (short) ordinal;
-		this.scheduleVersion = 1;
-		this.sourcePlanVersion = sourcePlanVersion;
-		this.sourceSlotKey = slot.slotKey();
-		this.sourceResourceId = resource.resourceId();
-		this.sourceContentVersion = resource.contentVersion();
-		this.sourceTitle = resource.title();
-		this.schedulePolicyVersion = null;
-		this.reminderEnabled = false;
-		this.recurrenceType = recurrenceType;
-		this.recurrenceDayOfWeek = recurrenceDayOfWeek;
-		this.localTime = localTime;
-		this.timezone = timezone;
-		this.effectiveFrom = effectiveFrom;
-		this.status = "ACTIVE";
-		this.activatedAt = now;
-		this.createdAt = now;
-		this.updatedAt = now;
-	}
-
 	static SupportPlanActivityScheduleEntity draftForSlot(UUID id, SupportPlanEntity plan,
 			SupportPlanSlotEntity slot, String schedulePolicyVersion, String recurrenceType,
 			Short recurrenceDaysMask, String preferredDaypart, int estimatedDurationMinutes,
@@ -149,33 +121,6 @@ class SupportPlanActivityScheduleEntity {
 		schedule.createdAt = now;
 		schedule.updatedAt = now;
 		return schedule;
-	}
-
-	SupportPlanActivityScheduleEntity(UUID id, UUID supportPlanId, UUID userId, int ordinal,
-			long sourcePlanVersion, PlanActionEntity action, String schedulePolicyVersion,
-			String recurrenceType, Short recurrenceDayOfWeek, LocalTime localTime, String timezone,
-			LocalDate effectiveFrom, boolean reminderEnabled, Instant now) {
-		this.id = id;
-		this.supportPlanId = supportPlanId;
-		this.userId = userId;
-		this.ordinal = (short) ordinal;
-		this.scheduleVersion = 1;
-		this.sourcePlanVersion = sourcePlanVersion;
-		this.sourceActionId = action.id();
-		this.sourceActionVersion = action.version();
-		this.sourceActionType = action.actionType();
-		this.sourceTitle = action.presentationTitle();
-		this.schedulePolicyVersion = schedulePolicyVersion;
-		this.reminderEnabled = reminderEnabled;
-		this.recurrenceType = recurrenceType;
-		this.recurrenceDayOfWeek = recurrenceDayOfWeek;
-		this.localTime = localTime;
-		this.timezone = timezone;
-		this.effectiveFrom = effectiveFrom;
-		this.status = "ACTIVE";
-		this.activatedAt = now;
-		this.createdAt = now;
-		this.updatedAt = now;
 	}
 
 	UUID id() { return id; }

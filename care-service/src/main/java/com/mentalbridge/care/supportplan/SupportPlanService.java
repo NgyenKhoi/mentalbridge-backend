@@ -144,7 +144,7 @@ public class SupportPlanService {
 
 	public SupportPlanHistoryView history(UUID userId, int limit, String cursor) {
 		Cursor decoded = decode(cursor);
-		var rows = writer.history(userId, decoded == null ? null : decoded.time(),
+		var rows = writer.history(userId, 2, decoded == null ? null : decoded.time(),
 				decoded == null ? null : decoded.id(), limit + 1);
 		boolean hasMore = rows.size() > limit;
 		var items = rows.stream().limit(limit).map(this::view).toList();

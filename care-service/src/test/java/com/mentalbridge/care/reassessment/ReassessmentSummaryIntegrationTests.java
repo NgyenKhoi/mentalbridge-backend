@@ -668,9 +668,9 @@ class ReassessmentSummaryIntegrationTests extends CareTestProperties {
 		var reportId = UUID.randomUUID();
 		var period = new ReassessmentSummaryView.Period(CURRENT_START, CURRENT_END);
 		assertWaitsForOwnerLock(owner, () -> selfReportStore.persist(reportId, owner, "adaptive-lock-create-report",
-				"0".repeat(64), period, "MORE_DIFFICULT", null, null, clock.instant()));
+				"0".repeat(64), period, "MORE_DIFFICULT", null, null, null, clock.instant()));
 		assertWaitsForOwnerLock(owner, () -> selfReportStore.replace(owner, reportId, 0, "BETTER", null, null,
-				clock.instant()));
+				null, clock.instant()));
 		assertWaitsForOwnerLock(owner, () -> selfReportStore.delete(owner, reportId, 1, clock.instant()));
 		var summary = summaryService.compose(owner, "token", "adaptive-lock-initial-summary", UUID.randomUUID(),
 				new ReassessmentSummaryService.ComposeCommand(assessments.currentPhq9(), assessments.currentGad7(),

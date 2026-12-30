@@ -246,8 +246,8 @@ class SupportPlanWriter {
 	}
 
 	@Transactional(readOnly = true)
-	List<StoredPlan> history(UUID userId, Instant beforeTime, UUID beforeId, int limit) {
-		return plans.findTerminalHistory(userId, beforeTime, beforeId, limit)
+	List<StoredPlan> history(UUID userId, Integer modelVersion, Instant beforeTime, UUID beforeId, int limit) {
+		return plans.findTerminalHistory(userId, modelVersion, beforeTime, beforeId, limit)
 				.stream().map(this::stored).toList();
 	}
 

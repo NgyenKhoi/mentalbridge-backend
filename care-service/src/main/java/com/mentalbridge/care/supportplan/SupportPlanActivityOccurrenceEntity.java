@@ -131,10 +131,12 @@ class SupportPlanActivityOccurrenceEntity {
 
 	void replaceEngagement(String desiredState, boolean desiredHidden, String desiredHelpfulness,
 			String desiredBarrierCode, String desiredReflection, boolean desiredSummaryReuseApproved, Instant now) {
+		if (!desiredState.equals(state)) {
+			this.completedAt = "COMPLETED".equals(desiredState) ? now : null;
+			this.skippedAt = "SKIPPED".equals(desiredState) ? now : null;
+		}
 		this.state = desiredState;
 		this.stateReason = null;
-		this.completedAt = "COMPLETED".equals(desiredState) ? now : null;
-		this.skippedAt = "SKIPPED".equals(desiredState) ? now : null;
 		this.cancelledAt = null;
 		this.hidden = desiredHidden;
 		this.helpfulness = desiredHelpfulness;

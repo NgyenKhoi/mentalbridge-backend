@@ -173,7 +173,6 @@ class SupportPlanEntity {
 	String safetyPolicyVersion() { return safetyPolicyVersion; }
 	String safetyGuidanceCode() { return safetyGuidanceCode; }
 	String safetyGuidance() { return safetyGuidance; }
-	Short selectedResourceCount() { return selectedResourceCount; }
 	Instant createdAt() { return createdAt; }
 	Instant updatedAt() { return updatedAt; }
 	Instant activatedAt() { return activatedAt; }

@@ -214,9 +214,9 @@ class SupportPlanV3ServiceTests {
 					new Provenance("USER_SELECTED", null, null, NOW), new Presentation("Read", null, null, null), NOW);
 			action.activate(NOW);
 			actionList.add(action);
-			scheduleList.add(new SupportPlanActivityScheduleEntity(UUID.randomUUID(), planId, userId,
-					actionList.size(), plan.version(), action, "support-plan-activity-schedule-v2", "DAILY", null,
-					LocalTime.MIDNIGHT, zone, date, false, NOW));
+			scheduleList.add(SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
+					"support-plan-activity-schedule-v2", "DAILY", null, null, 5, LocalTime.MIDNIGHT, zone, date, null, false,
+					"ACTIVE", NOW));
 			var occurrence = mock(SupportPlanActivityOccurrenceEntity.class);
 			when(occurrence.id()).thenReturn(UUID.randomUUID());
 			when(occurrence.sourceActionId()).thenReturn(action.id());

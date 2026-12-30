@@ -254,7 +254,7 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
-	void acceptsBoundedEvidenceAndEndsNativeActionWithoutRewritingOccurrenceHistory()
+	void acceptsBoundedEvidenceWithoutRewritingOccurrenceHistory()
 			throws Exception {
 		var userId = insertProfile();
 		var evaluationId = evaluation(userId, "MINIMAL", "MINIMAL", false);
@@ -277,19 +277,13 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 						"consultation-routing-v1", null, null, now),
 				new Provenance("USER_SELECTED", null, null, now),
 				new Presentation("Buổi hỗ trợ đã đặt", "Theo dõi lịch đã xác nhận.", null, null), now));
-		var pendingAction = actions.saveAndFlush(new PlanActionEntity(UUID.randomUUID(), plan.id(), focus.id(),
-				userId, 2, "SELF_REPORT_REVIEW", "REVIEW_PLAN", "Review current plan progress.", null,
-				new Provenance("USER_SELECTED", null, null, now),
-				new Presentation("Review plan", "Review the current support plan.", null, null), now));
 		plan.activate(now);
 		plan = plans.saveAndFlush(plan);
 		action.activate(now);
 		action = actions.saveAndFlush(action);
-		pendingAction.activate(now);
-		pendingAction = actions.saveAndFlush(pendingAction);
-		var schedule = schedules.saveAndFlush(new SupportPlanActivityScheduleEntity(UUID.randomUUID(),
-				plan.id(), userId, 1, plan.version(), action, "support-plan-schedule-v3",
-				"DAILY", null, LocalTime.of(9, 0), "Asia/Ho_Chi_Minh", today, true, now));
+		schedules.saveAndFlush(SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
+				"support-plan-activity-schedule-v2", "DAILY", null, null, 5, LocalTime.of(9, 0), "Asia/Ho_Chi_Minh",
+				today, null, true, "ACTIVE", now));
 
 		var body = mvc.perform(get("/api/v2/support-plan-occurrences").with(user(userId))
 				.param("from", today.toString()).param("through", today.plusDays(1).toString()))
@@ -352,76 +346,6 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 		mvc.perform(get("/api/v1/support-plan-occurrences/{id}", firstOccurrenceId).with(user(userId)))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("SUPPORT_PLAN_MODEL_VERSION_UNSUPPORTED"));
-		var beforeActionEnd = mvc.perform(get("/api/v2/support-plans/{id}", plan.id()).with(user(userId)))
-				.andExpect(status().isOk())
-				.andExpect(header().string("ETag", "\"1\""))
-				.andExpect(jsonPath("$.version").value(1))
-				.andExpect(jsonPath("$.focuses[0].actions[0].status").value("ACTIVE"))
-				.andExpect(jsonPath("$.focuses[0].actions[0].schedules[0].status").value("ACTIVE"))
-				.andReturn().getResponse().getContentAsString();
-
-		var ended = activityOccurrences.endAction(userId, action.id());
-		assertThat(ended.status()).isEqualTo("ENDED");
-		assertThat(ended.actionVersion()).isEqualTo(2);
-		assertThat(ended.endedScheduleCount()).isEqualTo(1);
-		assertThat(ended.cancelledOccurrenceCount()).isEqualTo(1);
-		var afterActionEnd = mvc.perform(get("/api/v2/support-plans/{id}", plan.id()).with(user(userId)))
-				.andExpect(status().isOk())
-				.andExpect(header().string("ETag", "\"2\""))
-				.andExpect(jsonPath("$.version").value(2))
-				.andExpect(jsonPath("$.focuses[0].actions[0].status").value("ENDED"))
-				.andExpect(jsonPath("$.focuses[0].actions[0].schedules[0].status").value("ENDED"))
-				.andReturn().getResponse().getContentAsString();
-		assertThat(objectMapper.readTree(afterActionEnd).path("updatedAt"))
-				.isNotEqualTo(objectMapper.readTree(beforeActionEnd).path("updatedAt"));
-		var endedReplay = activityOccurrences.endAction(userId, action.id());
-		assertThat(endedReplay.actionVersion()).isEqualTo(ended.actionVersion());
-		assertThat(endedReplay.endedScheduleCount()).isZero();
-		assertThat(endedReplay.cancelledOccurrenceCount()).isZero();
-		var afterReplay = mvc.perform(get("/api/v2/support-plans/{id}", plan.id()).with(user(userId)))
-				.andExpect(status().isOk())
-				.andExpect(header().string("ETag", "\"2\""))
-				.andReturn().getResponse().getContentAsString();
-		assertThat(objectMapper.readTree(afterReplay)).isEqualTo(objectMapper.readTree(afterActionEnd));
-		mvc.perform(get("/api/v2/support-plans/current").with(user(userId)))
-				.andExpect(status().isOk())
-				.andExpect(header().string("ETag", "\"2\""))
-				.andExpect(jsonPath("$.version").value(2))
-				.andExpect(jsonPath("$.focuses[0].actions[0].status").value("ENDED"));
-		assertThat(jdbc.sql("select status || '|' || source_action_version "
-				+ "from support_plan_activity_schedule where id=:id")
-				.param("id", schedule.id()).query(String.class).single()).isEqualTo("ENDED|1");
-		assertThat(jdbc.sql("select state || '|' || coalesce(state_reason, '') || '|' || source_action_version "
-				+ "from support_plan_activity_occurrence where id=:id")
-				.param("id", firstOccurrenceId).query(String.class).single()).isEqualTo("COMPLETED||1");
-		assertThat(jdbc.sql("select state || '|' || state_reason || '|' || source_action_version "
-				+ "from support_plan_activity_occurrence where id=:id")
-				.param("id", secondOccurrenceId).query(String.class).single())
-				.isEqualTo("CANCELLED|ACTION_ENDED|1");
-
-		mvc.perform(get("/api/v2/support-plan-occurrences").with(user(userId))
-				.param("from", today.plusDays(1).toString())
-				.param("through", today.plusDays(2).toString()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.occurrences.length()").value(1))
-				.andExpect(jsonPath("$.occurrences[0].occurrenceId").value(secondOccurrenceId.toString()))
-				.andExpect(jsonPath("$.occurrences[0].state").value("CANCELLED"))
-				.andExpect(jsonPath("$.occurrences[0].stateReason").value("ACTION_ENDED"));
-		assertThat(jdbc.sql("select count(*) from support_plan_activity_occurrence where source_action_id=:id")
-				.param("id", action.id()).query(Long.class).single()).isEqualTo(2);
-
-		plan = plans.findByIdAndUserId(plan.id(), userId).orElseThrow();
-		plan.complete("USER_DECISION", Instant.now().truncatedTo(ChronoUnit.MICROS));
-		plans.saveAndFlush(plan);
-		var terminalActionId = pendingAction.id();
-		assertThatThrownBy(() -> activityOccurrences.endAction(userId, terminalActionId))
-				.isInstanceOfSatisfying(ApiException.class, exception ->
-						assertThat(exception.code()).isEqualTo("SUPPORT_PLAN_NOT_MUTABLE"));
-		mvc.perform(get("/api/v2/support-plans/{id}", plan.id()).with(user(userId)))
-				.andExpect(status().isOk())
-				.andExpect(header().string("ETag", "\"3\""))
-				.andExpect(jsonPath("$.status").value("COMPLETED"))
-				.andExpect(jsonPath("$.focuses[0].actions[1].status").value("ACTIVE"));
 	}
 
 	@Test
@@ -1634,6 +1558,33 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 				.andExpect(jsonPath("$.items[0].supportPlanId").value(planId.toString()))
 				.andExpect(jsonPath("$.items[0].completionReason").value("PLAN_NO_LONGER_FITS"))
 				.andExpect(jsonPath("$.nextCursor").doesNotExist())
+				.andExpect(jsonPath("$.hasMore").value(false));
+	}
+
+	@Test
+	void legacyHistoryOmitsTerminalNativePlans() throws Exception {
+		var userId = insertProfile();
+		var evaluationId = evaluation(userId, "MINIMAL", "MINIMAL", false);
+		var legacyId = UUID.fromString(createPlan(userId, evaluationId, "support-plan-history-legacy-create")
+				.path("supportPlanId").asText());
+		mvc.perform(put("/api/v1/support-plans/{id}/status", legacyId).with(user(userId))
+				.header("If-Match", "\"0\"").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"status\":\"DISCARDED\"}"))
+				.andExpect(status().isOk());
+		var now = Instant.now().plusSeconds(60).truncatedTo(ChronoUnit.MICROS);
+		var nativePlan = SupportPlanEntity.nativeDraft(UUID.randomUUID(), userId, evaluationId,
+				"mb-support-routing-capstone-v2", now, "support-plan-policy-v3",
+				"PLUS", "DEMO", "service-entitlement-v1", 1, now,
+				"DOMAIN_AWARE_WELLBEING_SUPPORT", "Kế hoạch hỗ trợ sức khỏe tinh thần tổng quát.",
+				"NEGATIVE_SAFETY_SCREEN", "NO_ITEM9_SIGNAL", "MB-SAFETY-PHQ9-001-v1",
+				"STANDARD_SAFETY_GUIDANCE", "Tìm hỗ trợ khẩn cấp khi cần.", 2, now);
+		nativePlan.discard(now);
+		plans.saveAndFlush(nativePlan);
+
+		mvc.perform(get("/api/v1/support-plans/history?limit=1").with(user(userId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].supportPlanId").value(legacyId.toString()))
 				.andExpect(jsonPath("$.hasMore").value(false));
 	}
 

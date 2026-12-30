@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.mentalbridge.care.configuration.SupportGuidePhrasingClientProperties;
 import com.mentalbridge.care.supportguide.SupportGuidePhrasingClient.PhrasingResponse;
@@ -37,6 +39,16 @@ class SupportGuidePhrasingClientTests {
 		assertThat(result.text()).isEqualTo("Diễn giải rõ ràng hơn.");
 		assertThat(authorization[0]).isEqualTo("Bearer user-token");
 		assertThat(correlation[0]).isEqualTo(CORRELATION_ID.toString());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "DETERMINISTIC_FAKE", "GEMINI", "OPENAI", "BEDROCK" })
+	void acceptsEveryContractProvider(String provider) {
+		var client = client((auth, correlationId, request) -> new PhrasingResponse("Diễn giải rõ ràng hơn.",
+				provider, "approved-model", "support-guide-phrasing-v1", 1));
+
+		assertThat(client.phrase("Nội dung đã duyệt.", "user-token", CORRELATION_ID).status())
+				.isEqualTo("STANDARD");
 	}
 
 	@Test

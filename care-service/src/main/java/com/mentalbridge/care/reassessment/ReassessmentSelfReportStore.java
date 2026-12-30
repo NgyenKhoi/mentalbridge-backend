@@ -67,14 +67,6 @@ class ReassessmentSelfReportStore {
 	@Transactional
 	StoredSelfReport persist(UUID id, UUID userId, String idempotencyKey, String requestHash,
 			ReassessmentSummaryView.Period period, String currentExperience, String helpfulContext,
-			String difficultContext, Instant now) {
-		return persist(id, userId, idempotencyKey, requestHash, period, currentExperience, helpfulContext, difficultContext,
-				null, now);
-	}
-
-	@Transactional
-	StoredSelfReport persist(UUID id, UUID userId, String idempotencyKey, String requestHash,
-			ReassessmentSummaryView.Period period, String currentExperience, String helpfulContext,
 			String difficultContext, Checklist checklist, Instant now) {
 		lockOwner(userId);
 		int inserted = jdbc.sql("""
@@ -93,12 +85,6 @@ class ReassessmentSelfReportStore {
 				.param("codes", codes(checklist), java.sql.Types.ARRAY).update();
 		if (inserted == 1) return find(userId, id).orElseThrow();
 		return findByRequest(userId, idempotencyKey).orElseThrow();
-	}
-
-	@Transactional
-	Optional<StoredSelfReport> replace(UUID userId, UUID id, long expectedVersion, String currentExperience,
-			String helpfulContext, String difficultContext, Instant now) {
-		return replace(userId, id, expectedVersion, currentExperience, helpfulContext, difficultContext, null, now);
 	}
 
 	@Transactional

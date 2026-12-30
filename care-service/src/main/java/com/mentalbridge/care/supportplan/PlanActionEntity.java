@@ -127,8 +127,6 @@ class PlanActionEntity {
 		return "ACTIVE".equals(status) || "ENDED".equals(status) && endedAt != null && now.isBefore(endedAt);
 	}
 
-	void end(Instant now) { end(now, now); }
-
 	void end(Instant effectiveAt, Instant changedAt) {
 		this.status = "ENDED";
 		this.endedAt = effectiveAt;

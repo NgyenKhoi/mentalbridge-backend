@@ -18,7 +18,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 public class SupportGuidePhrasingClient {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(SupportGuidePhrasingClient.class);
-	private static final Set<String> PROVIDERS = Set.of("DETERMINISTIC_FAKE", "GEMINI", "OPENAI");
+	private static final Set<String> PROVIDERS = Set.of("DETERMINISTIC_FAKE", "GEMINI", "OPENAI", "BEDROCK");
 
 	private final JournalSupportGuidePhrasingHttpClient httpClient;
 	private final CircuitBreaker circuitBreaker;
