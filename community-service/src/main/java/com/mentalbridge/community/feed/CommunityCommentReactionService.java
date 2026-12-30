@@ -26,7 +26,7 @@ class CommunityCommentReactionService {
     @Transactional
     View put(UUID subject, UUID commentId, CommunityPostReactionEntity.Reaction reaction) {
         var now = Instant.now();
-        profiles.createIfAbsent(UUID.randomUUID(), subject, "Thành viên", now);
+        profiles.createIfAbsent(UUID.randomUUID(), subject, CommunityProfileService.DEFAULT_DISPLAY_NAME, now);
         var profile = profiles.findByAccountSubjectForUpdate(subject).filter(p -> p.status() == CommunityProfileEntity.Status.ACTIVE)
                 .orElseThrow(CommunityApiException::communityAccessUnavailable);
         var comment = target(commentId, profile.id());

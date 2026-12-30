@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.community.feed.CommunityPostRequests.WritePostRequest;
@@ -99,6 +100,17 @@ public class CommunityPostService {
 		}
 		post.delete(now);
 		posts.flush();
+	}
+
+	// comment_count counts ACTIVE comments; moderation calls this after it changes a comment's state.
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void moderatedCommentStateChanged(UUID commentId, String priorState, String nextState, Instant now) {
+		if (priorState.equals("ACTIVE") && !nextState.equals("ACTIVE")) {
+			posts.decrementCommentCountOfComment(commentId, now);
+		}
+		else if (!priorState.equals("ACTIVE") && nextState.equals("ACTIVE")) {
+			posts.incrementCommentCountOfComment(commentId, now);
+		}
 	}
 
 	private CommunityPostEntity owned(UUID postId, UUID subject) {
