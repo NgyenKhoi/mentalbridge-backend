@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-@FeignClient(name = "care-service", contextId = "careSupportEvaluationClient")
+@FeignClient(name = "care-service", contextId = "careSupportEvaluationClient",
+		url = "${mentalbridge.consultation.care-support-evaluation.base-url:}")
 interface CareSupportEvaluationClient {
 
 	@GetMapping("/api/v2/support-evaluations/{supportEvaluationId}")
