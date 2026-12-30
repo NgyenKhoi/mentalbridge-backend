@@ -15,14 +15,14 @@ import {
   BENCHMARK_RUBRIC_VERSION,
   type BenchmarkAggregate,
 } from "./benchmark.js";
-import {
-  BenchmarkAdministrationService,
-  ConfiguredBenchmarkAdministrationExecutor,
-  type BenchmarkAdministrationExecutor,
-  type BenchmarkAdministrationStore,
-  type GovernedBenchmarkRun,
-  type GovernedDataset,
-} from "./benchmark-administration.js";
+import { BenchmarkAdministrationService } from "./benchmark-administration.service.js";
+import { ConfiguredBenchmarkAdministrationExecutor } from "./benchmark-administration.executor.js";
+import type {
+  BenchmarkAdministrationExecutor,
+  BenchmarkAdministrationStore,
+  GovernedBenchmarkRun,
+  GovernedDataset,
+} from "./benchmark-administration.types.js";
 
 const cases = [
   {

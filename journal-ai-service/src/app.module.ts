@@ -70,10 +70,8 @@ import {
   registerConsultationBriefDraftModule,
   type ConsultationBriefDraftDependencies,
 } from "./consultation-brief-draft/consultation-brief-draft.js";
-import {
-  registerBenchmarkAdministrationModule,
-  type BenchmarkAdministrationDependencies,
-} from "./benchmarks/benchmark-administration.js";
+import { registerBenchmarkAdministrationModule } from "./benchmarks/benchmark-administration.module.js";
+import type { BenchmarkAdministrationDependencies } from "./benchmarks/benchmark-administration.types.js";
 
 export interface ApplicationDependencies {
   readonly readinessProbe?: ReadinessProbe;
