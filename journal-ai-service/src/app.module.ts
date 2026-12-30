@@ -25,7 +25,7 @@ import {
 } from "./observability/tokens.js";
 import { IdentityJwtVerifier } from "./security/identity-jwt-verifier.js";
 import { JwtAuthenticationGuard } from "./security/jwt-authentication.guard.js";
-import { registerJournalModule } from "./journals/journal.js";
+import { registerJournalModule } from "./journals/journal.module.js";
 import {
   registerAnalysisModule,
   type AnalysisDependencies,

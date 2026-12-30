@@ -92,7 +92,7 @@ import {
   type ConsentClient,
 } from "../analysis/analysis.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
-import type { Entry, Revision } from "../journals/journal.js";
+import type { Entry, Revision } from "../journals/journal.types.js";
 import {
   ConsultationEntitlementClient,
   type AiProviderId,

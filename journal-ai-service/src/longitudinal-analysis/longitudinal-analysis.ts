@@ -32,7 +32,7 @@ import {
   type ConsentDecision,
 } from "../analysis/analysis.js";
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
-import type { Entry, Revision } from "../journals/journal.js";
+import type { Entry, Revision } from "../journals/journal.types.js";
 import {
   RoutedLongitudinalProvider,
   type LongitudinalProvider,
