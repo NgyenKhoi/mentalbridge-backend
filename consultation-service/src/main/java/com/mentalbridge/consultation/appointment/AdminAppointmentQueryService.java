@@ -5,6 +5,8 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
@@ -121,6 +123,32 @@ public class AdminAppointmentQueryService {
 		}
 	}
 
+	public ProductJourneyCounts productJourney(Instant start, Instant end) {
+		return jdbc.sql("""
+				select count(*) as requested,
+				       count(*) filter (where exists (
+				         select 1 from appointment_status_history history
+				         where history.appointment_id = appointment.id
+				           and history.to_status = 'CONFIRMED'
+				           and history.changed_at >= appointment.requested_at
+				           and history.changed_at < :to
+				       )) as confirmed,
+				       count(*) filter (where exists (
+				         select 1 from appointment_status_history history
+				         where history.appointment_id = appointment.id
+				           and history.to_status = 'COMPLETED'
+				           and history.changed_at >= appointment.requested_at
+				           and history.changed_at < :to
+				       )) as completed
+				from appointment
+				where requested_at >= :from and requested_at < :to
+				""").param("from", database(start)).param("to", database(end))
+				.query((result, row) -> new ProductJourneyCounts(result.getLong("requested"), result.getLong("confirmed"),
+						result.getLong("completed"))).single();
+	}
+
+	private OffsetDateTime database(Instant value) { return OffsetDateTime.ofInstant(value, ZoneOffset.UTC); }
+
 	private Instant instant(Timestamp value) {
 		return value == null ? null : value.toInstant();
 	}
@@ -131,4 +159,6 @@ public class AdminAppointmentQueryService {
 
 	private record Cursor(Instant scheduledStartAt, UUID appointmentId) {
 	}
+
+	public record ProductJourneyCounts(long requested, long confirmed, long completed) { }
 }
