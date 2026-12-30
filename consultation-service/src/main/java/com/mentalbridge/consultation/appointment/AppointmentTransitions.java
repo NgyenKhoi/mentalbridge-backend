@@ -79,7 +79,7 @@ public class AppointmentTransitions {
 	}
 
 	void startChatSession(UUID id, Instant now) {
-		jdbc.sql("""
+		var started = jdbc.sql("""
 				update appointment set status='IN_PROGRESS', updated_at=:now, version=version+1
 				where id=:id and status='CONFIRMED'
 				""").param("now", database(now)).param("id", id).update();
@@ -91,10 +91,11 @@ public class AppointmentTransitions {
 				on conflict (appointment_id, idempotency_key) where idempotency_key is not null do nothing
 				""").param("eventId", UUID.randomUUID()).param("id", id)
 				.param("key", "session-start:" + id).param("now", database(now)).update();
+		if (started == 1) outbox.record(id, UUID.randomUUID(), now);
 	}
 
 	void endChatSession(UUID id, String fromStatus, String policyVersion, Instant now) {
-		jdbc.sql("""
+		var ended = jdbc.sql("""
 				update appointment set status='SESSION_ENDED', session_policy_version=:policy,
 				       session_ended_at=:now, updated_at=:now, version=version+1
 				where id=:id and status in ('CONFIRMED', 'IN_PROGRESS')
@@ -109,11 +110,12 @@ public class AppointmentTransitions {
 				""").param("eventId", UUID.randomUUID()).param("id", id)
 				.param("fromStatus", fromStatus).param("key", "session-ended:" + id)
 				.param("now", database(now)).update();
+		if (ended == 1) outbox.record(id, UUID.randomUUID(), now);
 	}
 
 	void settleChatSession(UUID id, boolean completed, String outcome, String reason, Instant now) {
 		var completionFact = completed ? UUID.randomUUID() : null;
-		jdbc.sql("""
+		var settled = jdbc.sql("""
 				update appointment set status=:status, session_outcome=:outcome,
 				       session_outcome_reason=:reason, session_settled_at=:now,
 				       completion_fact_id=:completionFact, updated_at=:now, version=version+1
@@ -131,6 +133,7 @@ public class AppointmentTransitions {
 					on conflict (appointment_id, idempotency_key) where idempotency_key is not null do nothing
 					""").param("eventId", UUID.randomUUID()).param("id", id)
 					.param("key", "session-completed:" + id).param("now", database(now)).update();
+			if (settled == 1) outbox.record(id, UUID.randomUUID(), now);
 		}
 	}
 
