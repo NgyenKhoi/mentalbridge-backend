@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { BadRequestException, UnauthorizedException } from "@nestjs/common";
 
-import type { ConsentClient } from "../analysis/analysis.js";
+import type { ConsentClient } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import {
   ProviderFailure,

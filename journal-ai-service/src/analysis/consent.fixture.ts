@@ -4,7 +4,7 @@ import type {
   AiConsentAuthorizations,
   ConsentClient,
   ConsentDecision,
-} from "./analysis.js";
+} from "./ai-consent.js";
 
 const granted: ConsentDecision = { authorized: true, reason: "GRANTED" };
 

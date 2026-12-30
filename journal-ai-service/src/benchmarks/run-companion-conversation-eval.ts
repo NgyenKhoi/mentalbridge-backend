@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import { loadConfiguration } from "../configuration/configuration.js";
-import {
-  companionMaxOutputTokens,
-  RoutedChatProvider,
-  type ChatProvider,
-  type ChatRoute,
-} from "../companion-chat/companion-chat.js";
+import { companionMaxOutputTokens } from "../llm-providers/bedrock-request-limits.js";
+import { RoutedChatProvider } from "../companion-chat/companion-chat.provider.js";
+import type {
+  ChatProvider,
+  ChatRoute,
+} from "../companion-chat/companion-chat.types.js";
 import {
   COMPANION_GUIDANCE_V2_VERSION,
   COMPANION_MAM_TEXT_V3_VERSION,

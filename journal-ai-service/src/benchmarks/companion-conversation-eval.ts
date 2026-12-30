@@ -3,7 +3,7 @@ import { z } from "zod";
 import type {
   ChatProvider,
   ChatRoute,
-} from "../companion-chat/companion-chat.js";
+} from "../companion-chat/companion-chat.types.js";
 import {
   resolveSuggestion,
   SUGGESTION_DESTINATIONS,

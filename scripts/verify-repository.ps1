@@ -20,6 +20,20 @@ function Has-Changed([string[]]$ChangedFiles, [string]$Pattern) {
     return $null -ne ($ChangedFiles | Where-Object { $_ -match $Pattern } | Select-Object -First 1)
 }
 
+# A controller split only adds and deletes whole files and carries every annotation line over unchanged,
+# so the API surface it exposes cannot have changed.
+function Test-ControllerMoveOnly([string]$ComparisonBase, [string]$Service) {
+    $controllers = @(& git diff --name-status --no-renames "$ComparisonBase...HEAD" -- $Service |
+        Where-Object { $_ -match '(Controller\.java|controller\.ts)$' })
+    if ($controllers.Count -eq 0 -or @($controllers | Where-Object { $_ -notmatch '^[AD]\s' }).Count -gt 0) {
+        return $false
+    }
+    $lines = @(& git diff --unified=0 --no-renames "$ComparisonBase...HEAD" -- "$Service/src")
+    $added = @($lines | Where-Object { $_ -match '^\+\s*@' } | ForEach-Object { $_.Substring(1).Trim() } | Sort-Object)
+    $removed = @($lines | Where-Object { $_ -match '^-\s*@' } | ForEach-Object { $_.Substring(1).Trim() } | Sort-Object)
+    return $added.Count -gt 0 -and (($added -join "`n") -ceq ($removed -join "`n"))
+}
+
 function Has-MaterialMigrationChange(
     [string]$ComparisonBase,
     [string[]]$MigrationFiles,
@@ -268,7 +282,7 @@ try {
             $service = $entry.Key
             $controllerChanged = Has-Changed $changedFiles "^$([regex]::Escape($service))/.+(Controller\.java|controller\.ts)$"
             $contractChanged = @($entry.Value | Where-Object { $changedFiles -contains $_ }).Count -gt 0
-            if ($controllerChanged -and -not $contractChanged) {
+            if ($controllerChanged -and -not $contractChanged -and -not (Test-ControllerMoveOnly $BaseSha $service)) {
                 Add-Failure "$service controller changed without its canonical OpenAPI contract"
             }
             if ($controllerChanged -and -not (Has-Changed $changedFiles "^$([regex]::Escape($service))/.*(src/test/|\.test\.ts$|\.spec\.ts$|/__tests__/)") ) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { providerOutputSchemaV2 } from "./companion-chat.js";
+import { providerOutputSchemaV2 } from "./companion-chat.provider-output.js";
 import {
   SUGGESTION_DESTINATIONS,
   resolveSuggestion,

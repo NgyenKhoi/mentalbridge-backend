@@ -666,7 +666,7 @@ for (const response of Object.values(snapshotOperation.responses)) {
   assert.equal(response.headers["Cache-Control"].schema.const, "no-store");
 }
 const { parseAiConsentAuthorizations, ConsentUnavailableError } =
-  await tsImport("../src/analysis/analysis.ts", import.meta.url);
+  await tsImport("../src/analysis/ai-consent.ts", import.meta.url);
 const snapshotExamples =
   snapshotOperation.responses["200"].content["application/json"].examples;
 assert.deepEqual(Object.keys(snapshotExamples), [

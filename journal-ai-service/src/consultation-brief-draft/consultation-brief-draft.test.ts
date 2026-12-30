@@ -12,7 +12,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 
-import type { ConsentClient } from "../analysis/analysis.js";
+import type { ConsentClient } from "../analysis/ai-consent.js";
 import type { ConsultationBriefDraftProvider } from "../llm-providers/llm-providers.js";
 import type {
   ConsultationBriefDraftModelRouter,

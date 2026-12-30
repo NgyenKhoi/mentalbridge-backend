@@ -4,7 +4,7 @@ import type {
   ChatMessage,
   ContextKind,
   ConversationContextSources,
-} from "./companion-chat.js";
+} from "./companion-chat.types.js";
 import {
   conversationMemory,
   MAM_HISTORY_LIMITS,

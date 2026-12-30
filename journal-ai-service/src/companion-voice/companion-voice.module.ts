@@ -22,11 +22,11 @@ import {
 } from "./voice-media-provider.js";
 import { MongoVoiceMediaStore } from "./voice-media-store.js";
 import { VoiceSessionsService } from "./voice-sessions.js";
-import {
-  ChatCrypto,
-  type ChatProvider,
-  type Conversation,
-} from "../companion-chat/companion-chat.js";
+import { ChatCrypto } from "../companion-chat/companion-chat.crypto.js";
+import type {
+  ChatProvider,
+  Conversation,
+} from "../companion-chat/companion-chat.types.js";
 import { VoiceContextHandoffs } from "./voice-context-handoff.js";
 import { createVoiceProvider } from "./voice-provider.js";
 import { VoiceTurnService, type VoiceTurnMetric } from "./voice-turn.js";

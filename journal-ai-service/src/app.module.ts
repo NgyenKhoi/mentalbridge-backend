@@ -25,27 +25,19 @@ import {
 } from "./observability/tokens.js";
 import { IdentityJwtVerifier } from "./security/identity-jwt-verifier.js";
 import { JwtAuthenticationGuard } from "./security/jwt-authentication.guard.js";
-import { registerJournalModule } from "./journals/journal.js";
-import {
-  registerAnalysisModule,
-  type AnalysisDependencies,
-} from "./analysis/analysis.js";
-import {
-  registerEmotionCheckInModule,
-  type EmotionCheckInDependencies,
-} from "./emotion-check-ins/emotion-check-in.js";
+import { registerJournalModule } from "./journals/journal.module.js";
+import { registerAnalysisModule } from "./analysis/analysis.module.js";
+import type { AnalysisDependencies } from "./analysis/analysis.types.js";
+import { registerEmotionCheckInModule } from "./emotion-check-ins/emotion-check-in.module.js";
+import type { EmotionCheckInDependencies } from "./emotion-check-ins/emotion-check-in.types.js";
 import {
   registerCompanionStateModule,
   type CompanionStateDependencies,
 } from "./companion-state/companion-state.js";
-import {
-  registerLongitudinalAnalysisModule,
-  type LongitudinalAnalysisDependencies,
-} from "./longitudinal-analysis/longitudinal-analysis.js";
-import {
-  registerCompanionChatModule,
-  type CompanionChatDependencies,
-} from "./companion-chat/companion-chat.js";
+import { registerLongitudinalAnalysisModule } from "./longitudinal-analysis/longitudinal-analysis.module.js";
+import type { LongitudinalAnalysisDependencies } from "./longitudinal-analysis/longitudinal-analysis.types.js";
+import { registerCompanionChatModule } from "./companion-chat/companion-chat.module.js";
+import type { CompanionChatDependencies } from "./companion-chat/companion-chat.types.js";
 import {
   registerCompanionVoiceModule,
   type CompanionVoiceDependencies,
@@ -70,10 +62,8 @@ import {
   registerConsultationBriefDraftModule,
   type ConsultationBriefDraftDependencies,
 } from "./consultation-brief-draft/consultation-brief-draft.js";
-import {
-  registerBenchmarkAdministrationModule,
-  type BenchmarkAdministrationDependencies,
-} from "./benchmarks/benchmark-administration.js";
+import { registerBenchmarkAdministrationModule } from "./benchmarks/benchmark-administration.module.js";
+import type { BenchmarkAdministrationDependencies } from "./benchmarks/benchmark-administration.types.js";
 
 export interface ApplicationDependencies {
   readonly readinessProbe?: ReadinessProbe;

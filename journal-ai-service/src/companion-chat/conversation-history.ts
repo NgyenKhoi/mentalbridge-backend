@@ -2,7 +2,7 @@ import type {
   ChatMessage,
   ContextKind,
   ConversationContextSources,
-} from "./companion-chat.js";
+} from "./companion-chat.types.js";
 
 export interface HistoryTurn {
   role: "USER" | "ASSISTANT";

@@ -3,14 +3,14 @@ import test from "node:test";
 import { NotFoundException } from "@nestjs/common";
 
 import type { ServiceConfiguration } from "../configuration/configuration.js";
-import {
-  JournalEncryption,
-  JournalService,
-  type Entry,
-  type JournalStore,
-  type MutationCommand,
-  type Revision,
-} from "./journal.js";
+import { JournalEncryption } from "./journal.encryption.js";
+import { JournalService } from "./journal.service.js";
+import type {
+  Entry,
+  JournalStore,
+  MutationCommand,
+  Revision,
+} from "./journal.types.js";
 
 // MB-1541 (MB-148 UTCID02): a non-owner can neither revise nor delete an entry.
 class OwnerScopedStore implements JournalStore {

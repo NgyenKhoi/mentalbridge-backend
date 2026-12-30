@@ -13,8 +13,8 @@ import {
   aiConsentAuthorizationsFixture,
   contextConsentClient,
 } from "./analysis/consent.fixture.js";
-import type { BenchmarkAdministrationStore } from "./benchmarks/benchmark-administration.js";
-import type { ChatRepository } from "./companion-chat/companion-chat.js";
+import type { BenchmarkAdministrationStore } from "./benchmarks/benchmark-administration.types.js";
+import type { ChatRepository } from "./companion-chat/companion-chat.types.js";
 import {
   loadConfiguration,
   type ServiceConfiguration,

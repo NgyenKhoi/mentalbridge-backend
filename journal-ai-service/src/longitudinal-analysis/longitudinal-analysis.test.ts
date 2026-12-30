@@ -13,7 +13,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 
-import type { ConsentClient, ConsentDecision } from "../analysis/analysis.js";
+import type { ConsentClient, ConsentDecision } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import {
   ProviderFailure,
@@ -26,17 +26,17 @@ import type {
   LongitudinalAnalysisRoute,
   LongitudinalModelRouter,
 } from "../model-routing/model-routing.js";
-import {
-  LongitudinalAnalysisService,
-  LongitudinalAnalysisWorker,
-  MongoLongitudinalAnalysisRepository,
-  type LongitudinalAnalysisJob,
-  type LongitudinalAnalysisRepository,
-  type LongitudinalAnalysisResult,
-  type LongitudinalSourceLoad,
-  type LongitudinalSourceRevision,
-  type LongitudinalTerminalReason,
-} from "./longitudinal-analysis.js";
+import { LongitudinalAnalysisService } from "./longitudinal-analysis.service.js";
+import { LongitudinalAnalysisWorker } from "./longitudinal-analysis.worker.js";
+import { MongoLongitudinalAnalysisRepository } from "./longitudinal-analysis.repository.js";
+import type {
+  LongitudinalAnalysisJob,
+  LongitudinalAnalysisRepository,
+  LongitudinalAnalysisResult,
+  LongitudinalSourceLoad,
+  LongitudinalSourceRevision,
+  LongitudinalTerminalReason,
+} from "./longitudinal-analysis.types.js";
 import {
   LONGITUDINAL_PROMPT_VERSION,
   longitudinalPrompt,

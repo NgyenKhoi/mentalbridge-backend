@@ -12,12 +12,14 @@ import {
 } from "../llm-providers/voice-diagnostics.js";
 import {
   RoutedChatProvider,
+  selectCompanionProviderRoute,
+} from "../companion-chat/companion-chat.provider.js";
+import {
   providerOutputJsonSchema,
   voiceProviderOutputJsonSchema,
-  selectCompanionProviderRoute,
   validatedAssistantMessage,
-  type ChatRoute,
-} from "../companion-chat/companion-chat.js";
+} from "../companion-chat/companion-chat.provider-output.js";
+import type { ChatRoute } from "../companion-chat/companion-chat.types.js";
 import { loadConfiguration } from "../configuration/configuration.js";
 
 const configuration = loadConfiguration({

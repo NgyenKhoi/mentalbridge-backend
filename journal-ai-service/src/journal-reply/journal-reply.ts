@@ -18,17 +18,14 @@ import { z } from "zod";
 
 import {
   assertAiContextProcessingConsent,
-  CareConsentClient,
   type ConsentClient,
-} from "../analysis/analysis.js";
-import { selectCompanionProviderRoute } from "../companion-chat/companion-chat.js";
+} from "../analysis/ai-consent.js";
+import { CareConsentClient } from "../analysis/care-consent.client.js";
+import { selectCompanionProviderRoute } from "../companion-chat/companion-chat.provider.js";
 import { crisisCue } from "../companion-chat/companion-response-mode.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
-import {
-  JournalEncryption,
-  type Entry,
-  type JournalMood,
-} from "../journals/journal.js";
+import { JournalEncryption } from "../journals/journal.encryption.js";
+import type { Entry, JournalMood } from "../journals/journal.types.js";
 import {
   ProviderFailure,
   RoutedJournalReplyProvider,

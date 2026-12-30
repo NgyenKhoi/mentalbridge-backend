@@ -10,15 +10,15 @@ import request from "supertest";
 
 import { createApplication } from "../application.js";
 import { aiConsentAuthorizationsFixture } from "../analysis/consent.fixture.js";
-import { ConsentUnavailableError } from "../analysis/analysis.js";
-import {
-  ChatCrypto,
-  MongoChatRepository,
-  type ChatCommand,
-  type ChatProvider,
-  type Conversation,
-  type SendResult,
-} from "./companion-chat.js";
+import { ConsentUnavailableError } from "../analysis/ai-consent.js";
+import { ChatCrypto } from "./companion-chat.crypto.js";
+import { MongoChatRepository } from "./companion-chat.repository.js";
+import type {
+  ChatCommand,
+  ChatProvider,
+  Conversation,
+  SendResult,
+} from "./companion-chat.types.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { ServicePlan } from "../model-routing/model-routing.js";
 

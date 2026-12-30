@@ -9,7 +9,7 @@ import request from "supertest";
 
 import { createApplication } from "../application.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
-import { MongoJournalStore } from "./journal.js";
+import { MongoJournalStore } from "./journal.repository.js";
 
 const require = createRequire(import.meta.url);
 const baseline =

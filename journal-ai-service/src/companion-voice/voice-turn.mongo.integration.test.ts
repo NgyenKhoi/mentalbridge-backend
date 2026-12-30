@@ -18,14 +18,14 @@ import {
   loadConfiguration,
   type ServiceConfiguration,
 } from "../configuration/configuration.js";
-import {
-  ChatCrypto,
-  RoutedChatProvider,
-  type Conversation,
-  type ChatProvider,
-  type ProviderReply,
-  type ProviderSpeechUnit,
-} from "../companion-chat/companion-chat.js";
+import { ChatCrypto } from "../companion-chat/companion-chat.crypto.js";
+import { RoutedChatProvider } from "../companion-chat/companion-chat.provider.js";
+import type {
+  Conversation,
+  ChatProvider,
+  ProviderReply,
+  ProviderSpeechUnit,
+} from "../companion-chat/companion-chat.types.js";
 import { VoiceContextHandoffs } from "./voice-context-handoff.js";
 import type {
   VoiceMediaProvider,

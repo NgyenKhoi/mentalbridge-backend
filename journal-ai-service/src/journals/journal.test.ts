@@ -8,16 +8,16 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
-import {
-  JournalEncryption,
-  JournalService,
-  type Entry,
-  MongoJournalStore,
-  type JournalCursor,
-  type JournalStore,
-  type MutationCommand,
-  type Revision,
-} from "./journal.js";
+import { JournalEncryption } from "./journal.encryption.js";
+import { JournalService } from "./journal.service.js";
+import type {
+  Entry,
+  JournalCursor,
+  JournalStore,
+  MutationCommand,
+  Revision,
+} from "./journal.types.js";
+import { MongoJournalStore } from "./journal.repository.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 
 class MemoryStore implements JournalStore {

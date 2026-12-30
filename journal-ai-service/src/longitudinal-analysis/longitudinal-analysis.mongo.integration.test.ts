@@ -9,7 +9,7 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import request from "supertest";
 
 import { createApplication } from "../application.js";
-import type { ConsentClient } from "../analysis/analysis.js";
+import type { ConsentClient } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 
 const require = createRequire(import.meta.url);

@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import {
-  ChatCrypto,
-  type Conversation,
-} from "../companion-chat/companion-chat.js";
+import { ChatCrypto } from "../companion-chat/companion-chat.crypto.js";
+import type { Conversation } from "../companion-chat/companion-chat.types.js";
 import { loadConfiguration } from "../configuration/configuration.js";
 import { VoiceContextHandoffs } from "./voice-context-handoff.js";
 import type { VoiceSession } from "./voice-ledger.js";

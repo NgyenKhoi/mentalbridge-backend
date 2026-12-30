@@ -17,28 +17,34 @@ import {
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { ProviderAnalysis } from "../llm-providers/llm-providers.js";
 import type { AnalysisRoute } from "../model-routing/model-routing.js";
+import { AnalysisService } from "./analysis.service.js";
+import { AnalysisWorker } from "./analysis.worker.js";
+import { CareConsentClient } from "./care-consent.client.js";
 import {
-  AnalysisService,
-  AnalysisWorker,
-  CareConsentClient,
   ConsentUnavailableError,
-  MongoAnalysisRepository,
   parseAiConsentAuthorizations,
   assertAiProcessingConsent,
   assertAiContextProcessingConsent,
-  ProviderFailure,
-  type AnalysisJob,
-  type AnalysisRepository,
-  type AnalysisResult,
-  type AnalysisTerminalReason,
   type ConsentClient,
   type ConsentDecision,
-  type EntitlementClient,
-  type EntitlementDecision,
+} from "./ai-consent.js";
+import { MongoAnalysisRepository } from "./analysis.repository.js";
+import {
+  ProviderFailure,
   type ExactRevisionProvider,
-  type JournalSource,
-  type ModelRouter,
-} from "./analysis.js";
+} from "../llm-providers/llm-providers.js";
+import type {
+  AnalysisJob,
+  AnalysisRepository,
+  AnalysisResult,
+  AnalysisTerminalReason,
+  JournalSource,
+} from "./analysis.types.js";
+import type {
+  EntitlementClient,
+  EntitlementDecision,
+  ModelRouter,
+} from "../model-routing/model-routing.js";
 
 class MemoryRepository implements AnalysisRepository {
   readonly jobs: AnalysisJob[] = [];

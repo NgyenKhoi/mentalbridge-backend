@@ -1,4 +1,4 @@
-import type { MinimizedContext } from "./companion-chat.js";
+import type { MinimizedContext } from "./companion-chat.types.js";
 import type { HistoryTurn } from "./conversation-history.js";
 import { catalogPrompt, type CatalogItem } from "./resource-catalog.js";
 

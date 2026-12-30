@@ -14,11 +14,11 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 
+import { CareConsentClient } from "../analysis/care-consent.client.js";
 import {
-  CareConsentClient,
   assertAiContextProcessingConsent,
   type ConsentClient,
-} from "../analysis/analysis.js";
+} from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import {
   RoutedConsultationBriefDraftProvider,

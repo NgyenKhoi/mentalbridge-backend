@@ -13,11 +13,9 @@ import {
   BENCHMARK_RUBRIC_VERSION,
   BenchmarkRunner,
 } from "./benchmark.js";
-import {
-  BenchmarkAdministrationService,
-  MongoBenchmarkAdministrationStore,
-  type BenchmarkAdministrationExecutor,
-} from "./benchmark-administration.js";
+import { BenchmarkAdministrationService } from "./benchmark-administration.service.js";
+import { MongoBenchmarkAdministrationStore } from "./benchmark-administration.repository.js";
+import type { BenchmarkAdministrationExecutor } from "./benchmark-administration.types.js";
 
 const require = createRequire(import.meta.url);
 const migration = require("../../migrations/008_ai_benchmark_metadata.cjs") as {
