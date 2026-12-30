@@ -25,14 +25,17 @@ public class ChatSessionSettlementService {
 	private final SpecialistEarningService earnings;
 	private final ChatSessionCompletionPolicy policy;
 	private final Clock clock;
+	private final AppointmentTransitions transitions;
 
 	public ChatSessionSettlementService(JdbcClient jdbc, ServiceCreditService credits,
-			SpecialistEarningService earnings, ChatSessionCompletionPolicy policy, Clock clock) {
+			SpecialistEarningService earnings, ChatSessionCompletionPolicy policy, Clock clock,
+			AppointmentTransitions transitions) {
 		this.jdbc = jdbc;
 		this.credits = credits;
 		this.earnings = earnings;
 		this.policy = policy;
 		this.clock = clock;
+		this.transitions = transitions;
 	}
 
 	@Transactional(readOnly = true)
@@ -61,21 +64,7 @@ public class ChatSessionSettlementService {
 		var appointment = findForUpdate(appointmentId);
 		if (appointment == null || !List.of("CONFIRMED", "IN_PROGRESS").contains(appointment.status())
 				|| now.isBefore(appointment.end())) return;
-		jdbc.sql("""
-				update appointment set status='SESSION_ENDED', session_policy_version=:policy,
-				       session_ended_at=:now, updated_at=:now, version=version+1
-				where id=:id and status in ('CONFIRMED', 'IN_PROGRESS')
-				""").param("policy", ChatSessionCompletionPolicy.VERSION).param("now", databaseInstant(now))
-				.param("id", appointmentId).update();
-		jdbc.sql("""
-				insert into appointment_status_history (
-				    id, appointment_id, from_status, to_status, changed_by, reason, idempotency_key, changed_at
-				) values (:eventId, :id, :fromStatus, 'SESSION_ENDED', null,
-				          'SCHEDULED_WINDOW_ENDED', :key, :now)
-				on conflict (appointment_id, idempotency_key) where idempotency_key is not null do nothing
-				""").param("eventId", UUID.randomUUID()).param("id", appointmentId)
-				.param("fromStatus", appointment.status()).param("key", "session-ended:" + appointmentId)
-				.param("now", databaseInstant(now)).update();
+		transitions.endChatSession(appointmentId, appointment.status(), ChatSessionCompletionPolicy.VERSION, now);
 	}
 
 	@Transactional
@@ -118,27 +107,8 @@ public class ChatSessionSettlementService {
 		credits.transition(appointment.userId(), appointment.creditId(), appointment.id(), creditEvent,
 				"session-settle:" + appointment.id());
 		var completed = decision.outcome() == ChatSessionOutcome.COMPLETED;
-		var completionFact = completed ? UUID.randomUUID() : null;
-		jdbc.sql("""
-				update appointment set status=:status, session_outcome=:outcome,
-				       session_outcome_reason=:reason, session_settled_at=:now,
-				       completion_fact_id=:completionFact, updated_at=:now, version=version+1
-				where id=:id and status='SESSION_ENDED' and session_outcome is null
-				""").param("status", completed ? "COMPLETED" : "SESSION_ENDED")
-				.param("outcome", decision.outcome().name()).param("reason", decision.reason())
-				.param("completionFact", completionFact).param("now", databaseInstant(now))
-				.param("id", appointment.id()).update();
-		if (completed) {
-			jdbc.sql("""
-					insert into appointment_status_history (
-					    id, appointment_id, from_status, to_status, changed_by, reason, idempotency_key, changed_at
-					) values (:eventId, :id, 'SESSION_ENDED', 'COMPLETED', null,
-					          'EVIDENCE_REQUIREMENTS_MET', :key, :now)
-					on conflict (appointment_id, idempotency_key) where idempotency_key is not null do nothing
-					""").param("eventId", UUID.randomUUID()).param("id", appointment.id())
-					.param("key", "session-completed:" + appointment.id()).param("now", databaseInstant(now)).update();
-			earnings.createForCompletedAppointment(appointment.id());
-		}
+		transitions.settleChatSession(appointment.id(), completed, decision.outcome().name(), decision.reason(), now);
+		if (completed) earnings.createForCompletedAppointment(appointment.id());
 	}
 
 	private SettlementTarget findForUpdate(UUID id) {

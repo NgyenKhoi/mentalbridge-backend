@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
+import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.credits.ServiceCreditService;
 
 @Service
@@ -23,11 +24,14 @@ class PaymentSettlementService {
     private final JdbcClient jdbc;
     private final ServiceCreditService credits;
     private final CommercialAccountLock accountLock;
+    private final ServiceCreditLedger creditLedger;
 
-    PaymentSettlementService(JdbcClient jdbc, ServiceCreditService credits, CommercialAccountLock accountLock) {
+    PaymentSettlementService(JdbcClient jdbc, ServiceCreditService credits, CommercialAccountLock accountLock,
+            ServiceCreditLedger creditLedger) {
         this.jdbc = jdbc;
         this.credits = credits;
         this.accountLock = accountLock;
+        this.creditLedger = creditLedger;
     }
 
     Payment lock(UUID paymentId) {
@@ -70,11 +74,7 @@ class PaymentSettlementService {
                 """).param("now", databaseInstant(now)).param("id", payment.id()).update();
         if (changed == 0) return false;
 		if ("UPGRADE".equals(payment.purpose())) {
-			jdbc.sql("""
-					update service_credit c set state='REVOKED', updated_at=:now, version=c.version+1
-					from subscription_upgrade_credit uc join subscription_upgrade u on u.id=uc.upgrade_id
-					where u.payment_id=:paymentId and uc.credit_id=c.id and c.state='UPGRADE_HELD'
-					""").param("now", databaseInstant(now)).param("paymentId", payment.id()).update();
+			creditLedger.revokeUpgradeHeld(payment.id(), now);
 			jdbc.sql("""
 					update subscription_upgrade set status='APPLIED', applied_at=:now, updated_at=:now, version=version+1
 					where payment_id=:paymentId and status='PENDING_PAYMENT'
@@ -125,13 +125,7 @@ class PaymentSettlementService {
             default -> "PROVIDER_PAYMENT_FAILED";
         };
 		if ("UPGRADE".equals(payment.purpose())) {
-			jdbc.sql("""
-					update service_credit c set state=case when p.period_end > :now then 'AVAILABLE' else 'EXPIRED' end,
-					 updated_at=:now, version=c.version+1
-					from service_credit_period p, subscription_upgrade_credit uc, subscription_upgrade u
-					where c.period_id=p.id and u.id=uc.upgrade_id and uc.credit_id=c.id
-					 and u.payment_id=:paymentId and c.state='UPGRADE_HELD'
-					""").param("now", databaseInstant(now)).param("paymentId", payment.id()).update();
+			creditLedger.releaseUpgradeHeld(payment.id(), now);
 			jdbc.sql("""
 					update subscription_upgrade set status=:status, updated_at=:now, version=version+1
 					where payment_id=:paymentId and status='PENDING_PAYMENT'

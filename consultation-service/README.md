@@ -1,5 +1,24 @@
 # Consultation Service
 
+## Persistence
+
+The core commercial tables (appointment, billing and payment, service credits,
+earnings and payouts, disputes, summaries, ratings) use `JdbcClient` inside
+feature-local persistence classes rather than Spring Data JPA. This is the
+concrete persistence coordinator that `docs/agent-guides/service-structure.md`
+allows for deliberate locking: these paths depend on row-count-checked
+conditional updates (`update ... where state=... and version=...`), ordered
+`select ... for update`, `on conflict do nothing` idempotency and
+`for update skip locked` outbox relays, which JPA dirty checking would not keep.
+
+- Controllers validate transport and call one service; they hold no SQL.
+- A state transition has one owner per feature (for example appointment status
+  changes, credit ledger changes), and other features call it.
+- Moving such SQL keeps its text, lock order, row-count checks and transaction
+  boundaries unchanged. Do not translate money paths to JPA.
+- New simple CRUD on a table without these needs uses Spring Data JPA in the
+  owning feature, as the specialist profile, availability and video features do.
+
 ## Earnings reads with an unavailable payout encryption key
 
 The specialist earnings ledger remains readable when the current destination
