@@ -9,13 +9,13 @@ import request from "supertest";
 import { contextConsentClient } from "../analysis/consent.fixture.js";
 import { createApplication } from "../application.js";
 import { loadConfiguration } from "../configuration/configuration.js";
-import {
-  EmotionCheckInCrypto,
-  type CheckInCommand,
-  type CheckInRevision,
-  type EmotionCheckInDocument,
-  type EmotionCheckInRepository,
-} from "./emotion-check-in.js";
+import { EmotionCheckInCrypto } from "./emotion-check-in.crypto.js";
+import type {
+  CheckInCommand,
+  CheckInRevision,
+  EmotionCheckInDocument,
+  EmotionCheckInRepository,
+} from "./emotion-check-in.types.js";
 
 // MB-1541: HTTP-level status/problem coverage for the emotion check-in routes.
 class MemoryRepository implements EmotionCheckInRepository {

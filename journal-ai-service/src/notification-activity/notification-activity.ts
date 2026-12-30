@@ -25,7 +25,7 @@ import { z } from "zod";
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 import { Public } from "../security/public.decorator.js";
-import { localDateFormatter } from "../emotion-check-ins/emotion-check-in.js";
+import { localDateFormatter } from "../emotion-check-ins/emotion-check-in.service.js";
 import {
   calculateEmotionStreak,
   localDateOrdinal,

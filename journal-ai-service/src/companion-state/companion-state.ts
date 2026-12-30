@@ -27,7 +27,7 @@ import {
 import { z } from "zod";
 
 import type { ServiceConfiguration as Configuration } from "../configuration/configuration.js";
-import { EMOTION_INFLUENCE_FACTORS } from "../emotion-check-ins/emotion-check-in.js";
+import { EMOTION_INFLUENCE_FACTORS } from "../emotion-check-ins/emotion-check-in.types.js";
 import type { AuthenticatedRequest } from "../security/authenticated-principal.js";
 
 const REPOSITORY = "COMPANION_STATE_REPOSITORY";

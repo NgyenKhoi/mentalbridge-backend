@@ -28,10 +28,8 @@ import { JwtAuthenticationGuard } from "./security/jwt-authentication.guard.js";
 import { registerJournalModule } from "./journals/journal.module.js";
 import { registerAnalysisModule } from "./analysis/analysis.module.js";
 import type { AnalysisDependencies } from "./analysis/analysis.types.js";
-import {
-  registerEmotionCheckInModule,
-  type EmotionCheckInDependencies,
-} from "./emotion-check-ins/emotion-check-in.js";
+import { registerEmotionCheckInModule } from "./emotion-check-ins/emotion-check-in.module.js";
+import type { EmotionCheckInDependencies } from "./emotion-check-ins/emotion-check-in.types.js";
 import {
   registerCompanionStateModule,
   type CompanionStateDependencies,

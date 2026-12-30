@@ -14,15 +14,15 @@ import {
 
 import type { ConsentClient } from "../analysis/ai-consent.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
-import {
-  EmotionCheckInCrypto,
-  EmotionCheckInService,
-  type CheckInCommand,
-  type CheckInValue,
-  type CheckInRevision,
-  type EmotionCheckInDocument,
-  type EmotionCheckInRepository,
-} from "./emotion-check-in.js";
+import { EmotionCheckInCrypto } from "./emotion-check-in.crypto.js";
+import { EmotionCheckInService } from "./emotion-check-in.service.js";
+import type {
+  CheckInCommand,
+  CheckInValue,
+  CheckInRevision,
+  EmotionCheckInDocument,
+  EmotionCheckInRepository,
+} from "./emotion-check-in.types.js";
 import { calculateEmotionStreak } from "./emotion-progress.js";
 
 class MemoryRepository implements EmotionCheckInRepository {
