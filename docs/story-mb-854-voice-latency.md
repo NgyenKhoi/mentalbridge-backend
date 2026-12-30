@@ -183,7 +183,7 @@ T6−T0 p50/p95/worst are **NOT_RUN**, not zero or inferred from these fixtures.
 - Journal `voice-turn.ts`: milestones around context, claim, activity,
   initial/pre-inference/publication authorization, provider reply, registration
   and final state recheck. `turnSequence` correlates the current turn.
-- Journal `companion-chat.ts`: request-body-prepared and response-body-received
+- Journal `companion-chat.provider.ts`: request-body-prepared and response-body-received
   events distinguish headers from full JSON body; prompt-prepared is bounded
   Voice-only. `voice-diagnostics.ts` restricts their phase vocabulary.
 - Matching tests, the two portable benchmark runners, this report and the

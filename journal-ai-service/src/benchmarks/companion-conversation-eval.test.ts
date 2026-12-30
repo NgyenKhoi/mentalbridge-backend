@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadConfiguration } from "../configuration/configuration.js";
-import {
-  RoutedChatProvider,
-  type ChatProvider,
-} from "../companion-chat/companion-chat.js";
+import { RoutedChatProvider } from "../companion-chat/companion-chat.provider.js";
+import type { ChatProvider } from "../companion-chat/companion-chat.types.js";
 import { spawnSync } from "node:child_process";
 import {
   arcPassRates,

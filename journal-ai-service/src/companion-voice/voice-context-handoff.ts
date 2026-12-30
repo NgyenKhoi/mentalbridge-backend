@@ -3,8 +3,8 @@ import { z } from "zod";
 import type {
   ChatMessage,
   Conversation,
-  ChatCrypto,
-} from "../companion-chat/companion-chat.js";
+} from "../companion-chat/companion-chat.types.js";
+import type { ChatCrypto } from "../companion-chat/companion-chat.crypto.js";
 import { VoiceAccessError } from "./voice-access.js";
 import type { VoiceSession } from "./voice-ledger.js";
 

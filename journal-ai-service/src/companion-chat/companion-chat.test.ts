@@ -19,25 +19,27 @@ import type { EntitlementDecision } from "../model-routing/model-routing.js";
 import { ProviderFailure } from "../llm-providers/llm-providers.js";
 import {
   CompanionChatService,
-  ChatCrypto,
-  RoutedChatProvider,
   providerAttemptMs,
   memoryNoteWithinLimit,
   noteGenerationMs,
-  OwnerVerifiedContextAssembler,
-  providerOutputJsonSchemaV2,
-  type ChatCommand,
-  type ChatContextAssembler,
-  type ChatMessage,
-  type ChatProvider,
-  type ChatRepository,
-  type ChatRoute,
-  type Conversation,
-  type EncryptedChatText,
-  type ProviderReply,
-  type RenameTitleResult,
-  type SendResult,
-} from "./companion-chat.js";
+} from "./companion-chat.service.js";
+import { ChatCrypto } from "./companion-chat.crypto.js";
+import { RoutedChatProvider } from "./companion-chat.provider.js";
+import { OwnerVerifiedContextAssembler } from "./companion-chat.context-assembler.js";
+import { providerOutputJsonSchemaV2 } from "./companion-chat.provider-output.js";
+import type {
+  ChatCommand,
+  ChatContextAssembler,
+  ChatMessage,
+  ChatProvider,
+  ChatRepository,
+  ChatRoute,
+  Conversation,
+  EncryptedChatText,
+  ProviderReply,
+  RenameTitleResult,
+  SendResult,
+} from "./companion-chat.types.js";
 import { companionGuidanceSystem } from "./companion-guidance-policy.js";
 import {
   companionUserInput,

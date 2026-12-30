@@ -1,11 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
-import {
-  validatedAssistantMessage,
-  type ChatProvider,
-  type ProviderReply,
-  type ProviderSpeechUnit,
-} from "../companion-chat/companion-chat.js";
+import { validatedAssistantMessage } from "../companion-chat/companion-chat.provider-output.js";
+import type {
+  ChatProvider,
+  ProviderReply,
+  ProviderSpeechUnit,
+} from "../companion-chat/companion-chat.types.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import { VoiceAccessError } from "./voice-access.js";
 import { VoiceLedgerError } from "./voice-ledger.js";

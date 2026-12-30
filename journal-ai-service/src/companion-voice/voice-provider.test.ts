@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import SwaggerParser from "@apidevtools/swagger-parser";
 import { z } from "zod";
 import { loadConfiguration } from "../configuration/configuration.js";
-import { selectCompanionProviderRoute } from "../companion-chat/companion-chat.js";
+import { selectCompanionProviderRoute } from "../companion-chat/companion-chat.provider.js";
 import {
   createVoiceProvider,
   selectVoiceProviderRoute,

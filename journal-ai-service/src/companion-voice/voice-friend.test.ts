@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadConfiguration } from "../configuration/configuration.js";
-import {
-  RoutedChatProvider,
-  withoutOldestVoicePair,
-} from "../companion-chat/companion-chat.js";
+import { RoutedChatProvider } from "../companion-chat/companion-chat.provider.js";
+import { withoutOldestVoicePair } from "../companion-chat/companion-chat.provider-output.js";
 import { companionGuidanceSystem } from "../companion-chat/companion-guidance-policy.js";
 import { VOICE_FRIEND_GUIDANCE_VERSION } from "../companion-chat/companion-voice-guidance.js";
 import {

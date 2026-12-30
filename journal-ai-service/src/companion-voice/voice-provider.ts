@@ -1,7 +1,7 @@
 import {
   RoutedChatProvider,
   selectCompanionProviderRoute,
-} from "../companion-chat/companion-chat.js";
+} from "../companion-chat/companion-chat.provider.js";
 import type { ServiceConfiguration } from "../configuration/configuration.js";
 import type { VoicePlan } from "./voice-policy.js";
 import { VoiceMediaError } from "./voice-media-provider.js";

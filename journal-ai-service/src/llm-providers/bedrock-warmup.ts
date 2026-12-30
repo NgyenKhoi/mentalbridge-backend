@@ -1,9 +1,9 @@
 import type { ServiceConfiguration } from "../configuration/configuration.js";
+import { companionMaxOutputTokens } from "./bedrock-request-limits.js";
 import {
-  companionMaxOutputTokens,
   providerOutputJsonSchema,
   providerOutputJsonSchemaV2,
-} from "../companion-chat/companion-chat.js";
+} from "../companion-chat/companion-chat.provider-output.js";
 import { exactRevisionOutputJsonSchema } from "../prompts/exact-revision.js";
 import { longitudinalOutputJsonSchema } from "../prompts/longitudinal.js";
 import { supportGuidePhrasingOutputJsonSchema } from "../prompts/support-guide-phrasing.js";

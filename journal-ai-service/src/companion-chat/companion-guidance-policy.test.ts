@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadConfiguration } from "../configuration/configuration.js";
 import { VoiceProviderFailure } from "../llm-providers/voice-diagnostics.js";
+import { RoutedChatProvider } from "./companion-chat.provider.js";
 import {
-  RoutedChatProvider,
   providerOutputJsonSchema,
   voiceProviderOutputJsonSchema,
-  type MinimizedContext,
-} from "./companion-chat.js";
+} from "./companion-chat.provider-output.js";
+import type { MinimizedContext } from "./companion-chat.types.js";
 import {
   COMPANION_GUIDANCE_POLICY_VERSION,
   COMPANION_KNOWLEDGE_VERSION,

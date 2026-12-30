@@ -36,10 +36,8 @@ import {
 } from "./companion-state/companion-state.js";
 import { registerLongitudinalAnalysisModule } from "./longitudinal-analysis/longitudinal-analysis.module.js";
 import type { LongitudinalAnalysisDependencies } from "./longitudinal-analysis/longitudinal-analysis.types.js";
-import {
-  registerCompanionChatModule,
-  type CompanionChatDependencies,
-} from "./companion-chat/companion-chat.js";
+import { registerCompanionChatModule } from "./companion-chat/companion-chat.module.js";
+import type { CompanionChatDependencies } from "./companion-chat/companion-chat.types.js";
 import {
   registerCompanionVoiceModule,
   type CompanionVoiceDependencies,
