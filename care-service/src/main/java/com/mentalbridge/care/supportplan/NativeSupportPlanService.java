@@ -301,7 +301,7 @@ public class NativeSupportPlanService {
 				throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "SupportPlan history cursor is invalid");
 			}
 		}
-		var rows = legacy.history(userId, before, beforeId, limit + 1);
+		var rows = legacy.history(userId, null, before, beforeId, limit + 1);
 		boolean more = rows.size() > limit;
 		String next = null;
 		if (more) {

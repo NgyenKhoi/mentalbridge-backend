@@ -128,7 +128,7 @@ class SupportPlanSystemCopyTests {
 		if ("COMPLETED".equals(status)) plan.complete("USER_DECISION", NOW.plusSeconds(2));
 		var stored = stored(plan);
 		when(writer.required(userId, planId)).thenReturn(stored);
-		when(writer.history(userId, null, null, 11)).thenReturn(List.of(stored));
+		when(writer.history(userId, 2, null, null, 11)).thenReturn(List.of(stored));
 
 		var views = new ArrayList<SupportPlanService.SupportPlanView>();
 		views.add(service.get(userId, planId));
