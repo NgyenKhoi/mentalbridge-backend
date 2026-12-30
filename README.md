@@ -208,7 +208,7 @@ npm ci; npm test         # NestJS services
 Spring integration tests start their own containers through Testcontainers, so a running Docker daemon is enough.
 
 > [!WARNING]
-> The root [`compose.yml`](compose.yml) runs the full demo stack (`demo` and `full-test` profiles) against the **shared dev/staging databases**. Prepare the ignored environment file with `.\scripts\prepare-review1-compose-env.ps1`, fill in the secrets from the deployment secret source, and read the service READMEs before starting it. Never use that stack to reset or seed shared data.
+> The root [`compose.yml`](compose.yml) runs the full demo stack (`demo` and `full-test` profiles) against the **shared dev/staging databases**. Prepare the ignored environment file with `.\scripts\prepare-review1-compose-env.ps1` (it generates in-stack credentials and keys), set every key it lists from the deployment secret source, and read the service READMEs before starting it. Never use that stack to reset or seed shared data.
 
 ## 📚 Documentation
 

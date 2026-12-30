@@ -105,6 +105,15 @@ try {
         }
     }
 
+    # Eureka is off in Compose, so an empty Feign base URL cannot resolve its owner.
+    $careBaseUrlKeys = [regex]::Matches((Get-Content -LiteralPath 'care-service/src/main/resources/application.yml' -Raw), '\$\{([A-Z0-9_]+_BASE_URL)[:}]') |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+    foreach ($key in $careBaseUrlKeys) {
+        if (-not (Has-Property $configuration.services.care.environment $key) -or [string]::IsNullOrWhiteSpace([string]$configuration.services.care.environment.PSObject.Properties[$key].Value)) {
+            Add-Failure "Service 'care' is missing owner URL '$key'"
+        }
+    }
+
     if (-not (Has-Property $configuration.services 'consultation')) {
         Add-Failure "Missing Compose service 'consultation'"
     }
@@ -155,6 +164,23 @@ try {
                 }
             }
         }
+    }
+
+    # Care fails closed on account status, so the controlled E2E stack needs the Identity URL and a shared token.
+    $e2eLines = @(& docker compose --file 'docker-compose.local.yml' --file 'docker-compose.e2e.yml' config --format json --no-env-resolution)
+    if ($LASTEXITCODE -ne 0) {
+        throw 'docker compose config failed for docker-compose.e2e.yml'
+    }
+    $e2e = ($e2eLines -join [Environment]::NewLine) | ConvertFrom-Json
+    $e2eCare = $e2e.services.care.environment
+    $e2eIdentity = $e2e.services.identity.environment
+    if (-not (Has-Property $e2eCare 'IDENTITY_SERVICE_BASE_URL') -or [string]::IsNullOrWhiteSpace([string]$e2eCare.IDENTITY_SERVICE_BASE_URL)) {
+        Add-Failure "E2E service 'care' is missing 'IDENTITY_SERVICE_BASE_URL'"
+    }
+    if (-not (Has-Property $e2eCare 'CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN') -or ([string]$e2eCare.CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN).Length -lt 32 -or
+        -not (Has-Property $e2eIdentity 'IDENTITY_ACCOUNT_STATUS_CARE_SERVICE_TOKEN') -or
+        [string]$e2eIdentity.IDENTITY_ACCOUNT_STATUS_CARE_SERVICE_TOKEN -ne [string]$e2eCare.CARE_IDENTITY_ACCOUNT_STATUS_SERVICE_TOKEN) {
+        Add-Failure "E2E services 'care' and 'identity' must share an account-status token of at least 32 characters"
     }
 
     if ($failures.Count -gt 0) {

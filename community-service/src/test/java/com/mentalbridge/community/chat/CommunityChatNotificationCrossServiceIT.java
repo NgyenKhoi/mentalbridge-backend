@@ -189,7 +189,8 @@ class CommunityChatNotificationCrossServiceIT extends ChatGroupIntegrationSuppor
         assertThat(page.toString()).doesNotContain(CANARY, a.toString(), b.toString(), ap.toString(), bp.toString(),
                 "Nhóm riêng kiểm thử", "Tên cộng đồng mẫu", "recipientRoutingReference", "aggregateVersion");
         assertThat(inbox(outsider).path("items").size()).isZero();
-        assertThat(inbox(a).path("items").size()).isZero();
+        // The owner still gets the two acceptance notices; only the message must not reach its own sender.
+        assertThat(inbox(a).path("items")).noneMatch(item -> item.path("kind").asText().equals("COMMUNITY_MESSAGE"));
 
         var fact = mapper.readTree(jdbc.sql("SELECT event_payload::text FROM community_chat_outbox WHERE event_payload->'payload'->>'kind'='MESSAGE_RECEIVED' AND event_payload->'payload'->>'targetId'=:id")
                 .param("id", currentMessage.toString()).query(String.class).single());

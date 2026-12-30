@@ -122,6 +122,30 @@ describe('appointment status consumer', () => {
     expect(materialize).not.toHaveBeenCalled();
   });
 
+  it('keeps the accepted v1 and v2 events inside the canonical Consultation schemas', async () => {
+    const validate = async (version: string, value: unknown) => {
+      const ajv = new Ajv2020({ strict: true });
+      addFormats(ajv);
+      const schema = JSON.parse(
+        await readFile(
+          new URL(
+            `../../../contracts/events/consultation/appointment-status-changed-${version}.schema.json`,
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      ) as object;
+      expect(ajv.validate(schema, value), JSON.stringify(ajv.errors)).toBe(true);
+    };
+    const { specialistAccountId: _specialistAccountId, ...historicalPayload } = event.payload;
+    await validate('v2', event);
+    await validate('v2', {
+      ...event,
+      payload: { ...event.payload, status: 'CANCELLED', cancellationActorRole: 'SPECIALIST' },
+    });
+    await validate('v1', { ...event, schemaVersion: '1.0', payload: historicalPayload });
+  });
+
   it('parks malformed and mismatched events without changing reminder state', async () => {
     const { apply, materialize, handle } = await harness();
     await handle(Buffer.from('{'));

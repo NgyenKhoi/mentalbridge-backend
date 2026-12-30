@@ -2,6 +2,7 @@ package com.mentalbridge.identity.account;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -16,10 +17,10 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/internal/v1/accounts")
 public class DeliveryAddressController {
 
-	private final AccountRepository accounts;
+	private final AccountQueryService accounts;
 	private final DeliveryAddressProperties properties;
 
-	public DeliveryAddressController(AccountRepository accounts, DeliveryAddressProperties properties) {
+	public DeliveryAddressController(AccountQueryService accounts, DeliveryAddressProperties properties) {
 		this.accounts = accounts;
 		this.properties = properties;
 	}
@@ -28,10 +29,8 @@ public class DeliveryAddressController {
 	public DeliveryAddress get(@PathVariable UUID accountId,
 			@RequestHeader(name = "X-MentalBridge-Service-Token", required = false) String serviceToken) {
 		requireToken(serviceToken);
-		return accounts.findById(accountId)
-				.filter(account -> account.role() == RoleCode.USER && account.status() == AccountStatus.ACTIVE
-						&& account.emailVerifiedAt() != null)
-				.map(account -> new DeliveryAddress(account.id(), account.email()))
+		return accounts.findVerifiedDeliveryEmail(accountId, Set.of(RoleCode.USER))
+				.map(email -> new DeliveryAddress(accountId, email))
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 	}
 

@@ -110,6 +110,10 @@ paths:
       tags: [Account]
       operationId: getVerifiedDeliveryAddress
       summary: Resolve the current verified email for one exact USER owner
+      description: >-
+        Returns the email only for an ACTIVE account with a verified email and the
+        USER role; unknown, unverified, inactive and other-role accounts return the
+        same 404.
       security: [{ serviceToken: [] }]
       parameters:
         - name: accountId
@@ -689,6 +693,10 @@ paths:
       tags: [Account]
       operationId: getNotificationDeliveryContact
       summary: Resolve an active verified account's email for the notification owner service
+      description: >-
+        Returns the email of an ACTIVE account with a verified email whatever its
+        role (USER, SPECIALIST or ADMIN); unknown, unverified and inactive accounts
+        return the same 404.
       parameters:
         - $ref: '#/components/parameters/AccountId'
         - name: X-MentalBridge-Service-Token

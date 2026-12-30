@@ -1,6 +1,10 @@
+import { readFile } from 'node:fs/promises';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ACCOUNT_LIFECYCLE_TOPIC,
   AccountLifecycleConsumer,
   AccountLifecycleProjector,
   type AccountRegisteredEvent,
@@ -101,7 +105,7 @@ describe('AccountLifecycleConsumer delivery reliability', () => {
   it('parks malformed facts as minimal metadata without retaining private fields', async () => {
     const { consumer, project } = await setup();
     await consumer.handle(
-      'identity',
+      ACCOUNT_LIFECYCLE_TOPIC,
       0,
       '9',
       null,
@@ -127,6 +131,18 @@ describe('AccountLifecycleConsumer delivery reliability', () => {
     expect(parked.errorCode).toBe('INVALID_EVENT');
     expect(parked.sourceMessageDigest).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(parked)).not.toContain('private@example.test');
+    const schema = JSON.parse(
+      await readFile(
+        new URL(
+          '../../../contracts/events/content/account-preference-projection-dead-letter-v1.schema.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as object;
+    const ajv = new Ajv2020({ strict: true });
+    addFormats(ajv);
+    expect(ajv.validate(schema, parked), JSON.stringify(ajv.errors)).toBe(true);
   });
 
   it('parks a conflicting logical identity as poison without retrying storage indefinitely', async () => {

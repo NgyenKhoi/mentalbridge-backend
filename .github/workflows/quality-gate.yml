@@ -185,7 +185,7 @@ jobs:
           SPRINGDOTENV_ENABLED: 'false'
         run: |
           chmod +x mvnw
-          ./mvnw -B -Dtest=CommunityNotificationRecoveryCrossServiceIT test
+          ./mvnw -B -Dtest=CommunityNotificationRecoveryCrossServiceIT,CommunityChatNotificationCrossServiceIT test
 
   user-notification-precision:
     name: Cross-service / User notification reliability

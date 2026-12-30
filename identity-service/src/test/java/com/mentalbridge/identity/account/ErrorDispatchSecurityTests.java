@@ -45,7 +45,7 @@ class ErrorDispatchSecurityTests extends IdentityTestProperties {
 
 	@Test
 	void unknownAccountReaches404WithAValidServiceToken() throws Exception {
-		when(accounts.findById(any())).thenReturn(Optional.empty());
+		when(accounts.findVerifiedDeliveryEmail(any(), any())).thenReturn(Optional.empty());
 
 		var response = get("/internal/v1/notification-delivery-contacts/" + UUID.randomUUID(), serviceToken);
 

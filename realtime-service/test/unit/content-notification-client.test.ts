@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'dotenv';
 import { ContentNotificationClient } from '../../src/notifications/content-notification.client.js';
 import { specialistLiveConfiguration } from '../../src/notifications/specialist-live.configuration.js';
 import { createMetrics } from '../../src/observability/metrics.js';
@@ -167,5 +169,12 @@ describe('Content notification current eligibility adapter', () => {
       specialistLiveConfiguration({ ...configured, CONTENT_NOTIFICATION_TIMEOUT_MS: '5001' }),
     ).toThrow();
     expect(() => specialistLiveConfiguration({ ...configured, NODE_ENV: 'production' })).toThrow();
+  });
+
+  it('starts with the specialist live values documented in the root .env.example', () => {
+    const template = parse(readFileSync(new URL('../../../.env.example', import.meta.url)));
+    expect(specialistLiveConfiguration(template).enabled).toBe(
+      template.REALTIME_SPECIALIST_LIVE_ENABLED === 'true',
+    );
   });
 });

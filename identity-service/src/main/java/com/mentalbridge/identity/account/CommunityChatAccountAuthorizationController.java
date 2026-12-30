@@ -13,7 +13,6 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -22,17 +21,16 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class CommunityChatAccountAuthorizationController {
-    private final AccountRepository accounts;
+    private final AccountQueryService accounts;
     private final byte[] serviceToken;
 
-    CommunityChatAccountAuthorizationController(AccountRepository accounts,
+    CommunityChatAccountAuthorizationController(AccountQueryService accounts,
             CommunityChatAuthorizationProperties properties) {
         this.accounts = accounts;
         this.serviceToken = properties.serviceToken().getBytes(StandardCharsets.UTF_8);
     }
 
     @PostMapping("/internal/v1/community-chat/account-authorizations")
-    @Transactional(readOnly = true)
     ResponseEntity<AuthorizationResult> authorize(@Valid @RequestBody AuthorizationRequest request,
             @RequestHeader(value = "X-MentalBridge-Service-Token", required = false) String candidate) {
         if (serviceToken.length < 32 || candidate == null || !MessageDigest.isEqual(serviceToken,
