@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -44,6 +45,7 @@ class SpecialistProfileFlowIntegrationTests extends ConsultationTestProperties {
 	@Autowired MockMvc mvc;
 	@Autowired JdbcClient jdbc;
 	@Autowired AuditClock clock;
+	@Autowired SpecialistAccountLifecycleService lifecycle;
 
 	@BeforeEach
 	void orderProfileCommandsWithDistinctAuditInstants() {
@@ -261,6 +263,30 @@ class SpecialistProfileFlowIntegrationTests extends ConsultationTestProperties {
 				where specialist_account_id=:id order by occurred_at, id
 				""").param("id", specialistId).query(String.class).list())
 				.containsExactly("PENDING", "APPROVED", "SUSPENDED", "APPROVED");
+		assertThat(cancellationActors(appointmentId)).containsExactly(adminId, adminId);
+	}
+
+	@Test
+	void disabledUserCancellationAndItsHistoryNameTheSameActor() throws Exception {
+		var specialistId = UUID.randomUUID();
+		approve(specialistId, UUID.randomUUID());
+		var userId = UUID.randomUUID();
+		var appointmentId = UUID.randomUUID();
+		insertFutureAppointment(specialistId, userId, appointmentId, UUID.randomUUID(), UUID.randomUUID(),
+				OffsetDateTime.now().plusDays(14).withNano(0));
+
+		lifecycle.handleAccountStateChanged(userId, "DISABLED", "USER", "POLICY_VIOLATION", Instant.now());
+
+		assertThat(cancellationActors(appointmentId)).containsExactly(userId, userId);
+	}
+
+	private List<UUID> cancellationActors(UUID appointmentId) {
+		return jdbc.sql("""
+				select a.cancelled_by, h.changed_by from appointment a
+				join appointment_status_history h on h.appointment_id=a.id and h.to_status='CANCELLED'
+				where a.id=:id
+				""").param("id", appointmentId).query((row, ignored) -> List.of(
+				row.getObject("cancelled_by", UUID.class), row.getObject("changed_by", UUID.class))).single();
 	}
 
 	@Test

@@ -121,7 +121,7 @@ public class SpecialistAccountLifecycleService {
 			throw consistencyConflict();
 		}
 
-		transitions.recorded(appt.id(), appt.status(), "CANCELLED", SYSTEM_ACTOR_ID, "USER_CANCELLED", null,
+		transitions.recorded(appt.id(), appt.status(), "CANCELLED", userId, "USER_CANCELLED", null,
 				"RELEASED", now);
 	}
 
