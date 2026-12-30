@@ -80,3 +80,6 @@ databaseChangeLog:
   - include:
       file: changes/20261231090000-revoked-credit-appointment-ledger.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/20261231100000-upgrade-credit-ledger-events.sql
+      relativeToChangelogFile: true

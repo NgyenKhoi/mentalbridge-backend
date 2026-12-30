@@ -208,14 +208,14 @@ One indivisible consultation right. Current state is owner-controlled; balances 
 
 ### `consultation.service_credit_ledger`
 
-Append-only evidence for provisioning and appointment-driven transitions.
+Append-only evidence for provisioning, appointment-driven and subscription-upgrade transitions.
 
 | Field | Purpose |
 | --- | --- |
 | `id` | Immutable event UUID. |
 | `credit_id` | Credit whose state changed. |
 | `account_id` | Denormalized owner UUID for bounded history and account-scoped idempotency. |
-| `event_type` | Stable provisioning, booking, upgrade hold/release, consumption, expiry, forfeiture, revocation, or explicit post-settlement adjustment fact. The ledger never represents a refund. |
+| `event_type` | `PROVISIONED`, appointment `HELD`, `CONSUMED`, `RELEASED`, `FORFEITED`, post-settlement `ADJUSTED_RELEASED`, `REVOKED`, or upgrade `UPGRADE_HELD`/`UPGRADE_RELEASED`/`UPGRADE_REVOKED`. An upgrade release keeps one event whether the credit returns to `AVAILABLE` or `EXPIRED`; a successful upgrade writes `UPGRADE_REVOKED`, while subscription cancellation writes `REVOKED`. Owner history omits the upgrade events. The ledger never represents a refund. |
 | `appointment_id` | Appointment correlation for booking/session transitions and for revoking a credit an appointment was holding; null for provisioning, revoking an unheld credit, and subscription-upgrade transitions. |
 | `idempotency_key` | Owner command key unique per account; exact replay does not append another event. |
 | `occurred_at` | Immutable server UTC transition instant. |

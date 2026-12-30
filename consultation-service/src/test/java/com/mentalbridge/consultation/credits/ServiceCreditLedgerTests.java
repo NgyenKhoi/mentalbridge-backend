@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 class ServiceCreditLedgerTests {
@@ -44,5 +45,20 @@ class ServiceCreditLedgerTests {
 		assertThat(ledger.revokeUnused(UUID.randomUUID(), UUID.randomUUID(), now)).isTrue();
 
 		verify(statement).param("appointmentId", null);
+	}
+
+	@Test
+	void upgradeCreditMovesWriteTheirLedgerRowInTheSameStatement() {
+		ledger.holdForUpgrade(UUID.randomUUID(), now);
+		ledger.revokeUpgradeHeld(UUID.randomUUID(), now);
+		ledger.releaseUpgradeHeld(UUID.randomUUID(), now);
+
+		var sql = ArgumentCaptor.forClass(String.class);
+		verify(jdbc, times(3)).sql(sql.capture());
+		assertThat(sql.getAllValues()).allSatisfy(text -> assertThat(text)
+				.contains("with moved as (", "insert into service_credit_ledger", "from moved"));
+		assertThat(sql.getAllValues().get(0)).contains("'UPGRADE_HELD', null");
+		assertThat(sql.getAllValues().get(1)).contains("'UPGRADE_REVOKED', null");
+		assertThat(sql.getAllValues().get(2)).contains("'UPGRADE_RELEASED', null");
 	}
 }
