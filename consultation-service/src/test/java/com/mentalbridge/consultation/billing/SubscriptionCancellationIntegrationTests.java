@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -70,6 +71,11 @@ class SubscriptionCancellationIntegrationTests extends ConsultationTestPropertie
 				.query(String.class).single()).isEqualTo("CANCELLED");
 		assertThat(jdbc.sql("select cancellation_credit_outcome from appointment where id=:id")
 				.param("id", futureAppointment).query(String.class).single()).isEqualTo("REVOKED");
+		assertThat(jdbc.sql("""
+				select count(*) filter (where appointment_id=:appointment), count(*) filter (where appointment_id is null)
+				from service_credit_ledger where account_id=:owner and event_type='REVOKED'
+				""").param("appointment", futureAppointment).param("owner", owner)
+				.query((row, ignored) -> List.of(row.getLong(1), row.getLong(2))).single()).containsExactly(1L, 3L);
 
 		mvc.perform(get("/api/v1/subscriptions/current").with(user(owner)))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))

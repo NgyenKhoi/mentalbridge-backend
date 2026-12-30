@@ -48,7 +48,7 @@ public class ServiceCreditLedger {
 				""").param("now", database(now)).param("id", creditId)
 				.param("appointmentId", appointmentId).update();
 		if (revokedCredit != 1) return false;
-		revocationLedger(creditId, actorId, now);
+		revocationLedger(creditId, actorId, appointmentId, now);
 		return true;
 	}
 
@@ -58,7 +58,7 @@ public class ServiceCreditLedger {
 				 where id=:id and state in ('AVAILABLE','UPGRADE_HELD')
 				""").param("now", database(now)).param("id", creditId).update();
 		if (revoked != 1) return false;
-		revocationLedger(creditId, actorId, now);
+		revocationLedger(creditId, actorId, null, now);
 		return true;
 	}
 
@@ -87,13 +87,13 @@ public class ServiceCreditLedger {
 				""").param("now", database(now)).param("paymentId", paymentId).update();
 	}
 
-	private void revocationLedger(UUID creditId, UUID actorId, Instant now) {
+	private void revocationLedger(UUID creditId, UUID actorId, UUID appointmentId, Instant now) {
 		jdbc.sql("""
 				insert into service_credit_ledger
 				 (id, credit_id, account_id, event_type, appointment_id, idempotency_key, occurred_at)
-				values (:id, :creditId, :actorId, 'REVOKED', null, :key, :now)
+				values (:id, :creditId, :actorId, 'REVOKED', :appointmentId, :key, :now)
 				""").param("id", UUID.randomUUID()).param("creditId", creditId).param("actorId", actorId)
-				.param("key", "subscription-cancel:" + creditId).param("now", database(now)).update();
+				.param("appointmentId", appointmentId).param("key", "subscription-cancel:" + creditId).param("now", database(now)).update();
 	}
 
 	private OffsetDateTime database(Instant instant) {
