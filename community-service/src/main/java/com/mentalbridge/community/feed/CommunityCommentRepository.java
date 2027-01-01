@@ -10,6 +10,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -109,4 +110,9 @@ interface CommunityCommentRepository extends JpaRepository<CommunityCommentEntit
 			""", nativeQuery = true)
 	Optional<CommunityCommentEntity> findOwnedActiveVisibleForUpdate(@Param("commentId") UUID commentId,
 			@Param("subject") UUID subject);
+
+	@Modifying
+	@Query(value = "update community_comment set state = :state, updated_at = :now, version = version + 1 where id = :id",
+			nativeQuery = true)
+	int updateModeratedState(@Param("id") UUID id, @Param("state") String state, @Param("now") Instant now);
 }

@@ -442,18 +442,12 @@ class CommunityModerationService {
 		};
 		if (nextState.equals(prior.state())) return unchanged(prior, prior.state());
 		if (request.action() == Action.RESTORE && !prior.state().startsWith("MODERATION_")) throw invalid("Only moderated content can be restored");
-		var table = target.type() == TargetType.POST ? "community_post" : "community_comment";
-		jdbc.sql("update " + table + " set state = :state, updated_at = :now, version = version + 1 where id = :id")
-				.param("state", nextState).param("now", timestamp(clock.instant())).param("id", target.id()).update();
 		if (target.type() == TargetType.COMMENT) {
-			posts.moderatedCommentStateChanged(target.id(), prior.state(), nextState, clock.instant());
-			jdbc.sql("""
-					insert into community_comment_revision
-					(id, comment_id, changed_by_profile_id, changed_by_subject, change_type, content_snapshot, state_snapshot, comment_version, changed_at)
-					values (:id, :comment, null, :actor, 'MODERATED', :content, :state, :version, :now)
-					""").param("id", UUID.randomUUID()).param("comment", target.id()).param("actor", actor)
-					.param("content", prior.content()).param("state", nextState).param("version", prior.version() + 1)
-					.param("now", timestamp(clock.instant())).update();
+			posts.moderateCommentState(target.id(), actor, prior.state(), nextState, prior.content(),
+					prior.version() + 1, clock.instant());
+		}
+		else {
+			posts.moderatePostState(target.id(), nextState, clock.instant());
 		}
 		var resulting = new Snapshot(prior.content(), nextState, prior.version() + 1, prior.authorId(), prior.warning());
 		return new ActionOutcome(resulting, prior.state(), nextState);
@@ -469,11 +463,7 @@ class CommunityModerationService {
 		if (java.util.Objects.equals(prior.warning(), desired)) {
 			return new ActionOutcome(prior, priorWarning, resultingWarning);
 		}
-		jdbc.sql("""
-				update community_post
-				set sensitive_content_warning = :warning, updated_at = :now, version = version + 1
-				where id = :id
-				""").param("warning", desired).param("now", timestamp(clock.instant())).param("id", target.id()).update();
+		posts.changeSensitiveContentWarning(target.id(), desired, clock.instant());
 		var resulting = new Snapshot(prior.content(), prior.state(), prior.version() + 1, prior.authorId(), desired);
 		return new ActionOutcome(resulting, priorWarning, resultingWarning);
 	}

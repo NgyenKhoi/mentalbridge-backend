@@ -141,4 +141,18 @@ interface CommunityPostRepository extends JpaRepository<CommunityPostEntity, UUI
 			where id = (select post_id from community_comment where id = :commentId)
 			""", nativeQuery = true)
 	int incrementCommentCountOfComment(@Param("commentId") UUID commentId, @Param("now") Instant now);
+
+	@Modifying
+	@Query(value = "update community_post set state = :state, updated_at = :now, version = version + 1 where id = :id",
+			nativeQuery = true)
+	int updateModeratedState(@Param("id") UUID id, @Param("state") String state, @Param("now") Instant now);
+
+	@Modifying
+	@Query(value = """
+			update community_post
+			set sensitive_content_warning = cast(:warning as varchar), updated_at = :now, version = version + 1
+			where id = :id
+			""", nativeQuery = true)
+	int updateSensitiveContentWarning(@Param("id") UUID id, @Param("warning") String warning,
+			@Param("now") Instant now);
 }

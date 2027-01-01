@@ -30,14 +30,19 @@ public class CommunityPostService {
 	private final CommunityMediaRepository media;
 	private final CommunityFeedService feed;
 	private final CommunityTopicService topicService;
+	private final CommunityCommentRepository comments;
+	private final CommunityCommentRevisionRepository revisions;
 
 	public CommunityPostService(CommunityProfileRepository profiles, CommunityPostRepository posts,
-			CommunityMediaRepository media, CommunityFeedService feed, CommunityTopicService topicService) {
+			CommunityMediaRepository media, CommunityFeedService feed, CommunityTopicService topicService,
+			CommunityCommentRepository comments, CommunityCommentRevisionRepository revisions) {
 		this.profiles = profiles;
 		this.posts = posts;
 		this.media = media;
 		this.feed = feed;
 		this.topicService = topicService;
+		this.comments = comments;
+		this.revisions = revisions;
 	}
 
 	@Transactional
@@ -102,15 +107,29 @@ public class CommunityPostService {
 		posts.flush();
 	}
 
-	// comment_count counts ACTIVE comments; moderation calls this after it changes a comment's state.
 	@Transactional(propagation = Propagation.MANDATORY)
-	public void moderatedCommentStateChanged(UUID commentId, String priorState, String nextState, Instant now) {
+	public void moderatePostState(UUID postId, String nextState, Instant now) {
+		posts.updateModeratedState(postId, nextState, now);
+	}
+
+	// comment_count counts ACTIVE comments, so it moves with every moderated comment state change.
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void moderateCommentState(UUID commentId, UUID actorSubject, String priorState, String nextState,
+			String contentSnapshot, long nextVersion, Instant now) {
+		comments.updateModeratedState(commentId, nextState, now);
 		if (priorState.equals("ACTIVE") && !nextState.equals("ACTIVE")) {
 			posts.decrementCommentCountOfComment(commentId, now);
 		}
 		else if (!priorState.equals("ACTIVE") && nextState.equals("ACTIVE")) {
 			posts.incrementCommentCountOfComment(commentId, now);
 		}
+		revisions.insertModerated(UUID.randomUUID(), commentId, actorSubject, contentSnapshot, nextState, nextVersion,
+				now);
+	}
+
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void changeSensitiveContentWarning(UUID postId, String warning, Instant now) {
+		posts.updateSensitiveContentWarning(postId, warning, now);
 	}
 
 	private CommunityPostEntity owned(UUID postId, UUID subject) {

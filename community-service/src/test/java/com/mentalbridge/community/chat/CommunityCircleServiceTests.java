@@ -20,7 +20,7 @@ class CommunityCircleServiceTests {
     private final JdbcTemplate db = mock(JdbcTemplate.class);
     private final ChatAccess access = mock(ChatAccess.class);
     private final CommunityMemberService identities = mock(CommunityMemberService.class);
-    private final CommunityCircleService circles = new CommunityCircleService(db, access, mock(ChatCrypto.class), identities,
+    private final CommunityCircleService circles = new CommunityCircleService(new CommunityCircleRepository(db), access, mock(ChatCrypto.class), identities,
             mock(CommunityChatProfiles.class), mock(ChatAccountAuthorizer.class), new FriendshipProperties(true), mock(ChatProperties.class));
     private final UUID subject = UUID.randomUUID();
     private final UUID invitee = UUID.randomUUID();

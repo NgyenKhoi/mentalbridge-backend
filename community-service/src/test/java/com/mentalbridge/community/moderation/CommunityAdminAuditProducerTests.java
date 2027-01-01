@@ -435,9 +435,6 @@ class CommunityAdminAuditProducerTests {
 		var updateStmt = mock(JdbcClient.StatementSpec.class);
 		when(updateStmt.param(any(String.class), any())).thenReturn(updateStmt);
 		when(updateStmt.update()).thenReturn(1);
-		when(jdbc.sql(contains("update community_post"))).thenReturn(updateStmt);
-		when(jdbc.sql(contains("update community_comment"))).thenReturn(updateStmt);
-		when(jdbc.sql(contains("insert into community_comment_revision"))).thenReturn(updateStmt);
 		var actionInsertStmt = mock(JdbcClient.StatementSpec.class);
 		when(actionInsertStmt.param(any(String.class), any())).thenReturn(actionInsertStmt);
 		when(jdbc.sql(contains("insert into community_moderation_action"))).thenReturn(actionInsertStmt);
