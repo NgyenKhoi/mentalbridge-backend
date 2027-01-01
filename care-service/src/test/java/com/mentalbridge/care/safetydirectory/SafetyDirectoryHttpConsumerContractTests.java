@@ -55,8 +55,8 @@ class SafetyDirectoryHttpConsumerContractTests {
 			var client = Feign.builder().contract(new SpringMvcContract()).encoder(new JacksonEncoder(mapper))
 					.decoder(new JacksonDecoder(mapper)).target(ContentSafetyDirectoryHttpClient.class,
 							"http://127.0.0.1:" + server.getAddress().getPort());
-			var service = new SafetyDirectoryService(client,
-					Clock.fixed(Instant.parse("2026-09-18T00:00:00Z"), ZoneOffset.UTC));
+			var service = new SafetyDirectoryService(new SafetyDirectoryClient(client,
+					Clock.fixed(Instant.parse("2026-09-18T00:00:00Z"), ZoneOffset.UTC)));
 			var result = service.lookup(new LookupRequest(Trigger.HELP_NOW, null, null, null,
 					new Location(10.77777, 106.66666)), "synthetic-correlation");
 			assertThat(mapper.readTree(requestBody.get())).isEqualTo(mapper.readTree(

@@ -18,6 +18,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.support.SupportEvaluationV2Service;
 
 @Service
 public class ConsultationBriefService {
@@ -26,14 +27,17 @@ public class ConsultationBriefService {
 	private static final TypeReference<List<ScreeningContext>> SCREENING_LIST = new TypeReference<>() { };
 
 	private final AppointmentContextClient appointments;
+	private final SupportEvaluationV2Service supportEvaluations;
 	private final JdbcClient jdbc;
 	private final TransactionTemplate transactions;
 	private final ObjectMapper json;
 	private final Clock clock;
 
-	public ConsultationBriefService(AppointmentContextClient appointments, JdbcClient jdbc,
-			TransactionTemplate transactions, ObjectMapper json, Clock clock) {
+	public ConsultationBriefService(AppointmentContextClient appointments,
+			SupportEvaluationV2Service supportEvaluations, JdbcClient jdbc, TransactionTemplate transactions,
+			ObjectMapper json, Clock clock) {
 		this.appointments = appointments;
+		this.supportEvaluations = supportEvaluations;
 		this.jdbc = jdbc;
 		this.transactions = transactions;
 		this.json = json;
@@ -48,12 +52,8 @@ public class ConsultationBriefService {
 	}
 
 	public ScreeningContextList screeningContexts(UUID userId) {
-		var choices = jdbc.sql("""
-				select id,evaluated_at from support_evaluation_v2 where user_id=:userId
-				order by evaluated_at desc,id desc limit 20
-				""").param("userId", userId).query((rs, row) -> new EvaluationReference(
-					rs.getObject("id", UUID.class), rs.getTimestamp("evaluated_at").toInstant())).list()
-				.stream().map(reference -> new ScreeningContextChoice(reference.id(), reference.evaluatedAt(),
+		var choices = supportEvaluations.recentEvaluations(userId).stream()
+				.map(reference -> new ScreeningContextChoice(reference.id(), reference.evaluatedAt(),
 						screening(userId, reference.id()))).toList();
 		return new ScreeningContextList(choices, choices.size());
 	}
@@ -356,35 +356,29 @@ public class ConsultationBriefService {
 
 	private SpecialistBriefView snapshot(GrantRow grant) {
 		return jdbc.sql("""
-				select s.id,s.appointment_id,s.current_situation,s.support_evaluation_id,
+				select s.id,s.appointment_id,s.user_id,s.current_situation,s.support_evaluation_id,
 				 s.screening_context::text,s.user_goals::text,s.snapshot_version,s.created_at
 				from consultation_brief_snapshot s
 				join consultation_brief b on b.id=s.brief_id and b.status<>'DELETED'
-				join support_evaluation_v2 e on e.id=s.support_evaluation_id and e.user_id=s.user_id
 				where s.id=:id and s.deleted_at is null
-				  and (select count(*) from support_evaluation_v2_domain d
-				       where d.support_evaluation_id=e.id)=2
-				""").param("id", grant.snapshotId()).query((rs, row) -> new SpecialistBriefView(
+				""").param("id", grant.snapshotId()).query((rs, row) -> new SnapshotRow(
+					rs.getObject("user_id", UUID.class), new SpecialistBriefView(
 					rs.getObject("id", UUID.class), rs.getObject("appointment_id", UUID.class),
 					rs.getString("current_situation"), rs.getObject("support_evaluation_id", UUID.class),
 					decode(rs.getString("screening_context"), SCREENING_LIST),
 					decode(rs.getString("user_goals"), STRING_LIST), rs.getLong("snapshot_version"),
 					rs.getTimestamp("created_at").toInstant(), grant.accessStartAt(), grant.accessEndAt(),
-					"CONSULTATION_BRIEF")).optional().orElse(null);
+					"CONSULTATION_BRIEF"))).optional()
+				.filter(snapshot -> supportEvaluations.screeningContext(snapshot.userId(),
+						snapshot.view().supportEvaluationId()).size() == 2)
+				.map(SnapshotRow::view).orElse(null);
 	}
 
 	private List<ScreeningContext> screening(UUID userId, UUID evaluationId) {
-		var rows = jdbc.sql("""
-				select d.instrument,d.domain,d.screening_level,d.questionnaire_version,d.scoring_version,
-				 e.evaluated_at,e.policy_version
-				from support_evaluation_v2 e
-				join support_evaluation_v2_domain d on d.support_evaluation_id=e.id
-				where e.id=:evaluationId and e.user_id=:userId order by d.ordinal
-				""").param("evaluationId", evaluationId).param("userId", userId)
-				.query((rs, row) -> new ScreeningContext(rs.getString("instrument"), rs.getString("domain"),
-						rs.getString("screening_level"), rs.getString("questionnaire_version"),
-						rs.getString("scoring_version"), rs.getTimestamp("evaluated_at").toInstant(),
-						rs.getString("policy_version"))).list();
+		var rows = supportEvaluations.screeningContext(userId, evaluationId).stream()
+				.map(row -> new ScreeningContext(row.instrument(), row.domain(), row.screeningLevel(),
+						row.questionnaireVersion(), row.scoringVersion(), row.evaluatedAt(), row.policyVersion()))
+				.toList();
 		if (rows.size() != 2) throw new ApiException(HttpStatus.NOT_FOUND, "SUPPORT_EVALUATION_NOT_FOUND",
 				"The selected screening context was not found");
 		return rows;
@@ -526,5 +520,5 @@ public class ConsultationBriefService {
 			UUID supportEvaluationId, List<String> userGoals, long version, Instant updatedAt) { }
 	private record GrantRow(UUID id, UUID snapshotId, String status, Instant accessStartAt, Instant accessEndAt) { }
 	private record ReadDecision(SpecialistBriefView view, ApiException error) { }
-	private record EvaluationReference(UUID id, Instant evaluatedAt) { }
+	private record SnapshotRow(UUID userId, SpecialistBriefView view) { }
 }

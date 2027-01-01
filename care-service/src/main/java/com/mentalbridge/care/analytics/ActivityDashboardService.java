@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,12 +36,12 @@ public class ActivityDashboardService {
 
 	private final AssessmentService assessments;
 	private final SupportPlanActivityOccurrenceService occurrences;
-	private final JournalActivityHttpClient journal;
-	private final ConsultationActivityHttpClient consultation;
+	private final JournalActivityClient journal;
+	private final ConsultationActivityClient consultation;
 	private final Clock clock;
 
 	public ActivityDashboardService(AssessmentService assessments, SupportPlanActivityOccurrenceService occurrences,
-			JournalActivityHttpClient journal, ConsultationActivityHttpClient consultation, Clock clock) {
+			JournalActivityClient journal, ConsultationActivityClient consultation, Clock clock) {
 		this.assessments = assessments;
 		this.occurrences = occurrences;
 		this.journal = journal;
@@ -61,9 +62,15 @@ public class ActivityDashboardService {
 		Map<String, String> sources = initialSources();
 		List<Fact> facts = new ArrayList<>();
 
-		var journals = CompletableFuture.supplyAsync(() -> loadJournals(bearerToken, correlationId));
-		var emotions = CompletableFuture.supplyAsync(() -> loadEmotions(bearerToken, correlationId));
-		var appointments = CompletableFuture.supplyAsync(() -> loadAppointments(bearerToken, correlationId));
+		var journals = CompletableFuture.supplyAsync(() -> result(
+				journal.journals(bearerToken, correlationId, JOURNAL_LIMIT),
+				occurredAt -> new Fact(Metric.JOURNAL, occurredAt, null, null)));
+		var emotions = CompletableFuture.supplyAsync(() -> result(
+				journal.emotions(bearerToken, correlationId, EMOTION_LIMIT),
+				checkIn -> new Fact(Metric.EMOTION, checkIn.recordedAt(), null, checkIn.level())));
+		var appointments = CompletableFuture.supplyAsync(() -> result(
+				consultation.appointmentRequests(bearerToken, correlationId, APPOINTMENT_LIMIT),
+				requestedAt -> new Fact(Metric.APPOINTMENT, requestedAt, null, null)));
 
 		loadAssessments(userId, facts, sources, correlationId);
 		loadSupportPlan(userId, start.atStartOfDay(timezone).toInstant(),
@@ -131,59 +138,10 @@ public class ActivityDashboardService {
 		}
 	}
 
-	private SourceResult loadJournals(String bearerToken, UUID correlationId) {
-		try {
-			var page = journal.journals("Bearer " + bearerToken, correlationId.toString(), JOURNAL_LIMIT);
-			if (page == null || page.items() == null || page.page() == null) throw malformed("journals");
-			List<Fact> facts = page.items().stream().map(value -> {
-				if (value == null || value.id() == null || value.occurredAt() == null) throw malformed("journals");
-				return new Fact(Metric.JOURNAL, value.occurredAt(), null, null);
-			}).toList();
-			return new SourceResult(facts, state(facts.size(), page.page().hasMore()), null);
-		}
-		catch (RuntimeException exception) {
-			return failed(exception);
-		}
-	}
-
-	private SourceResult loadEmotions(String bearerToken, UUID correlationId) {
-		try {
-			var page = journal.emotions("Bearer " + bearerToken, correlationId.toString(), EMOTION_LIMIT);
-			if (page == null || page.items() == null || page.page() == null) throw malformed("emotions");
-			List<Fact> facts = page.items().stream().map(value -> {
-				if (value == null || value.id() == null || value.emotion() == null || value.recordedAt() == null) {
-					throw malformed("emotions");
-				}
-				return new Fact(Metric.EMOTION, value.recordedAt(), null, emotionLevel(value.emotion()));
-			}).toList();
-			return new SourceResult(facts, state(facts.size(), page.page().hasMore()), null);
-		}
-		catch (RuntimeException exception) {
-			return failed(exception);
-		}
-	}
-
-	private SourceResult loadAppointments(String bearerToken, UUID correlationId) {
-		try {
-			var page = consultation.appointments("Bearer " + bearerToken, correlationId.toString());
-			if (page == null || page.items() == null || page.count() != page.items().size()) throw malformed("appointments");
-			List<Fact> facts = new ArrayList<>();
-			for (var appointment : page.items()) {
-				if (appointment == null || appointment.history() == null) throw malformed("appointments");
-				for (var event : appointment.history()) {
-					if (event == null || event.eventId() == null || event.reason() == null || event.occurredAt() == null) {
-						throw malformed("appointments");
-					}
-					if ("APPOINTMENT_REQUESTED".equals(event.reason())) {
-						facts.add(new Fact(Metric.APPOINTMENT, event.occurredAt(), null, null));
-					}
-				}
-			}
-			return new SourceResult(List.copyOf(facts), state(facts.size(), page.count() >= APPOINTMENT_LIMIT), null);
-		}
-		catch (RuntimeException exception) {
-			return failed(exception);
-		}
+	private <T> SourceResult result(ActivitySource<T> source, Function<T, Fact> fact) {
+		if (source.failure() != null) return new SourceResult(List.of(), "unavailable", source.failure());
+		List<Fact> facts = source.items().stream().map(fact).toList();
+		return new SourceResult(facts, state(facts.size(), source.limited()), null);
 	}
 
 	private void merge(String source, SourceResult result, List<Fact> facts, Map<String, String> sources,
@@ -212,21 +170,6 @@ public class ActivityDashboardService {
 				supportCompleted, supportSkipped, appointments, currentStreak,
 				latestAssessment == null ? null : latestAssessment.detail(),
 				latestAssessment == null ? null : latestAssessment.occurredAt());
-	}
-
-	private int emotionLevel(String emotion) {
-		return switch (emotion) {
-			case "GREAT" -> 5;
-			case "GOOD" -> 4;
-			case "OKAY" -> 3;
-			case "LOW" -> 2;
-			case "VERY_LOW" -> 1;
-			default -> throw malformed("emotions");
-		};
-	}
-
-	private SourceResult failed(RuntimeException exception) {
-		return new SourceResult(List.of(), "unavailable", exception);
 	}
 
 	private String state(int count, boolean limited) {

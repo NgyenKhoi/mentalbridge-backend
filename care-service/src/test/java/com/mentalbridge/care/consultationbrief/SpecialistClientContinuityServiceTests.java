@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +22,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import com.mentalbridge.care.profile.UserProfileRepository;
 
 class SpecialistClientContinuityServiceTests {
 	private static final Instant NOW = Instant.parse("2026-12-28T03:00:00Z");
@@ -46,7 +47,8 @@ class SpecialistClientContinuityServiceTests {
 		when(appointments.clientRelationships(anyString(), any())).thenReturn(
 				new SpecialistClientRelationshipProjection(List.of(relationship), 1, NOW, NOW,
 						"specialist-client-continuity-v1"));
-		var service = new SpecialistClientContinuityService(appointments, approvedBrief(),
+		var service = new SpecialistClientContinuityService(appointments, mock(UserProfileRepository.class),
+				approvedBrief(),
 				new TransactionTemplate(mock(PlatformTransactionManager.class)), Clock.fixed(NOW, ZoneOffset.UTC));
 		return service.list(UUID.randomUUID(), "synthetic-token", UUID.randomUUID()).items().getFirst()
 				.briefAccessState();
@@ -62,10 +64,7 @@ class SpecialistClientContinuityServiceTests {
 		when(row.getTimestamp("appointment_start_at")).thenReturn(Timestamp.from(START));
 		when(row.getTimestamp("appointment_end_at")).thenReturn(Timestamp.from(START.plusSeconds(3_600)));
 		when(row.getLong("appointment_version")).thenReturn(APPROVED_VERSION);
-		var name = mock(JdbcClient.MappedQuerySpec.class);
-		when(name.optional()).thenReturn(Optional.empty());
 		var statement = mock(JdbcClient.StatementSpec.class, RETURNS_SELF);
-		doReturn(name).when(statement).query(String.class);
 		doAnswer(invocation -> {
 			var mapped = invocation.<RowMapper<?>>getArgument(0).mapRow(row, 0);
 			var access = mock(JdbcClient.MappedQuerySpec.class);

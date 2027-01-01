@@ -37,6 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.care.consent.ConsentService;
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.support.SupportEvaluationV2Service;
 
 class ConsultationBriefFirstWriteTests {
 	private static final Instant NOW = Instant.parse("2026-12-28T03:00:00Z");
@@ -59,13 +60,15 @@ class ConsultationBriefFirstWriteTests {
 		var appointments = mock(AppointmentContextClient.class);
 		when(appointments.get(any(), anyString(), any())).thenReturn(new AppointmentContext(appointmentId, userId,
 				UUID.randomUUID(), "CONFIRMED", NOW.plusSeconds(3_600), NOW.plusSeconds(7_200), 1));
-		var context = new ConsultationBriefService.ScreeningContext("PHQ9", "DEPRESSIVE_SYMPTOMS", "MILD", "v2", "v1",
-				NOW, "policy");
+		var context = new SupportEvaluationV2Service.ScreeningContext("PHQ9", "DEPRESSIVE_SYMPTOMS", "MILD", "v2",
+				"v1", NOW, "policy");
+		var supportEvaluations = mock(SupportEvaluationV2Service.class);
+		when(supportEvaluations.screeningContext(any(), any())).thenReturn(List.of(context, context));
 		var rows = mock(JdbcClient.MappedQuerySpec.class);
-		when(rows.list()).thenReturn(List.of(context, context));
 		when(rows.optional()).thenReturn(Optional.empty());
 		doAnswer(invocation -> rows).when(statement).query(any(RowMapper.class));
-		var service = new ConsultationBriefService(appointments, jdbc, transactions, new ObjectMapper(), clock);
+		var service = new ConsultationBriefService(appointments, supportEvaluations, jdbc, transactions,
+				new ObjectMapper(), clock);
 
 		assertThatThrownBy(() -> service.saveDraft(userId, "synthetic-token", UUID.randomUUID(), appointmentId, null,
 				new ConsultationBriefService.SaveDraftCommand("Synthetic situation", UUID.randomUUID(),

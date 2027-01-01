@@ -1,6 +1,7 @@
 package com.mentalbridge.care.support;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -70,6 +71,23 @@ interface SupportEvaluationV2Repository extends JpaRepository<SupportEvaluationV
 
 	Optional<SupportEvaluationV2Entity> findByIdAndUserId(UUID id, UUID userId);
 
+	@Query(value = """
+			select id as "id", evaluated_at as "evaluatedAt" from support_evaluation_v2 where user_id=:userId
+			order by evaluated_at desc,id desc limit 20
+			""", nativeQuery = true)
+	List<EvaluationReferenceRow> findRecentReferences(@Param("userId") UUID userId);
+
+	@Query(value = """
+			select d.instrument as "instrument",d.domain as "domain",d.screening_level as "screeningLevel",
+			 d.questionnaire_version as "questionnaireVersion",d.scoring_version as "scoringVersion",
+			 e.evaluated_at as "evaluatedAt",e.policy_version as "policyVersion"
+			from support_evaluation_v2 e
+			join support_evaluation_v2_domain d on d.support_evaluation_id=e.id
+			where e.id=:evaluationId and e.user_id=:userId order by d.ordinal
+			""", nativeQuery = true)
+	List<ScreeningContextRow> findScreeningContext(@Param("userId") UUID userId,
+			@Param("evaluationId") UUID evaluationId);
+
 	@Modifying
 	@Query(value = """
 			insert into support_evaluation_v2_request
@@ -105,6 +123,21 @@ interface SupportEvaluationV2Repository extends JpaRepository<SupportEvaluationV
 		String getScoringVersion();
 		String getSafetyStatus();
 		String getSafetyPolicyVersion();
+	}
+
+	interface EvaluationReferenceRow {
+		UUID getId();
+		Instant getEvaluatedAt();
+	}
+
+	interface ScreeningContextRow {
+		String getInstrument();
+		String getDomain();
+		String getScreeningLevel();
+		String getQuestionnaireVersion();
+		String getScoringVersion();
+		Instant getEvaluatedAt();
+		String getPolicyVersion();
 	}
 
 	interface EvaluationRequestRow {

@@ -105,6 +105,18 @@ public class SupportEvaluationV2Service {
 		return view(requiredOwnedEvaluation(userId, evaluationId));
 	}
 
+	public List<EvaluationReference> recentEvaluations(UUID userId) {
+		return evaluations.findRecentReferences(userId).stream()
+				.map(row -> new EvaluationReference(row.getId(), row.getEvaluatedAt())).toList();
+	}
+
+	public List<ScreeningContext> screeningContext(UUID userId, UUID evaluationId) {
+		return evaluations.findScreeningContext(userId, evaluationId).stream()
+				.map(row -> new ScreeningContext(row.getInstrument(), row.getDomain(), row.getScreeningLevel(),
+						row.getQuestionnaireVersion(), row.getScoringVersion(), row.getEvaluatedAt(),
+						row.getPolicyVersion())).toList();
+	}
+
 	@Transactional(readOnly = true)
 	public EvaluationView getCurrentCompatible(UUID userId, UUID evaluationId) {
 		var evaluation = requiredOwnedEvaluation(userId, evaluationId);
@@ -240,6 +252,9 @@ public class SupportEvaluationV2Service {
 	}
 
 	public record EvaluationCommand(UUID phq9AssessmentId, UUID gad7AssessmentId) { }
+	public record EvaluationReference(UUID id, Instant evaluatedAt) { }
+	public record ScreeningContext(String instrument, String domain, String screeningLevel,
+			String questionnaireVersion, String scoringVersion, Instant evaluatedAt, String policyVersion) { }
 	public record EvaluationView(UUID supportEvaluationId, int evaluationVersion, String policyVersion,
 			Instant evaluatedAt, List<DomainContributionView> contributingDomains,
 			SafetyEvidenceView safetyEvidence, String disclaimerCode, String disclaimer) { }
