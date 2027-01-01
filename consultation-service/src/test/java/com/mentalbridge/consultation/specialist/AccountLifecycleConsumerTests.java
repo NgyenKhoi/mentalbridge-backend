@@ -271,6 +271,18 @@ class AccountLifecycleConsumerTests {
 	}
 
 	@Test
+	void userSuspensionHistoryNamesTheUserWrittenToCancelledBy() throws Exception {
+		var userId = UUID.randomUUID();
+		var statement = upcomingAppointment(UUID.randomUUID());
+		when(statement.update()).thenReturn(1);
+
+		consumer.onMessage(disabledUser(userId));
+
+		verify(statement).param("actor", userId);
+		verify(statement, never()).param("actor", SpecialistAccountLifecycleService.SYSTEM_ACTOR_ID);
+	}
+
+	@Test
 	void userSuspensionRollsBackWhenTheHeldCreditCannotBeReleased() throws Exception {
 		var statement = upcomingAppointment(UUID.randomUUID());
 		when(statement.update()).thenReturn(1, 0);
@@ -300,6 +312,10 @@ class AccountLifecycleConsumerTests {
 	}
 
 	private String disabledUser() {
+		return disabledUser(UUID.randomUUID());
+	}
+
+	private String disabledUser(UUID userId) {
 		return """
 				{
 				  "messageType": "identity.account.state-changed",
@@ -311,7 +327,7 @@ class AccountLifecycleConsumerTests {
 				    "reasonCode": "POLICY_VIOLATION"
 				  }
 				}
-				""".formatted(NOW, UUID.randomUUID());
+				""".formatted(NOW, userId);
 	}
 
 	private SpecialistProfileEntity approvedProfile(UUID specialistId) {

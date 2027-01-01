@@ -510,6 +510,13 @@ class SubscriptionBillingIntegrationTests extends ConsultationTestProperties {
 				where p.account_id=:id and c.state='REVOKED'
 				""").param("id", upgradingUser).query(Long.class).single()).isEqualTo(4);
 		assertThat(upgradeCreditSnapshots(upgrade.paymentId())).isEqualTo(originalSnapshots);
+		assertThat(jdbc.sql("""
+				select event_type || ':' || count(*) from service_credit_ledger
+				where account_id=:id and event_type in ('UPGRADE_HELD', 'UPGRADE_RELEASED', 'UPGRADE_REVOKED', 'REVOKED')
+				 and appointment_id is null
+				group by event_type order by event_type
+				""").param("id", upgradingUser).query(String.class).list())
+				.containsExactly("UPGRADE_HELD:8", "UPGRADE_RELEASED:4", "UPGRADE_REVOKED:4");
 	}
 
 	@Test

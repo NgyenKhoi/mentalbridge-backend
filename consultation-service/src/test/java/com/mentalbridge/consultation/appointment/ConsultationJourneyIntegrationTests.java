@@ -98,6 +98,7 @@ class ConsultationJourneyIntegrationTests extends ConsultationTestProperties {
 		assertThat(completed.path("completionFactId").isTextual()).isTrue();
 		assertThat(eventCount(id, "CONSUMED")).isOne();
 		assertThat(earningCount(id)).isOne();
+		assertThat(outboxStatuses(id)).containsSubsequence("CONFIRMED", "IN_PROGRESS", "SESSION_ENDED", "COMPLETED");
 		var published = send(fixture.specialist(), "POST", "/api/v1/specialist/appointments/" + id + "/session-summaries",
 				summary(), 201, command("mb623-publish-summary", null));
 		assertThat(send(fixture.specialist(), "POST", "/api/v1/specialist/appointments/" + id + "/session-summaries",
@@ -467,6 +468,11 @@ class ConsultationJourneyIntegrationTests extends ConsultationTestProperties {
 	private long eventCount(UUID id, String event) {
 		return jdbc.sql("select count(*) from service_credit_ledger where appointment_id=:id and event_type=:event")
 				.param("id", id).param("event", event).query(Long.class).single();
+	}
+
+	private List<String> outboxStatuses(UUID id) {
+		return jdbc.sql("select payload->>'status' from appointment_outbox_event where appointment_id=:id order by appointment_version")
+				.param("id", id).query(String.class).list();
 	}
 
 	private long earningCount(UUID id) {

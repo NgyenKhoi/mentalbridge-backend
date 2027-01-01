@@ -403,7 +403,13 @@ CREATE TABLE consultation.service_credit_ledger (
     appointment_id uuid,
     idempotency_key varchar(128) NOT NULL,
     occurred_at timestamptz NOT NULL,
-    UNIQUE (account_id, idempotency_key)
+    UNIQUE (account_id, idempotency_key),
+    CHECK (event_type IN ('PROVISIONED', 'HELD', 'CONSUMED', 'RELEASED', 'FORFEITED', 'ADJUSTED_RELEASED',
+        'REVOKED', 'UPGRADE_HELD', 'UPGRADE_RELEASED', 'UPGRADE_REVOKED')),
+    CHECK ((event_type IN ('PROVISIONED', 'UPGRADE_HELD', 'UPGRADE_RELEASED', 'UPGRADE_REVOKED') AND appointment_id IS NULL)
+        OR event_type = 'REVOKED'
+        OR (event_type IN ('HELD', 'CONSUMED', 'RELEASED', 'FORFEITED', 'ADJUSTED_RELEASED')
+            AND appointment_id IS NOT NULL))
 );
 
 CREATE TABLE consultation.availability_slot (

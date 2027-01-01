@@ -332,6 +332,7 @@ public class ServiceCreditService {
 				""").param("accountId", accountId).query(Integer.class).single();
 	}
 
+	// shortcut: upgrade hold/release/revoke facts stay out of owner history until the CreditLedgerEventType contract lists them.
 	private List<ServiceCreditResponse.LedgerEvent> history(UUID accountId) {
 		return jdbc.sql("""
 				select l.id, l.credit_id, l.event_type, p.source, p.package_code,
@@ -339,7 +340,7 @@ public class ServiceCreditService {
 				from service_credit_ledger l
 				join service_credit c on c.id=l.credit_id
 				join service_credit_period p on p.id=c.period_id
-				where l.account_id=:accountId
+				where l.account_id=:accountId and l.event_type not in ('UPGRADE_HELD', 'UPGRADE_RELEASED', 'UPGRADE_REVOKED')
 				order by l.occurred_at desc, l.id desc limit :limit
 				""").param("accountId", accountId).param("limit", HISTORY_LIMIT)
 				.query((row, ignored) -> new ServiceCreditResponse.LedgerEvent(row.getObject("id", UUID.class),

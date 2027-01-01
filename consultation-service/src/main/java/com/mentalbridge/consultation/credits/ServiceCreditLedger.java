@@ -48,7 +48,7 @@ public class ServiceCreditLedger {
 				""").param("now", database(now)).param("id", creditId)
 				.param("appointmentId", appointmentId).update();
 		if (revokedCredit != 1) return false;
-		revocationLedger(creditId, actorId, now);
+		revocationLedger(creditId, actorId, appointmentId, now);
 		return true;
 	}
 
@@ -58,42 +58,65 @@ public class ServiceCreditLedger {
 				 where id=:id and state in ('AVAILABLE','UPGRADE_HELD')
 				""").param("now", database(now)).param("id", creditId).update();
 		if (revoked != 1) return false;
-		revocationLedger(creditId, actorId, now);
+		revocationLedger(creditId, actorId, null, now);
 		return true;
 	}
 
 	public void holdForUpgrade(UUID upgradeId, Instant now) {
 		jdbc.sql("""
-				update service_credit c set state='UPGRADE_HELD', updated_at=:now, version=version+1
-				from subscription_upgrade_credit uc where uc.upgrade_id=:upgradeId and uc.credit_id=c.id
-				""").param("now", database(now)).param("upgradeId", upgradeId).update();
+				with moved as (
+				 update service_credit c set state='UPGRADE_HELD', updated_at=:now, version=c.version+1
+				 from subscription_upgrade_credit uc, service_credit_period p
+				 where uc.upgrade_id=:upgradeId and uc.credit_id=c.id and p.id=c.period_id
+				 returning c.id, p.account_id, uc.upgrade_id
+				)
+				""" + upgradeLedger("UPGRADE_HELD", "upgrade-hold:"))
+				.param("now", database(now)).param("upgradeId", upgradeId).update();
 	}
 
 	public void revokeUpgradeHeld(UUID paymentId, Instant now) {
 		jdbc.sql("""
-				update service_credit c set state='REVOKED', updated_at=:now, version=c.version+1
-				from subscription_upgrade_credit uc join subscription_upgrade u on u.id=uc.upgrade_id
-				where u.payment_id=:paymentId and uc.credit_id=c.id and c.state='UPGRADE_HELD'
-				""").param("now", database(now)).param("paymentId", paymentId).update();
+				with moved as (
+				 update service_credit c set state='REVOKED', updated_at=:now, version=c.version+1
+				 from subscription_upgrade_credit uc join subscription_upgrade u on u.id=uc.upgrade_id,
+				  service_credit_period p
+				 where u.payment_id=:paymentId and uc.credit_id=c.id and c.state='UPGRADE_HELD' and p.id=c.period_id
+				 returning c.id, p.account_id, uc.upgrade_id
+				)
+				""" + upgradeLedger("UPGRADE_REVOKED", "upgrade-revoke:"))
+				.param("now", database(now)).param("paymentId", paymentId).update();
 	}
 
+	// One release event whether the credit returns AVAILABLE or EXPIRED, as appointment releases do.
 	public void releaseUpgradeHeld(UUID paymentId, Instant now) {
 		jdbc.sql("""
-				update service_credit c set state=case when p.period_end > :now then 'AVAILABLE' else 'EXPIRED' end,
-				 updated_at=:now, version=c.version+1
-				from service_credit_period p, subscription_upgrade_credit uc, subscription_upgrade u
-				where c.period_id=p.id and u.id=uc.upgrade_id and uc.credit_id=c.id
-				 and u.payment_id=:paymentId and c.state='UPGRADE_HELD'
-				""").param("now", database(now)).param("paymentId", paymentId).update();
+				with moved as (
+				 update service_credit c set state=case when p.period_end > :now then 'AVAILABLE' else 'EXPIRED' end,
+				  updated_at=:now, version=c.version+1
+				 from service_credit_period p, subscription_upgrade_credit uc, subscription_upgrade u
+				 where c.period_id=p.id and u.id=uc.upgrade_id and uc.credit_id=c.id
+				  and u.payment_id=:paymentId and c.state='UPGRADE_HELD'
+				 returning c.id, p.account_id, uc.upgrade_id
+				)
+				""" + upgradeLedger("UPGRADE_RELEASED", "upgrade-release:"))
+				.param("now", database(now)).param("paymentId", paymentId).update();
 	}
 
-	private void revocationLedger(UUID creditId, UUID actorId, Instant now) {
+	private String upgradeLedger(String eventType, String keyPrefix) {
+		return """
+				insert into service_credit_ledger
+				 (id, credit_id, account_id, event_type, appointment_id, idempotency_key, occurred_at)
+				select gen_random_uuid(), id, account_id, '%s', null, '%s' || upgrade_id || ':' || id, :now from moved
+				""".formatted(eventType, keyPrefix);
+	}
+
+	private void revocationLedger(UUID creditId, UUID actorId, UUID appointmentId, Instant now) {
 		jdbc.sql("""
 				insert into service_credit_ledger
 				 (id, credit_id, account_id, event_type, appointment_id, idempotency_key, occurred_at)
-				values (:id, :creditId, :actorId, 'REVOKED', null, :key, :now)
+				values (:id, :creditId, :actorId, 'REVOKED', :appointmentId, :key, :now)
 				""").param("id", UUID.randomUUID()).param("creditId", creditId).param("actorId", actorId)
-				.param("key", "subscription-cancel:" + creditId).param("now", database(now)).update();
+				.param("appointmentId", appointmentId).param("key", "subscription-cancel:" + creditId).param("now", database(now)).update();
 	}
 
 	private OffsetDateTime database(Instant instant) {
