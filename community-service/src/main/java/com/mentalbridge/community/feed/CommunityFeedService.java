@@ -21,7 +21,6 @@ import com.mentalbridge.community.feed.CommunityResponses.Counts;
 import com.mentalbridge.community.feed.CommunityResponses.Feed;
 import com.mentalbridge.community.feed.CommunityResponses.Media;
 import com.mentalbridge.community.feed.CommunityResponses.MediaAvailability;
-import com.mentalbridge.community.feed.CommunityResponses.MediaType;
 import com.mentalbridge.community.feed.CommunityResponses.PostDetail;
 import com.mentalbridge.community.feed.CommunityResponses.PostSummary;
 import com.mentalbridge.community.feed.CommunityResponses.ResourceAttachment;
@@ -194,8 +193,7 @@ public class CommunityFeedService {
 	private List<Media> media(CommunityPostEntity post) {
 		return post.media().stream()
 				.filter(item -> item.state() == CommunityMediaEntity.State.READY)
-				.map(item -> new Media(item.id(), MediaType.valueOf(item.mediaType().name()), item.deliveryUrl(),
-						item.width(), item.height(), item.durationSeconds(), item.altText()))
+				.map(Media::from)
 				.toList();
 	}
 

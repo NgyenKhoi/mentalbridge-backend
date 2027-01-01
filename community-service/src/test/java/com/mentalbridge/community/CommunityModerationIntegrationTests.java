@@ -105,6 +105,8 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 	@Test
 	void adminModerationRecordsAuditAndRestrictsCommunityWithoutClinicalSideEffects() throws Exception {
 		var postId = createPost();
+		attachMedia(postId, "READY", "https://cdn.example.test/moderation-evidence.jpg", 0);
+		attachMedia(postId, "PROCESSING", null, 1);
 		report(postId, "SPAM", "moderation-report-action-0001");
 		report(postId, "SELF_HARM_OR_CRISIS_CONCERN", "moderation-report-action-0002");
 		var caseId = jdbc.sql("select id from community_moderation_case").query(UUID.class).single();
@@ -116,7 +118,10 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 		mvc.perform(get("/api/v1/community/admin/moderation-cases").param("state", "OPEN").with(admin()))
 				.andExpect(status().isOk()).andExpect(jsonPath("$[0].caseId").value(caseId.toString()))
 				.andExpect(jsonPath("$[0].reportContexts[0]").value("Xem xét"))
-				.andExpect(jsonPath("$[0].evidence.content").value("Một câu chuyện cần không gian an toàn."));
+				.andExpect(jsonPath("$[0].evidence.content").value("Một câu chuyện cần không gian an toàn."))
+				.andExpect(jsonPath("$[0].evidence.media.length()").value(1))
+				.andExpect(jsonPath("$[0].evidence.media[0].type").value("IMAGE"))
+				.andExpect(jsonPath("$[0].evidence.media[0].url").value("https://cdn.example.test/moderation-evidence.jpg"));
 		mvc.perform(post("/api/v1/community/admin/moderation-cases/{id}/actions", caseId).with(admin())
 				.header("Idempotency-Key", "moderation-action-hide-0001")
 				.contentType(MediaType.APPLICATION_JSON)
@@ -335,6 +340,16 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 				.andExpect(jsonPath("$.content").doesNotExist())
 				.andExpect(jsonPath("$.authorSubject").doesNotExist())
 				.andExpect(jsonPath("$.details").doesNotExist());
+	}
+
+	private void attachMedia(UUID postId, String state, String url, int position) {
+		jdbc.sql("""
+				insert into community_media
+				(id, owner_profile_id, post_id, media_type, state, delivery_url, width, height,
+				 duration_seconds, alt_text, position, created_at, updated_at, version)
+				values (:id, :ownerId, :postId, IMAGE, :state, :url, 1200, 800, null, null, :position, now(), now(), 0)
+				""").param("id", UUID.randomUUID()).param("ownerId", profileId(AUTHOR)).param("postId", postId)
+				.param("state", state).param("url", url, java.sql.Types.VARCHAR).param("position", position).update();
 	}
 
 	private UUID createPost() throws Exception {

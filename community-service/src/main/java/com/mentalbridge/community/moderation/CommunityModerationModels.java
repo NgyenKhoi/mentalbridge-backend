@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.mentalbridge.community.feed.CommunityResponses.Media;
+
 final class CommunityModerationModels {
 
 	private CommunityModerationModels() {
@@ -31,7 +33,7 @@ final class CommunityModerationModels {
 	record CreateModerationActionRequest(Action action, String reasonCode) {
 	}
 
-	record Evidence(String content, String state, long version) {
+	record Evidence(String content, String state, long version, List<Media> media) {
 	}
 
 	record ActionRecord(UUID actionId, Action action, String reasonCode, UUID actorSubject,

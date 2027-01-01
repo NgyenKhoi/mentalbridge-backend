@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.community.feed.CommunityPostRequests.WritePostRequest;
+import com.mentalbridge.community.feed.CommunityResponses.Media;
 import com.mentalbridge.community.feed.CommunityResponses.PostDetail;
 import com.mentalbridge.community.shared.CommunityApiException;
 
@@ -105,6 +106,11 @@ public class CommunityPostService {
 		}
 		post.delete(now);
 		posts.flush();
+	}
+
+	@Transactional(readOnly = true)
+	public List<Media> readyMedia(UUID postId) {
+		return media.findByPostAndState(postId, CommunityMediaEntity.State.READY).stream().map(Media::from).toList();
 	}
 
 	@Transactional(propagation = Propagation.MANDATORY)

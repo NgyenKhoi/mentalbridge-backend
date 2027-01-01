@@ -44,6 +44,11 @@ public final class CommunityResponses {
 
 	public record Media(UUID mediaId, MediaType type, String url, Integer width, Integer height,
 			Integer durationSeconds, String altText) {
+
+		static Media from(CommunityMediaEntity item) {
+			return new Media(item.id(), MediaType.valueOf(item.mediaType().name()), item.deliveryUrl(),
+					item.width(), item.height(), item.durationSeconds(), item.altText());
+		}
 	}
 
 	public enum MediaType { IMAGE, VIDEO }

@@ -204,7 +204,8 @@ class CommunityModerationService {
 						rs.getString("resulting_state"), rs.getLong("target_version"),
 						rs.getTimestamp("created_at").toInstant())).list();
 		return new ModerationCase(row.id(), row.targetType(), row.targetId(), row.state(), row.priority(), reasons, contexts,
-				new Evidence(row.evidenceContent(), row.evidenceState(), row.evidenceVersion()), actions,
+				new Evidence(row.evidenceContent(), row.evidenceState(), row.evidenceVersion(),
+						row.targetType() == TargetType.POST ? posts.readyMedia(row.targetId()) : List.of()), actions,
 				row.createdAt(), row.updatedAt(), row.version());
 	}
 

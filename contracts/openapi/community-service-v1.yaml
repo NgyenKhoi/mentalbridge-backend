@@ -1331,11 +1331,16 @@ components:
     ModerationEvidence:
       type: object
       additionalProperties: false
-      required: [content, state, version]
+      required: [content, state, version, media]
       properties:
         content: { type: string, maxLength: 5000 }
         state: { type: string, minLength: 1, maxLength: 24 }
         version: { type: integer, minimum: 0 }
+        media:
+          type: array
+          maxItems: 10
+          description: READY post media shown to moderators; empty for comments.
+          items: { $ref: "#/components/schemas/CommunityMedia" }
     ModerationActionRecord:
       type: object
       additionalProperties: false
