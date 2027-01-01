@@ -17,6 +17,10 @@ interface CommunityMediaRepository extends JpaRepository<CommunityMediaEntity, U
 	@Query("select media from CommunityMediaEntity media where media.id in :ids")
 	List<CommunityMediaEntity> findAllByIdForUpdate(@Param("ids") List<UUID> ids);
 
+	@Query("select media from CommunityMediaEntity media where media.post.id = :postId and media.state = :state order by media.position, media.id")
+	List<CommunityMediaEntity> findByPostAndState(@Param("postId") UUID postId,
+			@Param("state") CommunityMediaEntity.State state);
+
 	@Query("select media from CommunityMediaEntity media join fetch media.owner owner where media.id = :id and owner.accountSubject = :subject")
 	Optional<CommunityMediaEntity> findOwnedById(@Param("id") UUID id, @Param("subject") UUID subject);
 
