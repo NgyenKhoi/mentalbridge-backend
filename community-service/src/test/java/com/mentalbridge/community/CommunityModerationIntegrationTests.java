@@ -347,7 +347,7 @@ class CommunityModerationIntegrationTests extends CommunityTestProperties {
 				insert into community_media
 				(id, owner_profile_id, post_id, media_type, state, delivery_url, width, height,
 				 duration_seconds, alt_text, position, created_at, updated_at, version)
-				values (:id, :ownerId, :postId, IMAGE, :state, :url, 1200, 800, null, null, :position, now(), now(), 0)
+				values (:id, :ownerId, :postId, 'IMAGE', :state, :url, 1200, 800, null, null, :position, now(), now(), 0)
 				""").param("id", UUID.randomUUID()).param("ownerId", profileId(AUTHOR)).param("postId", postId)
 				.param("state", state).param("url", url, java.sql.Types.VARCHAR).param("position", position).update();
 	}
