@@ -10,17 +10,21 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.mentalbridge.care.profile.UserProfileRepository;
+
 @Service
 public class SpecialistClientContinuityService {
 
 	private final AppointmentContextClient appointments;
+	private final UserProfileRepository profiles;
 	private final JdbcClient jdbc;
 	private final TransactionTemplate transactions;
 	private final Clock clock;
 
-	public SpecialistClientContinuityService(AppointmentContextClient appointments, JdbcClient jdbc,
-			TransactionTemplate transactions, Clock clock) {
+	public SpecialistClientContinuityService(AppointmentContextClient appointments, UserProfileRepository profiles,
+			JdbcClient jdbc, TransactionTemplate transactions, Clock clock) {
 		this.appointments = appointments;
+		this.profiles = profiles;
 		this.jdbc = jdbc;
 		this.transactions = transactions;
 		this.clock = clock;
@@ -35,8 +39,7 @@ public class SpecialistClientContinuityService {
 			SpecialistClientRelationshipProjection relationships) {
 		var now = clock.instant();
 		var items = relationships.items().stream().map(relationship -> {
-			var name = jdbc.sql("select display_name from user_profile where account_id=:userId")
-					.param("userId", relationship.userAccountId()).query(String.class).optional()
+			var name = profiles.findDisplayNameByAccountId(relationship.userAccountId())
 					.orElse("Người dùng MentalBridge");
 			var access = access(relationship, specialistId, now);
 			audit(relationship.appointmentId(), access.grantId(), specialistId, correlationId,

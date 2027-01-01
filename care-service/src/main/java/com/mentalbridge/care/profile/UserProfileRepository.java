@@ -18,4 +18,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfileEntity, 
 
 	@Query("select profile.timezone from UserProfileEntity profile where profile.accountId = :accountId")
 	Optional<String> findTimezoneByAccountId(@Param("accountId") UUID accountId);
+
+	@Query("select profile.displayName from UserProfileEntity profile where profile.accountId = :accountId")
+	Optional<String> findDisplayNameByAccountId(@Param("accountId") UUID accountId);
 }
