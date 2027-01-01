@@ -1093,6 +1093,7 @@ paths:
         - name: If-Match
           in: header
           required: true
+          description: Quoted entity version; a version above the signed 64-bit maximum is rejected with 400.
           schema: { type: string, pattern: '^"[0-9]+"$' }
       requestBody:
         required: true
@@ -1126,6 +1127,7 @@ paths:
         - name: If-Match
           in: header
           required: true
+          description: Quoted entity version; a version above the signed 64-bit maximum is rejected with 400.
           schema: { type: string, pattern: '^"[0-9]+"$' }
       responses:
         "204": { description: Self-report content deleted }
@@ -3998,12 +4000,14 @@ components:
       name: If-Match
       in: header
       required: false
+      description: Quoted entity version; a version above the signed 64-bit maximum is rejected with 400.
       schema: { type: string, pattern: '^"[0-9]+"$' }
       example: '"3"'
     RequiredIfMatch:
       name: If-Match
       in: header
       required: true
+      description: Quoted entity version; a version above the signed 64-bit maximum is rejected with 400.
       schema: { type: string, pattern: '^"[0-9]+"$' }
       example: '"3"'
     AssessmentCursor:

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.consultationbrief.ConsultationBriefAiDraftService.JobView;
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 
 @RestController
 @RequestMapping("/api/v1/consultation-briefs/{appointmentId}/ai-draft-jobs")
@@ -48,15 +49,8 @@ public class ConsultationBriefAiDraftController {
 	}
 
 	private long version(String value) {
-		if (value == null || !value.matches("\\\"[0-9]+\\\"")) {
-			throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "CONSULTATION_BRIEF_VERSION_REQUIRED",
-					"If-Match must contain the quoted current consultation brief version");
-		}
-		try { return Long.parseLong(value.substring(1, value.length() - 1)); }
-		catch (NumberFormatException exception) {
-			throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "CONSULTATION_BRIEF_VERSION_REQUIRED",
-					"If-Match must contain the quoted current consultation brief version");
-		}
+		return IfMatchVersion.parse(value, () -> new ApiException(HttpStatus.PRECONDITION_REQUIRED,
+				"CONSULTATION_BRIEF_VERSION_REQUIRED", "If-Match must contain the quoted current consultation brief version"));
 	}
 
 	private UUID correlation(UUID supplied) {

@@ -103,4 +103,81 @@ class SupportPlanActivityOccurrenceServiceTests {
 		assertThat(completed.completedAt()).isEqualTo(monday);
 		assertThat(skipped.skippedAt()).isEqualTo(monday);
 	}
+
+	@Test
+	void readsDoNotGenerateDaysBeforeTheScheduleWasActivated() {
+		assertThat(datesReadAfterLateActivation("RESOURCE", "DAILY"))
+				.containsExactly("2026-10-16", "2026-10-17", "2026-10-18");
+	}
+
+	@Test
+	void lateActivationKeepsAnEarlierReassessmentDueDay() {
+		assertThat(datesReadAfterLateActivation("REASSESSMENT_SCREENING", "ONCE")).containsExactly("2026-10-12");
+	}
+
+	private List<String> datesReadAfterLateActivation(String actionType, String recurrence) {
+		UUID user = UUID.randomUUID();
+		LocalDate monday = LocalDate.parse("2026-10-12");
+		Instant friday = Instant.parse("2026-10-16T03:00:00Z");
+		var plan = mock(SupportPlanEntity.class);
+		when(plan.id()).thenReturn(UUID.randomUUID());
+		when(plan.userId()).thenReturn(user);
+		when(plan.status()).thenReturn("ACTIVE");
+		var schedule = schedule(plan, actionType, recurrence, monday, friday);
+		var plans = mock(SupportPlanRepository.class);
+		var schedules = mock(SupportPlanActivityScheduleRepository.class);
+		var occurrences = mock(SupportPlanActivityOccurrenceRepository.class);
+		var profiles = mock(com.mentalbridge.care.profile.UserProfileRepository.class);
+		when(plans.findByUserIdAndStatusInForUpdate(user, List.of("ACTIVE", "PAUSED"))).thenReturn(Optional.of(plan));
+		when(profiles.findTimezoneByAccountId(user)).thenReturn(Optional.of("Asia/Ho_Chi_Minh"));
+		when(schedules.findBySupportPlanIdForUpdate(plan.id())).thenReturn(List.of(schedule));
+		var reader = new SupportPlanActivityOccurrenceService(plans, null, null, schedules, occurrences, profiles,
+				null, Clock.fixed(friday, java.time.ZoneOffset.UTC), new com.fasterxml.jackson.databind.ObjectMapper());
+
+		reader.loadV3Window(user, monday, monday.plusDays(6));
+
+		return generatedDates(occurrences);
+	}
+
+	@Test
+	void resumeCancelsEveryPausedDayInsteadOfLeavingItForLaterReads() {
+		UUID planId = UUID.randomUUID();
+		Instant activatedAt = Instant.parse("2026-10-01T03:00:00Z");
+		Instant pausedAt = Instant.parse("2026-10-03T03:00:00Z");
+		Instant resumedAt = Instant.parse("2026-10-22T03:00:00Z");
+		var plan = mock(SupportPlanEntity.class);
+		when(plan.id()).thenReturn(planId);
+		when(plan.userId()).thenReturn(UUID.randomUUID());
+		var schedule = schedule(plan, "RESOURCE", "DAILY", LocalDate.parse("2026-10-01"), activatedAt);
+		schedule.pause(pausedAt);
+		var plans = mock(SupportPlanRepository.class);
+		var schedules = mock(SupportPlanActivityScheduleRepository.class);
+		var occurrences = mock(SupportPlanActivityOccurrenceRepository.class);
+		when(plans.findById(planId)).thenReturn(Optional.of(plan));
+		when(schedules.findBySupportPlanIdForUpdate(planId)).thenReturn(List.of(schedule));
+		var service = new SupportPlanActivityOccurrenceService(plans, null, null, schedules, occurrences, null,
+				null, Clock.fixed(resumedAt, java.time.ZoneOffset.UTC), new com.fasterxml.jackson.databind.ObjectMapper());
+
+		service.resume(plan, resumedAt);
+
+		assertThat(generatedDates(occurrences)).contains("2026-10-03", "2026-10-16", "2026-10-21", "2026-10-22");
+		verify(occurrences).cancelPausedGap(schedule.id(), pausedAt, resumedAt);
+	}
+
+	private SupportPlanActivityScheduleEntity schedule(SupportPlanEntity plan, String actionType, String recurrence,
+			LocalDate effectiveFrom, Instant activatedAt) {
+		var action = mock(PlanActionEntity.class);
+		when(action.id()).thenReturn(UUID.randomUUID());
+		when(action.actionType()).thenReturn(actionType);
+		when(action.presentationTitle()).thenReturn("Read");
+		return SupportPlanActivityScheduleEntity.revisionForAction(UUID.randomUUID(), plan, action, 1,
+				SupportPlanActivityOccurrenceService.SCHEDULE_POLICY_VERSION_V2, recurrence, null, null, 5,
+				LocalTime.of(9, 0), "Asia/Ho_Chi_Minh", effectiveFrom, null, false, "ACTIVE", activatedAt);
+	}
+
+	private List<String> generatedDates(SupportPlanActivityOccurrenceRepository occurrences) {
+		return org.mockito.Mockito.mockingDetails(occurrences).getInvocations().stream()
+				.filter(invocation -> invocation.getMethod().getName().equals("insertNativeIfAbsent"))
+				.map(invocation -> invocation.getArgument(5).toString()).distinct().sorted().toList();
+	}
 }

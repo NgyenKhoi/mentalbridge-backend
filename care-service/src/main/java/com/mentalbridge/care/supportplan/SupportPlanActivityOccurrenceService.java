@@ -553,8 +553,22 @@ public class SupportPlanActivityOccurrenceService {
 			activate(plan, now);
 			return;
 		}
+		var cycle = SupportPlanCycle.view(plan, now);
 		for (var schedule : values) {
+			// A paused schedule is immutable until resume, so its updatedAt is the pause instant.
+			Instant pausedAt = "PAUSED".equals(schedule.status()) ? schedule.updatedAt() : null;
 			schedule.resume(now);
+			if (pausedAt == null) continue;
+			// Rows for paused days never existed beyond the horizon; create them cancelled so reads cannot open them.
+			ZoneId zone = zone(schedule.timezone());
+			LocalDate today = now.atZone(zone).toLocalDate();
+			LocalDate pausedOn = pausedAt.atZone(zone).toLocalDate();
+			// Reads never generate before today minus the query window, so older paused days need no row.
+			LocalDate earliestReadable = today.minusDays(MAX_QUERY_DAYS + 1);
+			LocalDate from = pausedOn.isBefore(earliestReadable) ? earliestReadable : pausedOn;
+			generateOne(schedule, from, today, cycle == null ? null : cycle.startedOn(),
+					cycle == null ? null : cycle.reviewDueOn(), now);
+			occurrences.cancelPausedGap(schedule.id(), pausedAt, now);
 		}
 		if (SupportPlanCycle.applies(plan)) rescheduleCycleReview(plan, now, false);
 		occurrences.restoreFuturePaused(plan.id(), now);
@@ -700,6 +714,10 @@ public class SupportPlanActivityOccurrenceService {
 	private void generateOne(SupportPlanActivityScheduleEntity schedule,
 			LocalDate from, LocalDate through, LocalDate cycleStartedOn, LocalDate reviewDueOn, Instant now) {
 		LocalDate start = from.isBefore(schedule.effectiveFrom()) ? schedule.effectiveFrom() : from;
+		if (schedule.activatedAt() != null && !"REASSESSMENT_SCREENING".equals(schedule.sourceActionType())) {
+			LocalDate activatedOn = schedule.activatedAt().atZone(zone(schedule.timezone())).toLocalDate();
+			if (start.isBefore(activatedOn)) start = activatedOn;
+		}
 		if (cycleStartedOn != null && !"REASSESSMENT_SCREENING".equals(schedule.sourceActionType())
 				&& start.isBefore(cycleStartedOn)) start = cycleStartedOn;
 		LocalDate generationEnd = generationEnd(schedule);

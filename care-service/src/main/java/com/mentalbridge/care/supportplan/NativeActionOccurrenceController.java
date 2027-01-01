@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -65,9 +66,7 @@ public class NativeActionOccurrenceController {
 	}
 
 	private long version(String ifMatch) {
-		if (ifMatch == null || !ifMatch.matches("^\"[0-9]+\"$")) throw invalidVersion();
-		try { return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1)); }
-		catch (NumberFormatException exception) { throw invalidVersion(); }
+		return IfMatchVersion.parse(ifMatch, this::invalidVersion);
 	}
 
 	private ApiException invalidVersion() {

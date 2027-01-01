@@ -150,6 +150,7 @@ class SupportPlanActivityScheduleEntity {
 	LocalDate occurrenceGenerationUntil() { return occurrenceGenerationUntil; }
 	String status() { return status; }
 	Instant activatedAt() { return activatedAt; }
+	Instant updatedAt() { return updatedAt; }
 
 	void moveDraftOnce(LocalDate dueOn, Instant now) {
 		if (!"DRAFT".equals(status) || !"ONCE".equals(recurrenceType)) return;

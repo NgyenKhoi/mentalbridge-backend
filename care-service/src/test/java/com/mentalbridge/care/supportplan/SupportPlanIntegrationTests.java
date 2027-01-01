@@ -1562,6 +1562,32 @@ class SupportPlanIntegrationTests extends CareTestProperties {
 	}
 
 	@Test
+	void lateActivationDoesNotBackfillDaysBeforeActivation() throws Exception {
+		var userId = insertProfile();
+		var evaluationId = evaluation(userId, "MINIMAL", "MINIMAL", false);
+		var planId = UUID.fromString(createPlan(userId, evaluationId, "support-plan-late-activation-create")
+				.path("supportPlanId").asText());
+		var created = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(4);
+		assertThat(jdbc.sql("update support_plan_activity_schedule set effective_from = :day "
+				+ "where support_plan_id = :id and status = 'DRAFT'")
+				.param("day", created).param("id", planId).update()).isPositive();
+		mvc.perform(post("/api/v1/support-plans/{id}/activate", planId).with(user(userId))
+				.header("If-Match", "\"0\"").header("Idempotency-Key", "support-plan-late-activation-activate"))
+				.andExpect(status().isOk());
+
+		mvc.perform(get("/api/v1/support-plan-occurrences").with(user(userId))
+				.param("from", created.minusDays(1).toString()).param("through", created.plusDays(5).toString()))
+				.andExpect(status().isOk());
+
+		assertThat(jdbc.sql("""
+				select count(*) from support_plan_activity_occurrence occurrence
+				join support_plan_activity_schedule schedule on schedule.id = occurrence.activity_schedule_id
+				where occurrence.support_plan_id = :id
+				  and occurrence.local_date < cast(schedule.activated_at at time zone schedule.timezone as date)
+				""").param("id", planId).query(Long.class).single()).isZero();
+	}
+
+	@Test
 	void legacyHistoryOmitsTerminalNativePlans() throws Exception {
 		var userId = insertProfile();
 		var evaluationId = evaluation(userId, "MINIMAL", "MINIMAL", false);

@@ -24,6 +24,7 @@ import com.mentalbridge.care.consultationbrief.ConsultationBriefService.SaveDraf
 import com.mentalbridge.care.consultationbrief.ConsultationBriefService.ScreeningContextList;
 import com.mentalbridge.care.consultationbrief.ConsultationBriefService.SpecialistBriefView;
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -114,15 +115,8 @@ public class ConsultationBriefController {
 	}
 
 	private long requiredVersion(String value) {
-		if (value == null || !value.matches("\\\"[0-9]+\\\"")) {
-			throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "CONSULTATION_BRIEF_VERSION_REQUIRED",
-					"If-Match must contain the quoted current consultation brief version");
-		}
-		try { return Long.parseLong(value.substring(1, value.length() - 1)); }
-		catch (NumberFormatException exception) {
-			throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "CONSULTATION_BRIEF_VERSION_REQUIRED",
-					"If-Match must contain the quoted current consultation brief version");
-		}
+		return IfMatchVersion.parse(value, () -> new ApiException(HttpStatus.PRECONDITION_REQUIRED,
+				"CONSULTATION_BRIEF_VERSION_REQUIRED", "If-Match must contain the quoted current consultation brief version"));
 	}
 
 	public record SaveDraftRequest(@NotBlank @Size(max = 1000) String currentSituation,

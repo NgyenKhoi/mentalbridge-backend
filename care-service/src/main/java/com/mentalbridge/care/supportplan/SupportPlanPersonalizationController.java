@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mentalbridge.care.shared.ApiException;
+import com.mentalbridge.care.shared.IfMatchVersion;
 import com.mentalbridge.care.supportplan.SupportPlanPersonalizationService.ActivityMode;
 import com.mentalbridge.care.supportplan.SupportPlanPersonalizationService.CommonBarrier;
 import com.mentalbridge.care.supportplan.SupportPlanPersonalizationService.DesiredPace;
@@ -54,7 +55,8 @@ public class SupportPlanPersonalizationController {
 	}
 
 	private long version(String ifMatch) {
-		return Long.parseLong(ifMatch.substring(1, ifMatch.length() - 1));
+		return IfMatchVersion.parse(ifMatch, () -> new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+				"If-Match must contain a valid personalization revision"));
 	}
 
 	private UUID subject(Jwt jwt) {
