@@ -40,7 +40,8 @@ class ActivityDashboardServiceTests {
 
 	@BeforeEach
 	void setUp() {
-		service = new ActivityDashboardService(assessments, occurrences, journal, consultation, clock);
+		service = new ActivityDashboardService(assessments, occurrences, new JournalActivityClient(journal),
+				new ConsultationActivityClient(consultation), clock);
 		when(assessments.history(any(), isNull(), anyInt())).thenReturn(new HistoryPage(List.of(), null, false));
 		when(occurrences.outcomes(any(), any(), any())).thenReturn(List.of());
 		when(journal.journals(any(), any(), anyInt())).thenReturn(
@@ -134,7 +135,8 @@ class ActivityDashboardServiceTests {
 	void queriesNinetyDaysByLocalMidnightsAcrossDaylightSavingChange() {
 		var zone = ZoneId.of("America/New_York");
 		var dstClock = Clock.fixed(Instant.parse("2026-03-09T12:00:00Z"), ZoneOffset.UTC);
-		var dashboard = new ActivityDashboardService(assessments, occurrences, journal, consultation, dstClock);
+		var dashboard = new ActivityDashboardService(assessments, occurrences, new JournalActivityClient(journal),
+				new ConsultationActivityClient(consultation), dstClock);
 
 		var result = dashboard.dashboard(userId, "owner-token", zone, 90, correlationId);
 

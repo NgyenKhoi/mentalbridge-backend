@@ -29,7 +29,8 @@ import com.mentalbridge.care.shared.ApiException;
 class SafetyDirectoryServiceTests {
 	private static final Instant NOW = Instant.parse("2026-09-18T00:00:00Z");
 	private final ContentSafetyDirectoryHttpClient client = mock(ContentSafetyDirectoryHttpClient.class);
-	private final SafetyDirectoryService service = new SafetyDirectoryService(client, Clock.fixed(NOW, ZoneOffset.UTC));
+	private final SafetyDirectoryService service = new SafetyDirectoryService(
+			new SafetyDirectoryClient(client, Clock.fixed(NOW, ZoneOffset.UTC)));
 
 	@Test
 	void roundsLocationAndMapsDistanceWithoutEchoingCoordinates() {
