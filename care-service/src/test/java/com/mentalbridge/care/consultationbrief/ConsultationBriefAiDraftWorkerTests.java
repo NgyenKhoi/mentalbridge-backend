@@ -30,8 +30,9 @@ class ConsultationBriefAiDraftWorkerTests {
 	private final JdbcClient jdbc = mock(JdbcClient.class);
 	private final JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class, Answers.RETURNS_SELF);
 	private final ConsentService consents = mock(ConsentService.class);
-	private final ConsultationBriefAiDraftWorker worker = new ConsultationBriefAiDraftWorker(client, jdbc,
-			mock(TransactionTemplate.class), new ObjectMapper(), Clock.fixed(Instant.parse("2026-11-06T00:00:00Z"), ZoneOffset.UTC), consents);
+	private final ConsultationBriefAiDraftWorker worker = new ConsultationBriefAiDraftWorker(client,
+			new ConsultationBriefAiDraftRepository(jdbc, new ObjectMapper()), new ConsultationBriefRepository(jdbc, new ObjectMapper()),
+			mock(TransactionTemplate.class), Clock.fixed(Instant.parse("2026-11-06T00:00:00Z"), ZoneOffset.UTC), consents);
 
 	@BeforeEach
 	void jobIsStillRunning() {

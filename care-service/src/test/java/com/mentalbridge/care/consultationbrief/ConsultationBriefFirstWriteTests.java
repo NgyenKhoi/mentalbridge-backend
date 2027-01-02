@@ -67,8 +67,9 @@ class ConsultationBriefFirstWriteTests {
 		var rows = mock(JdbcClient.MappedQuerySpec.class);
 		when(rows.optional()).thenReturn(Optional.empty());
 		doAnswer(invocation -> rows).when(statement).query(any(RowMapper.class));
-		var service = new ConsultationBriefService(appointments, supportEvaluations, jdbc, transactions,
-				new ObjectMapper(), clock);
+		var service = new ConsultationBriefService(appointments, supportEvaluations,
+				new ConsultationBriefRepository(jdbc, new ObjectMapper()),
+				new ConsultationBriefAiDraftRepository(jdbc, new ObjectMapper()), transactions, clock);
 
 		assertThatThrownBy(() -> service.saveDraft(userId, "synthetic-token", UUID.randomUUID(), appointmentId, null,
 				new ConsultationBriefService.SaveDraftCommand("Synthetic situation", UUID.randomUUID(),
@@ -130,7 +131,7 @@ class ConsultationBriefFirstWriteTests {
 		var consents = mock(ConsentService.class);
 		when(consents.authorizeAiContextProcessing(userId)).thenReturn(new ConsentService.AiAuthorizationView(true,
 				"GRANTED", "AI_CONTEXT_PROCESSING", "ai-context-processing-capstone-v1", NOW));
-		return new ConsultationBriefAiDraftService(briefs, consents, worker, jdbc, transactions,
-				new ObjectMapper(), clock);
+		return new ConsultationBriefAiDraftService(briefs, consents, worker,
+				new ConsultationBriefAiDraftRepository(jdbc, new ObjectMapper()), transactions, clock);
 	}
 }
