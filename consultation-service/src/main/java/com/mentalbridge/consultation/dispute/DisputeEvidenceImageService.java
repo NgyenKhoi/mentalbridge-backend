@@ -6,9 +6,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -17,11 +14,12 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.mentalbridge.consultation.dispute.AppointmentDisputeRepository.EvidenceTarget;
+import com.mentalbridge.consultation.dispute.AppointmentDisputeRepository.StoredImage;
 import com.mentalbridge.consultation.dispute.AppointmentDisputeResponse.EvidenceImage;
 import com.mentalbridge.consultation.shared.ApiException;
 import com.mentalbridge.consultation.specialist.SpecialistCredentialStorage;
@@ -33,14 +31,14 @@ public class DisputeEvidenceImageService {
 	static final long MAX_BYTES = 5L * 1024 * 1024;
 	private static final Duration VIEW_TTL = Duration.ofMinutes(5);
 
-	private final JdbcClient jdbc;
+	private final AppointmentDisputeRepository repository;
 	private final ObjectProvider<SpecialistCredentialStorage> storage;
 	private final TransactionTemplate transactions;
 	private final Clock clock;
 
-	public DisputeEvidenceImageService(JdbcClient jdbc, ObjectProvider<SpecialistCredentialStorage> storage,
+	DisputeEvidenceImageService(AppointmentDisputeRepository repository, ObjectProvider<SpecialistCredentialStorage> storage,
 			TransactionTemplate transactions, Clock clock) {
-		this.jdbc = jdbc;
+		this.repository = repository;
 		this.storage = storage;
 		this.transactions = transactions;
 		this.clock = clock;
@@ -71,17 +69,8 @@ public class DisputeEvidenceImageService {
 				var existing = findCommand(userId, idempotencyKey);
 				if (existing != null) return existing;
 				accepting(locked);
-				jdbc.sql("""
-						insert into appointment_dispute_evidence_image (
-						 id, dispute_id, uploaded_by_account_id, media_type, file_bytes, content_sha256,
-						 storage_key, storage_format, idempotency_key, created_at
-						) values (:id, :disputeId, :userId, :mediaType, :bytes, :digest, :key, :format, :command, :now)
-						""").param("id", id).param("disputeId", target.disputeId()).param("userId", userId)
-						.param("mediaType", mediaType).param("bytes", (long) contents.length).param("digest", digest)
-						.param("key", stored.storageKey()).param("format", stored.format())
-						.param("command", idempotencyKey)
-						.param("now", OffsetDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC))
-						.update();
+				repository.insertEvidenceImage(id, target.disputeId(), userId, mediaType, (long) contents.length, digest,
+						stored.storageKey(), stored.format(), idempotencyKey, clock.instant());
 				return findCommand(userId, idempotencyKey);
 			});
 		}
@@ -102,9 +91,7 @@ public class DisputeEvidenceImageService {
 
 	List<AppointmentDisputeResponse> attach(List<AppointmentDisputeResponse> disputes) {
 		if (disputes.isEmpty()) return disputes;
-		var images = jdbc.sql(SELECT + " where dispute_id in (:ids) order by created_at, id")
-				.param("ids", disputes.stream().map(AppointmentDisputeResponse::id).toList())
-				.query(this::map).list();
+		var images = repository.evidenceImagesOf(disputes.stream().map(AppointmentDisputeResponse::id).toList());
 		if (images.isEmpty()) return disputes;
 		var expiresAt = clock.instant().plus(VIEW_TTL);
 		var byDispute = images.stream().collect(Collectors.groupingBy(StoredImage::disputeId,
@@ -113,25 +100,18 @@ public class DisputeEvidenceImageService {
 				.map(dispute -> dispute.withEvidenceImages(byDispute.getOrDefault(dispute.id(), List.of()))).toList();
 	}
 
-	private Target target(UUID userId, UUID appointmentId, boolean lock) {
-		return jdbc.sql("""
-				select d.id, d.status, d.opened_by_role
-				from appointment_dispute d join appointment a on a.id=d.appointment_id
-				where a.id=:appointmentId and a.user_account_id=:userId
-				""" + (lock ? " for update of d" : "")).param("appointmentId", appointmentId).param("userId", userId)
-				.query((row, ignored) -> new Target(row.getObject("id", UUID.class), row.getString("status"),
-						row.getString("opened_by_role")))
-				.optional().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_DISPUTE_NOT_FOUND",
+	private EvidenceTarget target(UUID userId, UUID appointmentId, boolean lock) {
+		return repository.findEvidenceTarget(userId, appointmentId, lock)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_DISPUTE_NOT_FOUND",
 						"The dispute was not found"));
 	}
 
-	private Target accepting(Target target) {
+	private EvidenceTarget accepting(EvidenceTarget target) {
 		if (!"USER".equals(target.openedByRole()) || !"OPEN".equals(target.status())) {
 			throw new ApiException(HttpStatus.CONFLICT, "APPOINTMENT_DISPUTE_EVIDENCE_NOT_ACCEPTED",
 					"Evidence images can only be added to an open dispute the user opened");
 		}
-		var count = jdbc.sql("select count(*) from appointment_dispute_evidence_image where dispute_id=:id")
-				.param("id", target.disputeId()).query(Long.class).single();
+		var count = repository.countEvidenceImages(target.disputeId());
 		if (count >= MAX_IMAGES) {
 			throw new ApiException(HttpStatus.CONFLICT, "APPOINTMENT_DISPUTE_EVIDENCE_LIMIT_REACHED",
 					"A dispute accepts at most three evidence images");
@@ -140,8 +120,7 @@ public class DisputeEvidenceImageService {
 	}
 
 	private EvidenceImage replayed(StoredImage replay, UUID appointmentId, String digest) {
-		var sameTarget = jdbc.sql("select appointment_id from appointment_dispute where id=:id")
-				.param("id", replay.disputeId()).query(UUID.class).single().equals(appointmentId);
+		var sameTarget = repository.appointmentIdOf(replay.disputeId()).equals(appointmentId);
 		if (!sameTarget || !replay.contentSha256().equals(digest)) throw keyReused();
 		return view(replay, clock.instant().plus(VIEW_TTL));
 	}
@@ -152,8 +131,7 @@ public class DisputeEvidenceImageService {
 	}
 
 	private StoredImage findCommand(UUID userId, String idempotencyKey) {
-		return jdbc.sql(SELECT + " where uploaded_by_account_id=:userId and idempotency_key=:key")
-				.param("userId", userId).param("key", idempotencyKey).query(this::map).optional().orElse(null);
+		return repository.findEvidenceCommand(userId, idempotencyKey).orElse(null);
 	}
 
 	private EvidenceImage view(StoredImage image, Instant expiresAt) {
@@ -212,13 +190,6 @@ public class DisputeEvidenceImageService {
 		}
 	}
 
-	private StoredImage map(java.sql.ResultSet row, int ignored) throws java.sql.SQLException {
-		return new StoredImage(row.getObject("id", UUID.class), row.getObject("dispute_id", UUID.class),
-				row.getString("media_type"), row.getLong("file_bytes"), row.getString("content_sha256"),
-				row.getString("storage_key"), row.getString("storage_format"),
-				row.getTimestamp("created_at").toInstant());
-	}
-
 	private ApiException invalidImage() {
 		return new ApiException(HttpStatus.BAD_REQUEST, "APPOINTMENT_DISPUTE_EVIDENCE_INVALID",
 				"Evidence image must be a JPEG, PNG or WebP file of at most 5 MB");
@@ -229,12 +200,4 @@ public class DisputeEvidenceImageService {
 				"Evidence image storage is unavailable");
 	}
 
-	private static final String SELECT = """
-			select id, dispute_id, media_type, file_bytes, content_sha256, storage_key, storage_format, created_at
-			from appointment_dispute_evidence_image
-			""";
-
-	private record Target(UUID disputeId, String status, String openedByRole) { }
-	private record StoredImage(UUID id, UUID disputeId, String mediaType, long fileBytes, String contentSha256,
-			String storageKey, String storageFormat, Instant createdAt) { }
 }

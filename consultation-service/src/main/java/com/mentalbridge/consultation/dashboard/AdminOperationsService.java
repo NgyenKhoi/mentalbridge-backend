@@ -1,10 +1,7 @@
 package com.mentalbridge.consultation.dashboard;
 
 import java.time.Clock;
-import java.util.HashMap;
-import java.util.Map;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,11 +10,11 @@ public class AdminOperationsService {
 
 	private static final String SOURCE = "CONSULTATION";
 
-	private final JdbcClient jdbc;
+	private final AdminOperationsRepository repository;
 	private final Clock clock;
 
-	public AdminOperationsService(JdbcClient jdbc, Clock clock) {
-		this.jdbc = jdbc;
+	public AdminOperationsService(AdminOperationsRepository repository, Clock clock) {
+		this.repository = repository;
 		this.clock = clock;
 	}
 
@@ -25,13 +22,7 @@ public class AdminOperationsService {
 	public AdminOperationsResponse getOperationsSummary() {
 		var now = clock.instant();
 
-		Map<String, Long> specialistCounts = new HashMap<>();
-		jdbc.sql("select approval_status, count(*) as cnt from specialist_profile group by approval_status")
-				.query((row, ignored) -> {
-					specialistCounts.put(row.getString("approval_status"), row.getLong("cnt"));
-					return null;
-				})
-				.list();
+		var specialistCounts = repository.countSpecialistsByApprovalStatus();
 
 		long pendingReview = specialistCounts.getOrDefault("PENDING", 0L);
 		long active = specialistCounts.getOrDefault("APPROVED", 0L);
@@ -42,15 +33,9 @@ public class AdminOperationsService {
 		var specialistSummary = new AdminOperationsResponse.AdminSpecialistOperationsSummary(
 				totalSpecialists, pendingReview, active, rejected, suspended);
 
-		long totalAppointments = jdbc.sql("select count(*) from appointment").query(Long.class).single();
+		long totalAppointments = repository.countAppointments();
 
-		Map<String, Long> appointmentCounts = new HashMap<>();
-		jdbc.sql("select status, count(*) as cnt from appointment group by status")
-				.query((row, ignored) -> {
-					appointmentCounts.put(row.getString("status"), row.getLong("cnt"));
-					return null;
-				})
-				.list();
+		var appointmentCounts = repository.countAppointmentsByStatus();
 
 		long requested = appointmentCounts.getOrDefault("REQUESTED", 0L);
 		long confirmed = appointmentCounts.getOrDefault("CONFIRMED", 0L);
@@ -61,13 +46,7 @@ public class AdminOperationsService {
 		long rejectedAppt = appointmentCounts.getOrDefault("REJECTED", 0L);
 		long expired = appointmentCounts.getOrDefault("EXPIRED", 0L);
 
-		Map<String, Long> outcomeCounts = new HashMap<>();
-		jdbc.sql("select session_outcome, count(*) as cnt from appointment where session_outcome is not null group by session_outcome")
-				.query((row, ignored) -> {
-					outcomeCounts.put(row.getString("session_outcome"), row.getLong("cnt"));
-					return null;
-				})
-				.list();
+		var outcomeCounts = repository.countAppointmentsBySessionOutcome();
 
 		long userNoShow = outcomeCounts.getOrDefault("USER_NO_SHOW", 0L);
 		long specialistNoShow = outcomeCounts.getOrDefault("SPECIALIST_NO_SHOW", 0L);

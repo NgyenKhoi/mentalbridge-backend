@@ -1,20 +1,18 @@
 package com.mentalbridge.consultation.specialist;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mentalbridge.consultation.appointment.AppointmentTransitions;
 import com.mentalbridge.consultation.credits.ServiceCreditLedger;
 import com.mentalbridge.consultation.shared.ApiException;
+import com.mentalbridge.consultation.specialist.SpecialistAccountLifecycleRepository.UserAppointmentHold;
 
 @Service
 public class SpecialistAccountLifecycleService {
@@ -25,18 +23,18 @@ public class SpecialistAccountLifecycleService {
 	private final SpecialistProfileRepository profiles;
 	private final SpecialistProfileStatusHistoryRepository history;
 	private final SpecialistSuspensionEffects suspensionEffects;
-	private final JdbcClient jdbc;
+	private final SpecialistAccountLifecycleRepository lifecycle;
 	private final AppointmentTransitions transitions;
 	private final ServiceCreditLedger credits;
 
 	public SpecialistAccountLifecycleService(SpecialistProfileRepository profiles,
 			SpecialistProfileStatusHistoryRepository history,
 			SpecialistSuspensionEffects suspensionEffects,
-			JdbcClient jdbc, AppointmentTransitions transitions, ServiceCreditLedger credits) {
+			SpecialistAccountLifecycleRepository lifecycle, AppointmentTransitions transitions, ServiceCreditLedger credits) {
 		this.profiles = profiles;
 		this.history = history;
 		this.suspensionEffects = suspensionEffects;
-		this.jdbc = jdbc;
+		this.lifecycle = lifecycle;
 		this.transitions = transitions;
 		this.credits = credits;
 	}
@@ -98,15 +96,7 @@ public class SpecialistAccountLifecycleService {
 	}
 
 	private void cancelUserUpcomingAppointmentsAndReleaseCredits(UUID userId, Instant now) {
-		var appointments = jdbc.sql("""
-				select id, service_credit_id, status from appointment
-				where user_account_id=:userId and scheduled_start_at > :now
-				and status in ('REQUESTED', 'CONFIRMED')
-				order by scheduled_start_at, id for update
-				""").param("userId", userId).param("now", databaseInstant(now))
-				.query((row, ignored) -> new UserAppointmentHold(row.getObject("id", UUID.class),
-						row.getObject("service_credit_id", UUID.class), row.getString("status")))
-				.list();
+		var appointments = lifecycle.lockUpcomingUserAppointments(userId, now);
 
 		for (var appt : appointments) {
 			cancelAndReleaseUserAppointment(appt, userId, now);
@@ -138,12 +128,5 @@ public class SpecialistAccountLifecycleService {
 			case "SAFETY_CONCERN" -> SpecialistDecisionReasonCode.POLICY_VIOLATION;
 			default -> SpecialistDecisionReasonCode.ACCOUNT_REVIEW_REQUIRED;
 		};
-	}
-
-	private OffsetDateTime databaseInstant(Instant instant) {
-		return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
-	}
-
-	private record UserAppointmentHold(UUID id, UUID creditId, String status) {
 	}
 }

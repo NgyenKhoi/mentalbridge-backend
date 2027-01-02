@@ -54,7 +54,8 @@ class AccountLifecycleConsumerTests {
 		jdbc = mock(JdbcClient.class);
 		outbox = mock(AppointmentStatusOutbox.class);
 		objectMapper = new ObjectMapper();
-		lifecycleService = new SpecialistAccountLifecycleService(profiles, history, suspensionEffects, jdbc,
+		lifecycleService = new SpecialistAccountLifecycleService(profiles, history, suspensionEffects,
+				new SpecialistAccountLifecycleRepository(jdbc),
 				new AppointmentTransitions(jdbc, outbox), new ServiceCreditLedger(jdbc));
 		consumer = new AccountLifecycleConsumer(lifecycleService, objectMapper);
 		profileService = new SpecialistProfileService(profiles, history, suspensionEffects,

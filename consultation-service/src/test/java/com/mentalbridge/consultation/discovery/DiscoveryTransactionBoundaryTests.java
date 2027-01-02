@@ -52,6 +52,7 @@ class DiscoveryTransactionBoundaryTests {
 				.withBean(ObjectMapper.class)
 				.withBean(Clock.class, Clock::systemUTC)
 				.withBean(ScreeningContextResolver.class, () -> new ScreeningContextResolver(care))
+				.withBean(DiscoveryRepository.class)
 				.withBean(DiscoveryService.class)
 				.run(context -> {
 					var discovery = context.getBean(DiscoveryService.class);

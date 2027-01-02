@@ -7,9 +7,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.zone.ZoneRulesException;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -25,7 +23,6 @@ import java.util.UUID;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import com.mentalbridge.consultation.appointment.AppointmentModality;
@@ -34,6 +31,7 @@ import com.mentalbridge.consultation.discovery.DiscoveryResponse.BookingHandoff;
 import com.mentalbridge.consultation.discovery.DiscoveryResponse.Compatibility;
 import com.mentalbridge.consultation.discovery.DiscoveryResponse.ContextState;
 import com.mentalbridge.consultation.discovery.DiscoveryResponse.TimezoneMatch;
+import com.mentalbridge.consultation.discovery.DiscoveryRepository.DiscoveryRow;
 import com.mentalbridge.consultation.entitlement.CurrentServiceEntitlementService;
 import com.mentalbridge.consultation.entitlement.ServicePackage;
 import com.mentalbridge.consultation.shared.ApiException;
@@ -47,17 +45,17 @@ public class DiscoveryService {
 	private static final int MAXIMUM_SLOTS_PER_SPECIALIST = 20;
 	private static final Set<String> LANGUAGES = Set.of("vi", "en", "zh", "fr");
 
-	private final JdbcClient jdbc;
+	private final DiscoveryRepository discovery;
 	private final ScreeningContextResolver screeningContexts;
 	private final CurrentServiceEntitlementService entitlements;
 	private final AvailabilityProperties availability;
 	private final ObjectMapper json;
 	private final Clock clock;
 
-	public DiscoveryService(JdbcClient jdbc, ScreeningContextResolver screeningContexts,
+	DiscoveryService(DiscoveryRepository discovery, ScreeningContextResolver screeningContexts,
 			CurrentServiceEntitlementService entitlements, AvailabilityProperties availability,
 			ObjectMapper json, Clock clock) {
-		this.jdbc = jdbc;
+		this.discovery = discovery;
 		this.screeningContexts = screeningContexts;
 		this.entitlements = entitlements;
 		this.availability = availability;
@@ -126,54 +124,8 @@ public class DiscoveryService {
 	}
 
 	private List<Profile> load(Criteria criteria, UUID specialistAccountId, Instant now) {
-		var rows = jdbc.sql("""
-				select p.account_id, p.display_name, p.biography, p.years_experience, p.timezone,
-				 (select string_agg(sa.support_area, ',' order by sa.support_area)
-				  from specialist_profile_support_area sa where sa.specialist_account_id=p.account_id) support_areas,
-				 (select string_agg(pl.language_tag, ',' order by pl.language_tag)
-				  from specialist_profile_language pl where pl.specialist_account_id=p.account_id) languages,
-				 slot.id slot_id, slot.start_at, slot.end_at, slot.timezone slot_timezone,
-				 slot.modality, slot.version slot_version,
-				 rating.rating_count, rating.rating_sum
-				from specialist_profile p
-				left join specialist_rating_aggregate rating on rating.specialist_account_id=p.account_id
-				left join lateral (
-				 select s.id, s.start_at, s.end_at, s.timezone, s.modality, s.version
-				 from availability_slot s
-				 where s.specialist_account_id=p.account_id and s.status='ACTIVE'
-				 and s.end_at>:from and s.start_at<:to
-				 and (:modalityFiltered=false or s.modality=:modality)
-				 and (s.modality<>'IN_APP_VIDEO' or :videoEnabled)
-				 and not exists (
-				  select 1 from appointment a where a.availability_slot_id=s.id
-				  and a.status in (:blockingStatuses)
-				 )
-				 order by s.start_at, s.id limit :slotLimit
-				) slot on true
-				where p.approval_status='APPROVED'
-				and (:specialistFiltered=false or p.account_id=:specialistAccountId)
-				and (:supportAreaFiltered=false or exists (
-				 select 1 from specialist_profile_support_area filter_area
-				 where filter_area.specialist_account_id=p.account_id and filter_area.support_area=:supportArea
-				))
-				order by p.account_id, slot.start_at, slot.id
-				""").param("from", database(criteria.from())).param("to", database(criteria.to()))
-				.param("blockingStatuses", com.mentalbridge.consultation.appointment.AppointmentService.SLOT_BLOCKING_STATUSES)
-				.param("modalityFiltered", criteria.modality() != null)
-				.param("modality", criteria.modality() == null ? AppointmentModality.IN_APP_CHAT.name() : criteria.modality().name())
-				.param("videoEnabled", availability.videoEnabled()).param("slotLimit", MAXIMUM_SLOTS_PER_SPECIALIST)
-				.param("specialistFiltered", specialistAccountId != null)
-				.param("specialistAccountId", specialistAccountId == null ? new UUID(0, 0) : specialistAccountId)
-				.param("supportAreaFiltered", criteria.supportArea() != null)
-				.param("supportArea", criteria.supportArea() == null ? SupportArea.DEPRESSIVE_SYMPTOMS.name()
-						: criteria.supportArea().name())
-				.query((row, ignored) -> new DiscoveryRow(row.getObject("account_id", UUID.class),
-						row.getString("display_name"), row.getString("biography"), row.getInt("years_experience"),
-						row.getString("timezone"), row.getString("support_areas"), row.getString("languages"),
-						row.getObject("slot_id", UUID.class), instant(row, "start_at"), instant(row, "end_at"),
-						row.getString("slot_timezone"), row.getString("modality"), row.getObject("slot_version", Long.class),
-						row.getObject("rating_count", Long.class), row.getObject("rating_sum", Long.class)))
-				.list();
+		var rows = discovery.findApprovedProfiles(criteria.from(), criteria.to(), criteria.modality(),
+				availability.videoEnabled(), MAXIMUM_SLOTS_PER_SPECIALIST, specialistAccountId, criteria.supportArea());
 		var profiles = new LinkedHashMap<UUID, ProfileBuilder>();
 		for (var row : rows) {
 			var profile = profiles.computeIfAbsent(row.accountId(), ignored -> new ProfileBuilder(row));
@@ -321,11 +273,6 @@ public class DiscoveryService {
 			case OFFSET_DISTANCE -> "TIMEZONE_OFFSET_DISTANCE";
 		};
 	}
-	private OffsetDateTime database(Instant instant) { return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC); }
-	private Instant instant(java.sql.ResultSet row, String name) throws java.sql.SQLException {
-		var timestamp = row.getTimestamp(name);
-		return timestamp == null ? null : timestamp.toInstant();
-	}
 	private Set<SupportArea> supportAreas(String values) {
 		var result = new LinkedHashSet<SupportArea>();
 		for (var value : values.split(",")) result.add(SupportArea.valueOf(value));
@@ -341,9 +288,6 @@ public class DiscoveryService {
 	private record Profile(UUID accountId, String displayName, String bio, int yearsOfExperience, String timezone,
 			Set<SupportArea> supportAreas, Set<String> languages,
 			DiscoveryResponse.RatingAggregate ratingAggregate, List<DiscoveryResponse.Slot> slots) { }
-	private record DiscoveryRow(UUID accountId, String displayName, String bio, int yearsOfExperience, String timezone,
-			String supportAreas, String languages, UUID slotId, Instant startAt, Instant endAt, String slotTimezone,
-			String modality, Long slotVersion, Long ratingCount, Long ratingSum) { }
 	private record RankedProfile(DiscoveryResponse.Item item, SortKey key) { }
 	private record SortKey(int compatibilityRank, int languageRank, int availabilityRank, Instant earliestSlot,
 			int exactTimezoneRank, int timezoneDistanceMinutes, int ratingBasisPoints, UUID specialistAccountId) { }
