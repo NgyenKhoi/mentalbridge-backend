@@ -3,14 +3,11 @@ package com.mentalbridge.consultation.appointment;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +33,7 @@ public class AppointmentService {
 	private static final String FORFEITED = "FORFEITED";
 	private static final String TRANSFERRED = "TRANSFERRED_TO_REPLACEMENT";
 
-	private final JdbcClient jdbc;
+	private final AppointmentRepository appointments;
 	private final ServiceCreditService credits;
 	private final SpecialistProfileService profiles;
 	private final AvailabilityProperties availability;
@@ -44,10 +41,10 @@ public class AppointmentService {
 	private final AppointmentTransitions transitions;
 	private final CommercialAccountLock accountLock;
 
-	public AppointmentService(JdbcClient jdbc, ServiceCreditService credits, SpecialistProfileService profiles,
-			AvailabilityProperties availability, Clock clock, AppointmentTransitions transitions,
-			CommercialAccountLock accountLock) {
-		this.jdbc = jdbc;
+	AppointmentService(AppointmentRepository appointments, ServiceCreditService credits,
+			SpecialistProfileService profiles, AvailabilityProperties availability, Clock clock,
+			AppointmentTransitions transitions, CommercialAccountLock accountLock) {
+		this.appointments = appointments;
 		this.credits = credits;
 		this.profiles = profiles;
 		this.availability = availability;
@@ -114,24 +111,8 @@ public class AppointmentService {
 			if (replacement != null) {
 				cancelForReplacement(userId, replacement, appointmentId, replacementOutcome, now);
 			}
-			jdbc.sql("""
-					insert into appointment (
-					 id, user_account_id, specialist_account_id, availability_slot_id, service_credit_id,
-					 status, modality, scheduled_start_at, scheduled_end_at, display_timezone,
-					 requested_at, decision_deadline_at, idempotency_key, replaces_appointment_id,
-					 originating_plan_action_id, created_at, updated_at
-					) values (
-					 :id, :userId, :specialistId, :slotId, :creditId,
-					 'REQUESTED', :modality, :startAt, :endAt, :timezone,
-					 :now, :deadline, :key, :replacesAppointmentId, :originatingPlanActionId, :now, :now
-					)
-					""").param("id", appointmentId).param("userId", userId)
-					.param("specialistId", slot.specialistId()).param("slotId", slotId).param("creditId", credit)
-					.param("modality", requestedModality.name()).param("startAt", database(slot.startAt()))
-					.param("endAt", database(slot.endAt())).param("timezone", slot.timezone())
-					.param("now", database(now)).param("deadline", database(deadline)).param("key", idempotencyKey)
-					.param("replacesAppointmentId", replacesAppointmentId)
-					.param("originatingPlanActionId", effectiveOriginatingPlanActionId).update();
+			appointments.insertRequested(appointmentId, userId, slotId, slot, credit, requestedModality, now,
+					deadline, idempotencyKey, replacesAppointmentId, effectiveOriginatingPlanActionId);
 			credits.transition(userId, credit, appointmentId, CreditEventType.HELD, "appointment-hold:" + appointmentId);
 			transitions.recorded(appointmentId, null, "REQUESTED", userId, "APPOINTMENT_REQUESTED",
 					"request:" + appointmentId, null, now);
@@ -194,23 +175,7 @@ public class AppointmentService {
 
 	@Transactional(readOnly = true)
 	public AppointmentResponse.ListResponse list(UUID userId, UUID originatingPlanActionId) {
-		var filter = originatingPlanActionId == null ? "" : " and a.originating_plan_action_id=:originatingPlanActionId";
-		var statement = jdbc.sql("""
-				select a.*, p.display_name, case when c.appointment_id=a.id or c.state='REVOKED' then c.state else 'AVAILABLE' end as credit_state,
-				       replacement.id as replaced_by_appointment_id
-				from appointment a
-				join specialist_profile p on p.account_id=a.specialist_account_id
-				join service_credit c on c.id=a.service_credit_id
-				left join appointment replacement on replacement.replaces_appointment_id=a.id
-				where a.user_account_id=:userId
-				%s
-				order by a.scheduled_start_at desc, a.id desc limit :limit
-				""".formatted(filter)).param("userId", userId).param("limit", LIST_LIMIT);
-		if (originatingPlanActionId != null) {
-			statement = statement.param("originatingPlanActionId", originatingPlanActionId);
-		}
-		var items = statement.query(AppointmentRowMapper::map).list();
-		var withHistory = AppointmentHistoryReader.attach(jdbc, items);
+		var withHistory = appointments.listOwned(userId, originatingPlanActionId, LIST_LIMIT);
 		return new AppointmentResponse.ListResponse(withHistory, withHistory.size(), clock.instant());
 	}
 
@@ -222,62 +187,28 @@ public class AppointmentService {
 		if (!upper.isAfter(lower) || Duration.between(lower, upper).compareTo(Duration.ofDays(90)) > 0) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BOOKABLE_SLOT_RANGE", "Slot range must be positive and no longer than 90 days");
 		}
-		var items = jdbc.sql("""
-				select s.id, s.specialist_account_id, p.display_name, s.start_at, s.end_at, s.timezone, s.modality
-				from availability_slot s join specialist_profile p on p.account_id=s.specialist_account_id
-				where s.status='ACTIVE' and p.approval_status='APPROVED'
-				and s.end_at>:from and s.start_at<:to
-				and not exists (select 1 from appointment a where a.availability_slot_id=s.id and a.status in (:blockingStatuses))
-				and (s.modality<>'IN_APP_VIDEO' or :videoEnabled)
-				order by s.start_at, s.id limit 200
-				""").param("from", database(lower)).param("to", database(upper))
-				.param("videoEnabled", availability.videoEnabled())
-				.param("blockingStatuses", SLOT_BLOCKING_STATUSES)
-				.query((row, ignored) -> new AppointmentResponse.BookableSlot(row.getObject("id", UUID.class),
-						row.getObject("specialist_account_id", UUID.class), row.getString("display_name"),
-						row.getTimestamp("start_at").toInstant(), row.getTimestamp("end_at").toInstant(),
-						row.getString("timezone"), AppointmentModality.valueOf(row.getString("modality")))).list();
+		var items = appointments.bookableSlots(lower, upper, availability.videoEnabled());
 		return new AppointmentResponse.BookableSlotList(items, items.size(), now, availability.videoEnabled());
 	}
 
 	private UUID specialistForSlot(UUID slotId) {
-		return jdbc.sql("select specialist_account_id from availability_slot where id=:slotId")
-				.param("slotId", slotId).query(UUID.class).optional()
+		return appointments.findSlotSpecialist(slotId)
 				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_SLOT_NOT_FOUND", "The slot was not found"));
 	}
 
-	private Slot lockSlot(UUID slotId, UUID specialistId) {
-		return jdbc.sql("""
-				select specialist_account_id, start_at, end_at, timezone, modality, status
-				from availability_slot where id=:slotId and specialist_account_id=:specialistId for update
-				""").param("slotId", slotId).param("specialistId", specialistId).query((row, ignored) -> new Slot(
-				row.getObject("specialist_account_id", UUID.class), row.getTimestamp("start_at").toInstant(),
-				row.getTimestamp("end_at").toInstant(), row.getString("timezone"),
-				AppointmentModality.valueOf(row.getString("modality")), row.getString("status"))).optional()
+	private AppointmentRepository.Slot lockSlot(UUID slotId, UUID specialistId) {
+		return appointments.lockSlot(slotId, specialistId)
 				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_SLOT_NOT_FOUND", "The slot was not found"));
 	}
 
-	private Replacement lockReplacement(UUID userId, UUID appointmentId, Long expectedVersion, Instant now) {
+	private AppointmentRepository.Replacement lockReplacement(UUID userId, UUID appointmentId, Long expectedVersion,
+			Instant now) {
 		if (expectedVersion == null) {
 			throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "APPOINTMENT_VERSION_REQUIRED",
 					"If-Match is required when replacing an appointment");
 		}
-		var replacement = jdbc.sql("""
-				select a.id, a.service_credit_id, a.status, a.scheduled_start_at, a.version,
-				       a.originating_plan_action_id,
-				       p.period_start, p.period_end
-				from appointment a
-				join service_credit c on c.id=a.service_credit_id
-				join service_credit_period p on p.id=c.period_id
-				where a.id=:appointmentId and a.user_account_id=:userId
-				for update of a
-				""").param("appointmentId", appointmentId).param("userId", userId)
-				.query((row, ignored) -> new Replacement(row.getObject("id", UUID.class),
-						row.getObject("service_credit_id", UUID.class), row.getString("status"),
-						row.getTimestamp("scheduled_start_at").toInstant(), row.getLong("version"),
-						row.getObject("originating_plan_action_id", UUID.class),
-						row.getTimestamp("period_start").toInstant(), row.getTimestamp("period_end").toInstant()))
-				.optional().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+		var replacement = appointments.lockReplacement(userId, appointmentId)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
 						"APPOINTMENT_REPLACEMENT_NOT_FOUND", "The appointment to replace was not found"));
 		if (replacement.version() != expectedVersion) {
 			throw new ApiException(HttpStatus.PRECONDITION_FAILED, "APPOINTMENT_VERSION_MISMATCH",
@@ -293,13 +224,8 @@ public class AppointmentService {
 	}
 
 	private UUID existingPlanActionOrigin(UUID userId, UUID appointmentId) {
-		return jdbc.sql("""
-				select originating_plan_action_id
-				from appointment
-				where id=:appointmentId and user_account_id=:userId
-				""").param("appointmentId", appointmentId).param("userId", userId)
-				.query((row, ignored) -> new OriginReference(row.getObject("originating_plan_action_id", UUID.class)))
-				.optional().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+		return appointments.findPlanActionOrigin(userId, appointmentId)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
 						"APPOINTMENT_REPLACEMENT_NOT_FOUND", "The appointment to replace was not found"))
 				.value();
 	}
@@ -313,76 +239,34 @@ public class AppointmentService {
 	}
 
 	private UUID lockCredit(UUID userId, Instant appointmentStart, Instant now) {
-		return jdbc.sql("""
-				select c.id from service_credit c join service_credit_period p on p.id=c.period_id
-				where p.account_id=:userId and c.state='AVAILABLE'
-				and p.period_start<=:now and p.period_end>:now and p.period_end>:appointmentStart
-				order by p.period_end, c.ordinal for update of c skip locked limit 1
-				""").param("userId", userId).param("now", database(now))
-				.param("appointmentStart", database(appointmentStart)).query(UUID.class).optional()
+		return appointments.lockAvailableCredit(userId, appointmentStart, now)
 				.orElseThrow(() -> conflict("APPOINTMENT_CREDIT_UNAVAILABLE", "No available credit covers this appointment"));
 	}
 
 	private boolean activeAppointmentExists(UUID slotId) {
-		return jdbc.sql("select exists(select 1 from appointment where availability_slot_id=:slotId and status in (:blockingStatuses))")
-				.param("slotId", slotId).param("blockingStatuses", SLOT_BLOCKING_STATUSES).query(Boolean.class).single();
+		return appointments.slotHeld(slotId);
 	}
 
 	private AppointmentResponse findByCommand(UUID userId, String key) {
-		var appointment = jdbc.sql("""
-				select a.*, p.display_name, case when c.appointment_id=a.id or c.state='REVOKED' then c.state else 'AVAILABLE' end as credit_state,
-				       replacement.id as replaced_by_appointment_id
-				from appointment a
-				join specialist_profile p on p.account_id=a.specialist_account_id
-				join service_credit c on c.id=a.service_credit_id
-				left join appointment replacement on replacement.replaces_appointment_id=a.id
-				where a.user_account_id=:userId and a.idempotency_key=:key
-				""").param("userId", userId).param("key", key).query(AppointmentRowMapper::map).optional().orElse(null);
-		return appointment == null ? null : AppointmentHistoryReader.attach(jdbc, appointment);
+		return appointments.findOwnedByCommand(userId, key).orElse(null);
 	}
 
 	private AppointmentResponse findById(UUID userId, UUID id) {
-		var appointment = jdbc.sql("""
-				select a.*, p.display_name, case when c.appointment_id=a.id or c.state='REVOKED' then c.state else 'AVAILABLE' end as credit_state,
-				       replacement.id as replaced_by_appointment_id
-				from appointment a
-				join specialist_profile p on p.account_id=a.specialist_account_id
-				join service_credit c on c.id=a.service_credit_id
-				left join appointment replacement on replacement.replaces_appointment_id=a.id
-				where a.user_account_id=:userId and a.id=:id
-				""").param("userId", userId).param("id", id).query(AppointmentRowMapper::map).single();
-		return AppointmentHistoryReader.attach(jdbc, appointment);
+		return appointments.findOwned(userId, id);
 	}
 
 	private AppointmentResponse cancellationReplay(UUID userId, UUID appointmentId, String key) {
-		var replay = jdbc.sql("""
-				select exists(
-				  select 1 from appointment_status_history history
-				  join appointment appointment on appointment.id=history.appointment_id
-				  where history.appointment_id=:appointmentId and history.idempotency_key=:key
-				    and history.changed_by=:userId and history.reason=:reason
-				    and appointment.user_account_id=:userId
-				)
-				""").param("appointmentId", appointmentId).param("key", key).param("userId", userId)
-				.param("reason", USER_CANCELLED).query(Boolean.class).single();
+		var replay = appointments.userCancellationRecorded(userId, appointmentId, key, USER_CANCELLED);
 		return replay ? findById(userId, appointmentId) : null;
 	}
 
-	private CancellationHold lockCancellation(UUID userId, UUID appointmentId) {
-		return jdbc.sql("""
-				select a.id, a.service_credit_id, a.status, a.scheduled_start_at, a.version
-				from appointment a join service_credit credit on credit.id=a.service_credit_id
-				where a.id=:id and a.user_account_id=:userId
-				for update of a, credit
-				""").param("id", appointmentId).param("userId", userId)
-				.query((row, ignored) -> new CancellationHold(row.getObject("id", UUID.class),
-						row.getObject("service_credit_id", UUID.class), row.getString("status"),
-						row.getTimestamp("scheduled_start_at").toInstant(), row.getLong("version")))
-				.optional().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
+	private AppointmentRepository.CancellationHold lockCancellation(UUID userId, UUID appointmentId) {
+		return appointments.lockForUserCancellation(userId, appointmentId)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
 						"The appointment was not found"));
 	}
 
-	private String replacementOutcome(Replacement replacement, Instant now) {
+	private String replacementOutcome(AppointmentRepository.Replacement replacement, Instant now) {
 		return cancellationOutcome(replacement.status(), replacement.scheduledStartAt(), now).equals(RELEASED)
 				? TRANSFERRED : FORFEITED;
 	}
@@ -392,8 +276,8 @@ public class AppointmentService {
 		return !scheduledStartAt.isBefore(now.plus(EARLY_CANCELLATION_WINDOW)) ? RELEASED : FORFEITED;
 	}
 
-	private void cancelForReplacement(UUID userId, Replacement replacement, UUID replacementAppointmentId,
-			String outcome, Instant now) {
+	private void cancelForReplacement(UUID userId, AppointmentRepository.Replacement replacement,
+			UUID replacementAppointmentId, String outcome, Instant now) {
 		transitions.cancelByUser(replacement.appointmentId(), replacement.version(), userId, USER_RESCHEDULED,
 				outcome, now);
 		credits.transition(userId, replacement.creditId(), replacement.appointmentId(),
@@ -404,13 +288,5 @@ public class AppointmentService {
 	}
 
 	private Instant earlier(Instant first, Instant second) { return first.isBefore(second) ? first : second; }
-	private OffsetDateTime database(Instant instant) { return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC); }
 	private ApiException conflict(String code, String message) { return new ApiException(HttpStatus.CONFLICT, code, message); }
-	private record Slot(UUID specialistId, Instant startAt, Instant endAt, String timezone,
-			AppointmentModality modality, String status) { }
-	private record Replacement(UUID appointmentId, UUID creditId, String status, Instant scheduledStartAt,
-			long version, UUID originatingPlanActionId, Instant periodStart, Instant periodEnd) { }
-	private record OriginReference(UUID value) { }
-	private record CancellationHold(UUID appointmentId, UUID creditId, String status, Instant scheduledStartAt,
-			long version) { }
 }
