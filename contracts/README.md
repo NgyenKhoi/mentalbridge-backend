@@ -93,12 +93,10 @@ source/summary/adaptive schema versions remain readable. ngocquyen owns MB-809
 and synchronizes the consumer contract from the backend story/merged provider
 before its BFF/client validation; no Content contract changes are required.
 
-MB-812 extends Consultation OpenAPI to `1.22.0`: earnings settings carry the
-configured minimum and whole-day hold plus optional exact `settlementHoldSeconds`.
-Only the explicit staging demo gate permits smaller funded PayOS earnings and
-payouts. Production remains at least 100,000 VND / P7D. Before MB-788 screen QA,
-the web consumer must run `npm run contracts:sync`, remove its 7/100000 validator
-constants, accept `staging-demo-paid-v1`, and display the exact short hold.
+MB-812 extended Consultation OpenAPI to `1.22.0` with a staging-only demo payout
+policy. MB-1546 (`1.25.0`) removed it with the staging environment: earnings carry
+the configured minimum (at least 100,000 VND) and whole-day hold (at least P7D);
+`settlementHoldSeconds` and `staging-demo-paid-v1` are gone.
 No mobile earnings consumer is currently implemented. See the MB-812 amendment
 in [ADR 0047](../docs/adr/0047-payos-active-gateway-momo-dormant.md).
 
