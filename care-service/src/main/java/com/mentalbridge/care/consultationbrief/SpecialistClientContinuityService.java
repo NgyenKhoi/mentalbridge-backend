@@ -1,15 +1,14 @@
 package com.mentalbridge.care.consultationbrief;
 
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.mentalbridge.care.consultationbrief.ConsultationBriefRepository.AccessRow;
 import com.mentalbridge.care.profile.UserProfileRepository;
 
 @Service
@@ -17,15 +16,15 @@ public class SpecialistClientContinuityService {
 
 	private final AppointmentContextClient appointments;
 	private final UserProfileRepository profiles;
-	private final JdbcClient jdbc;
+	private final ConsultationBriefRepository briefs;
 	private final TransactionTemplate transactions;
 	private final Clock clock;
 
 	public SpecialistClientContinuityService(AppointmentContextClient appointments, UserProfileRepository profiles,
-			JdbcClient jdbc, TransactionTemplate transactions, Clock clock) {
+			ConsultationBriefRepository briefs, TransactionTemplate transactions, Clock clock) {
 		this.appointments = appointments;
 		this.profiles = profiles;
-		this.jdbc = jdbc;
+		this.briefs = briefs;
 		this.transactions = transactions;
 		this.clock = clock;
 	}
@@ -55,25 +54,8 @@ public class SpecialistClientContinuityService {
 
 	private Access access(SpecialistClientRelationshipProjection.Item relationship, UUID specialistId,
 			Instant now) {
-		var value = jdbc.sql("""
-				select g.id,g.status,g.access_start_at,g.access_end_at,s.snapshot_version,
-				       b.status as brief_status,b.appointment_start_at,b.appointment_end_at,
-				       s.deleted_at
-				from consultation_brief b
-				left join consultation_brief_grant g on g.brief_id=b.id
-				left join consultation_brief_snapshot s on s.id=g.snapshot_id
-				where b.appointment_id=:appointmentId and b.user_id=:userId and b.specialist_id=:specialistId
-				order by g.approved_at desc nulls last,g.id desc limit 1
-				""").param("appointmentId", relationship.appointmentId())
-				.param("userId", relationship.userAccountId()).param("specialistId", specialistId)
-				.query((rs, row) -> new AccessRow(rs.getObject("id", UUID.class), rs.getString("status"),
-						rs.getTimestamp("access_start_at") == null ? null : rs.getTimestamp("access_start_at").toInstant(),
-						rs.getTimestamp("access_end_at") == null ? null : rs.getTimestamp("access_end_at").toInstant(),
-						rs.getObject("snapshot_version") == null ? null : rs.getLong("snapshot_version"),
-						rs.getString("brief_status"), rs.getTimestamp("appointment_start_at").toInstant(),
-						rs.getTimestamp("appointment_end_at").toInstant(),
-						rs.getTimestamp("deleted_at") == null ? null : rs.getTimestamp("deleted_at").toInstant()))
-				.optional().orElse(null);
+		var value = briefs.findContinuityAccess(relationship.appointmentId(), relationship.userAccountId(),
+				specialistId);
 		if (value == null || value.grantId() == null) return Access.none("NOT_SHARED");
 		if (!"ACTIVE".equals(value.grantStatus()) || "DELETED".equals(value.briefStatus())
 				|| value.deletedAt() != null) return Access.from(value, "REVOKED");
@@ -89,13 +71,7 @@ public class SpecialistClientContinuityService {
 
 	private void audit(UUID appointmentId, UUID grantId, UUID specialistId, UUID correlationId,
 			String reason, Instant now) {
-		jdbc.sql("""
-				insert into consultation_brief_audit (
-				 id,appointment_id,grant_id,actor_id,actor_type,action,outcome,reason_code,correlation_id,occurred_at
-				) values (:id,:appointmentId,:grantId,:actorId,'SPECIALIST','READ','ALLOWED',:reason,:correlationId,:now)
-				""").param("id", UUID.randomUUID()).param("appointmentId", appointmentId)
-				.param("grantId", grantId).param("actorId", specialistId).param("reason", reason)
-				.param("correlationId", correlationId).param("now", Timestamp.from(now)).update();
+		briefs.insertSpecialistReadAudit(appointmentId, grantId, specialistId, correlationId, reason, now);
 	}
 
 	public record Item(UUID appointmentId, UUID userAccountId, String userDisplayName, String status,
@@ -104,9 +80,6 @@ public class SpecialistClientContinuityService {
 			Instant briefAccessEndAt) { }
 	public record ListView(List<Item> items, int count, Instant generatedAt, Instant recentSince,
 			String policyVersion) { }
-	private record AccessRow(UUID grantId, String grantStatus, Instant accessStartAt, Instant accessEndAt,
-			Long snapshotVersion, String briefStatus, Instant appointmentStartAt, Instant appointmentEndAt,
-			Instant deletedAt) { }
 	private record Access(UUID grantId, String state, Long snapshotVersion, Instant accessStartAt,
 			Instant accessEndAt) {
 		static Access none(String state) { return new Access(null, state, null, null, null); }

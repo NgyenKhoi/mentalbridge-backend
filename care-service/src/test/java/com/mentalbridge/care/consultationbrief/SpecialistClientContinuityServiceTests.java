@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.care.profile.UserProfileRepository;
 
 class SpecialistClientContinuityServiceTests {
@@ -48,7 +49,7 @@ class SpecialistClientContinuityServiceTests {
 				new SpecialistClientRelationshipProjection(List.of(relationship), 1, NOW, NOW,
 						"specialist-client-continuity-v1"));
 		var service = new SpecialistClientContinuityService(appointments, mock(UserProfileRepository.class),
-				approvedBrief(),
+				new ConsultationBriefRepository(approvedBrief(), new ObjectMapper()),
 				new TransactionTemplate(mock(PlatformTransactionManager.class)), Clock.fixed(NOW, ZoneOffset.UTC));
 		return service.list(UUID.randomUUID(), "synthetic-token", UUID.randomUUID()).items().getFirst()
 				.briefAccessState();

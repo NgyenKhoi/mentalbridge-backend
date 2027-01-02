@@ -1,6 +1,5 @@
 package com.mentalbridge.care.consultationbrief;
 
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -9,38 +8,33 @@ import java.util.UUID;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mentalbridge.care.consultationbrief.ConsultationBriefRepository.BriefRow;
+import com.mentalbridge.care.consultationbrief.ConsultationBriefRepository.GrantRow;
+import com.mentalbridge.care.consultationbrief.ConsultationBriefRepository.SnapshotRow;
 import com.mentalbridge.care.shared.ApiException;
 import com.mentalbridge.care.support.SupportEvaluationV2Service;
 
 @Service
 public class ConsultationBriefService {
 
-	private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() { };
-	private static final TypeReference<List<ScreeningContext>> SCREENING_LIST = new TypeReference<>() { };
-
 	private final AppointmentContextClient appointments;
 	private final SupportEvaluationV2Service supportEvaluations;
-	private final JdbcClient jdbc;
+	private final ConsultationBriefRepository records;
+	private final ConsultationBriefAiDraftRepository aiDrafts;
 	private final TransactionTemplate transactions;
-	private final ObjectMapper json;
 	private final Clock clock;
 
 	public ConsultationBriefService(AppointmentContextClient appointments,
-			SupportEvaluationV2Service supportEvaluations, JdbcClient jdbc, TransactionTemplate transactions,
-			ObjectMapper json, Clock clock) {
+			SupportEvaluationV2Service supportEvaluations, ConsultationBriefRepository records,
+			ConsultationBriefAiDraftRepository aiDrafts, TransactionTemplate transactions, Clock clock) {
 		this.appointments = appointments;
 		this.supportEvaluations = supportEvaluations;
-		this.jdbc = jdbc;
+		this.records = records;
+		this.aiDrafts = aiDrafts;
 		this.transactions = transactions;
-		this.json = json;
 		this.clock = clock;
 	}
 
@@ -116,7 +110,7 @@ public class ConsultationBriefService {
 		return transactions.execute(status -> {
 			var brief = requiredBriefForUpdate(appointmentId, userId);
 			requireVersion(brief.version(), expectedVersion);
-			if (!brief.status().equals("DRAFT") || activeGrant(brief.id()) != null) {
+			if (!brief.status().equals("DRAFT") || records.findActiveGrantForUpdate(brief.id()) != null) {
 				throw new ApiException(HttpStatus.CONFLICT, "CONSULTATION_BRIEF_DRAFT_REQUIRED",
 						"AI suggestions are available only for the current private draft");
 			}
@@ -128,26 +122,12 @@ public class ConsultationBriefService {
 	private BriefView saveDraft(AppointmentContext context, UUID userId, UUID correlationId,
 			Long expectedVersion, SaveDraftCommand command) {
 		var screening = screening(userId, command.supportEvaluationId());
-		var existing = briefForUpdate(context.appointmentId());
+		var existing = records.findByAppointmentForUpdate(context.appointmentId());
 		var now = clock.instant();
 		if (existing == null) {
 			if (expectedVersion != null) throw versionMismatch();
 			var id = UUID.randomUUID();
-			var insert = jdbc.sql("""
-					insert into consultation_brief (
-					 id,appointment_id,user_id,specialist_id,appointment_start_at,appointment_end_at,
-					 appointment_version,status,current_situation,support_evaluation_id,user_goals,
-					 version,created_at,updated_at
-					) values (:id,:appointmentId,:userId,:specialistId,:startAt,:endAt,:appointmentVersion,
-					 'DRAFT',:situation,:evaluationId,cast(:goals as jsonb),0,:now,:now)
-					""").param("id", id).param("appointmentId", context.appointmentId())
-					.param("userId", userId).param("specialistId", context.specialistAccountId())
-					.param("startAt", Timestamp.from(context.scheduledStartAt()))
-					.param("endAt", Timestamp.from(context.scheduledEndAt()))
-					.param("appointmentVersion", context.version()).param("situation", command.currentSituation().trim())
-					.param("evaluationId", command.supportEvaluationId()).param("goals", encode(command.userGoals()))
-					.param("now", Timestamp.from(now));
-			try { insert.update(); }
+			try { records.insertDraft(id, context, userId, command, now); }
 			catch (DuplicateKeyException exception) { throw versionMismatch(); }
 			audit(context.appointmentId(), null, userId, "USER", "DRAFT_SAVED", "ALLOWED", "DRAFT_CREATED",
 					correlationId, now);
@@ -155,23 +135,12 @@ public class ConsultationBriefService {
 		}
 		if (existing.status().equals("DELETED")) throw new ApiException(HttpStatus.CONFLICT,
 				"CONSULTATION_BRIEF_DELETED", "Deleted consultation brief cannot be restored");
-		if (existing.status().equals("APPROVED") && activeGrant(existing.id()) != null) {
+		if (existing.status().equals("APPROVED") && records.findActiveGrantForUpdate(existing.id()) != null) {
 			throw new ApiException(HttpStatus.CONFLICT, "CONSULTATION_BRIEF_ACCESS_ACTIVE",
 					"Revoke specialist access before editing the approved brief");
 		}
 		requireVersion(existing.version(), expectedVersion);
-		var changed = jdbc.sql("""
-				update consultation_brief set specialist_id=:specialistId,appointment_start_at=:startAt,
-				 appointment_end_at=:endAt,appointment_version=:appointmentVersion,status='DRAFT',
-				 current_situation=:situation,support_evaluation_id=:evaluationId,
-				 user_goals=cast(:goals as jsonb),version=version+1,updated_at=:now
-				where id=:id and version=:version
-				""").param("specialistId", context.specialistAccountId())
-				.param("startAt", Timestamp.from(context.scheduledStartAt()))
-				.param("endAt", Timestamp.from(context.scheduledEndAt()))
-				.param("appointmentVersion", context.version()).param("situation", command.currentSituation().trim())
-				.param("evaluationId", command.supportEvaluationId()).param("goals", encode(command.userGoals()))
-				.param("now", Timestamp.from(now)).param("id", existing.id()).param("version", existing.version()).update();
+		var changed = records.updateDraft(existing.id(), existing.version(), context, command, now);
 		if (changed != 1) throw versionMismatch();
 		audit(context.appointmentId(), null, userId, "USER", "DRAFT_SAVED", "ALLOWED", "DRAFT_UPDATED",
 				correlationId, now);
@@ -186,47 +155,16 @@ public class ConsultationBriefService {
 				"CONSULTATION_BRIEF_DRAFT_REQUIRED", "Only the current saved draft can be approved");
 		var screening = screening(userId, brief.supportEvaluationId());
 		var now = clock.instant();
-		var oldGrant = activeGrant(brief.id());
-		if (oldGrant != null) {
-			jdbc.sql("update consultation_brief_grant set status='REVOKED',revoked_at=:now,version=version+1 where id=:id")
-					.param("now", Timestamp.from(now)).param("id", oldGrant.id()).update();
-		}
+		var oldGrant = records.findActiveGrantForUpdate(brief.id());
+		if (oldGrant != null) records.revokeGrant(oldGrant.id(), now);
 		var nextVersion = brief.version() + 1;
 		var snapshotId = UUID.randomUUID();
-		jdbc.sql("""
-				insert into consultation_brief_snapshot (
-				 id,brief_id,snapshot_version,appointment_id,user_id,specialist_id,current_situation,
-				 support_evaluation_id,screening_context,user_goals,created_at
-				) values (:id,:briefId,:snapshotVersion,:appointmentId,:userId,:specialistId,:situation,
-				 :evaluationId,cast(:screening as jsonb),cast(:goals as jsonb),:now)
-				""").param("id", snapshotId).param("briefId", brief.id()).param("snapshotVersion", nextVersion)
-				.param("appointmentId", context.appointmentId()).param("userId", userId)
-				.param("specialistId", context.specialistAccountId()).param("situation", brief.currentSituation())
-				.param("evaluationId", brief.supportEvaluationId()).param("screening", encode(screening))
-				.param("goals", encode(brief.userGoals())).param("now", Timestamp.from(now)).update();
+		records.insertSnapshot(snapshotId, brief, nextVersion, context, userId, screening, now);
 		var grantId = UUID.randomUUID();
-		jdbc.sql("""
-				insert into consultation_brief_grant (
-				 id,brief_id,snapshot_id,appointment_id,user_id,specialist_id,purpose,status,
-				 access_start_at,access_end_at,approved_at,version
-				) values (:id,:briefId,:snapshotId,:appointmentId,:userId,:specialistId,
-				 'APPOINTMENT_PREPARATION','ACTIVE',:accessStart,:accessEnd,:now,0)
-				""").param("id", grantId).param("briefId", brief.id()).param("snapshotId", snapshotId)
-				.param("appointmentId", context.appointmentId()).param("userId", userId)
-				.param("specialistId", context.specialistAccountId())
-				// Owner 2026-12-20: the specialist can read the approved brief as soon as the user approves it.
-				.param("accessStart", Timestamp.from(now))
-				.param("accessEnd", Timestamp.from(context.scheduledStartAt().plus(24, ChronoUnit.HOURS)))
-				.param("now", Timestamp.from(now)).update();
-		jdbc.sql("""
-				update consultation_brief set status='APPROVED',specialist_id=:specialistId,
-				 appointment_start_at=:startAt,appointment_end_at=:endAt,appointment_version=:appointmentVersion,
-				 version=:nextVersion,updated_at=:now where id=:id and version=:version
-				""").param("specialistId", context.specialistAccountId())
-				.param("startAt", Timestamp.from(context.scheduledStartAt()))
-				.param("endAt", Timestamp.from(context.scheduledEndAt()))
-				.param("appointmentVersion", context.version()).param("nextVersion", nextVersion)
-				.param("now", Timestamp.from(now)).param("id", brief.id()).param("version", brief.version()).update();
+		// Owner 2026-12-20: the specialist can read the approved brief as soon as the user approves it.
+		records.insertGrant(grantId, brief.id(), snapshotId, context, userId, now,
+				context.scheduledStartAt().plus(24, ChronoUnit.HOURS), now);
+		records.markApproved(brief.id(), brief.version(), nextVersion, context, now);
 		audit(context.appointmentId(), grantId, userId, "USER", "APPROVED", "ALLOWED",
 				"EXACT_SNAPSHOT_APPROVED", correlationId, now);
 		return view(brief.id(), screening);
@@ -235,14 +173,12 @@ public class ConsultationBriefService {
 	private BriefView revoke(AppointmentContext context, UUID userId, UUID correlationId, long expectedVersion) {
 		var brief = requiredBriefForUpdate(context.appointmentId(), userId);
 		requireVersion(brief.version(), expectedVersion);
-		var grant = activeGrant(brief.id());
+		var grant = records.findActiveGrantForUpdate(brief.id());
 		if (grant == null) throw new ApiException(HttpStatus.CONFLICT, "CONSULTATION_BRIEF_ACCESS_NOT_ACTIVE",
 				"Specialist access is not active");
 		var now = clock.instant();
-		jdbc.sql("update consultation_brief_grant set status='REVOKED',revoked_at=:now,version=version+1 where id=:id")
-				.param("now", Timestamp.from(now)).param("id", grant.id()).update();
-		jdbc.sql("update consultation_brief set version=version+1,updated_at=:now where id=:id and version=:version")
-				.param("now", Timestamp.from(now)).param("id", brief.id()).param("version", brief.version()).update();
+		records.revokeGrant(grant.id(), now);
+		records.bumpVersion(brief.id(), brief.version(), now);
 		audit(context.appointmentId(), grant.id(), userId, "USER", "REVOKED", "ALLOWED", "USER_REVOKED",
 				correlationId, now);
 		return view(brief.id(), screening(userId, brief.supportEvaluationId()));
@@ -252,26 +188,11 @@ public class ConsultationBriefService {
 		var brief = requiredBriefForUpdate(context.appointmentId(), userId);
 		requireVersion(brief.version(), expectedVersion);
 		var now = clock.instant();
-		var grant = activeGrant(brief.id());
-		if (grant != null) {
-			jdbc.sql("update consultation_brief_grant set status='REVOKED',revoked_at=:now,version=version+1 where id=:id")
-					.param("now", Timestamp.from(now)).param("id", grant.id()).update();
-		}
-		jdbc.sql("""
-				update consultation_brief set status='DELETED',current_situation=null,support_evaluation_id=null,
-				 user_goals=null,deleted_at=:now,updated_at=:now,version=version+1
-				where id=:id and version=:version
-				""").param("now", Timestamp.from(now)).param("id", brief.id()).param("version", brief.version()).update();
-		jdbc.sql("""
-				update consultation_brief_snapshot set current_situation=null,support_evaluation_id=null,
-				 screening_context=null,user_goals=null,deleted_at=:now
-				where brief_id=:briefId and deleted_at is null
-				""").param("now", Timestamp.from(now)).param("briefId", brief.id()).update();
-		jdbc.sql("""
-				update consultation_brief_ai_draft_job set status='FAILED',terminal_reason='SOURCE_DELETED',
-				 suggested_current_situation=null,suggested_user_goals=null,completed_at=:now,updated_at=:now
-				where brief_id=:briefId and status<>'FAILED'
-				""").param("now", Timestamp.from(now)).param("briefId", brief.id()).update();
+		var grant = records.findActiveGrantForUpdate(brief.id());
+		if (grant != null) records.revokeGrant(grant.id(), now);
+		records.markDeleted(brief.id(), brief.version(), now);
+		records.clearSnapshots(brief.id(), now);
+		aiDrafts.failForDeletedBrief(brief.id(), now);
 		audit(context.appointmentId(), grant == null ? null : grant.id(), userId, "USER", "DELETED", "ALLOWED",
 				"USER_DELETED", correlationId, now);
 	}
@@ -284,14 +205,14 @@ public class ConsultationBriefService {
 			return denied(HttpStatus.FORBIDDEN, "CONSULTATION_BRIEF_APPOINTMENT_NOT_ACTIVE",
 					"The appointment is not active");
 		}
-		var grant = grantForAppointmentForUpdate(context.appointmentId(), specialistId);
+		var grant = records.findLatestGrantForAppointmentForUpdate(context.appointmentId(), specialistId);
 		if (grant == null || !grant.status().equals("ACTIVE")) {
 			audit(context.appointmentId(), grant == null ? null : grant.id(), specialistId, "SPECIALIST", "READ",
 					"DENIED", "ACCESS_REVOKED_OR_MISSING", correlationId, now);
 			return denied(HttpStatus.FORBIDDEN, "CONSULTATION_BRIEF_ACCESS_DENIED",
 					"Consultation brief access is unavailable");
 		}
-		if (!matchesApprovedAppointment(grant.id(), context)) {
+		if (!records.matchesApprovedAppointment(grant.id(), context)) {
 			audit(context.appointmentId(), grant.id(), specialistId, "SPECIALIST", "READ", "DENIED",
 					"APPOINTMENT_CHANGED", correlationId, now);
 			return denied(HttpStatus.FORBIDDEN, "CONSULTATION_BRIEF_APPOINTMENT_CHANGED",
@@ -322,22 +243,13 @@ public class ConsultationBriefService {
 	}
 
 	private BriefView ownView(UUID appointmentId, UUID userId) {
-		var brief = jdbc.sql("""
-				select id from consultation_brief where appointment_id=:appointmentId and user_id=:userId and status<>'DELETED'
-				""").param("appointmentId", appointmentId).param("userId", userId).query(UUID.class).optional()
-				.orElseThrow(this::notFound);
+		var brief = records.findLiveId(appointmentId, userId).orElseThrow(this::notFound);
 		return view(brief, null);
 	}
 
 	private BriefView view(UUID briefId, List<ScreeningContext> knownScreening) {
-		var brief = jdbc.sql("""
-				select id,appointment_id,status,current_situation,support_evaluation_id,user_goals::text,
-				 version,updated_at from consultation_brief where id=:id and status<>'DELETED'
-				""").param("id", briefId).query((rs, row) -> new BriefRow(rs.getObject("id", UUID.class),
-					rs.getObject("appointment_id", UUID.class), rs.getString("status"), rs.getString("current_situation"),
-					rs.getObject("support_evaluation_id", UUID.class), decode(rs.getString("user_goals"), STRING_LIST),
-					rs.getLong("version"), rs.getTimestamp("updated_at").toInstant())).single();
-		var grant = latestGrant(briefId);
+		var brief = records.findLive(briefId);
+		var grant = records.findLatestGrant(briefId);
 		var screening = knownScreening == null ? screeningForView(brief, grant) : knownScreening;
 		return new BriefView(brief.id(), brief.appointmentId(), brief.status(), brief.currentSituation(),
 				brief.supportEvaluationId(), screening, brief.userGoals(), grant == null ? null : grant.snapshotId(),
@@ -347,28 +259,14 @@ public class ConsultationBriefService {
 
 	private List<ScreeningContext> screeningForView(BriefRow brief, GrantRow grant) {
 		if (brief.status().equals("APPROVED") && grant != null) {
-			var stored = jdbc.sql("select screening_context::text from consultation_brief_snapshot where id=:id")
-					.param("id", grant.snapshotId()).query(String.class).optional();
-			if (stored.isPresent()) return decode(stored.get(), SCREENING_LIST);
+			var stored = records.findSnapshotScreening(grant.snapshotId());
+			if (stored.isPresent()) return stored.get();
 		}
-		return screening(briefUser(brief.id()), brief.supportEvaluationId());
+		return screening(records.findUserId(brief.id()), brief.supportEvaluationId());
 	}
 
 	private SpecialistBriefView snapshot(GrantRow grant) {
-		return jdbc.sql("""
-				select s.id,s.appointment_id,s.user_id,s.current_situation,s.support_evaluation_id,
-				 s.screening_context::text,s.user_goals::text,s.snapshot_version,s.created_at
-				from consultation_brief_snapshot s
-				join consultation_brief b on b.id=s.brief_id and b.status<>'DELETED'
-				where s.id=:id and s.deleted_at is null
-				""").param("id", grant.snapshotId()).query((rs, row) -> new SnapshotRow(
-					rs.getObject("user_id", UUID.class), new SpecialistBriefView(
-					rs.getObject("id", UUID.class), rs.getObject("appointment_id", UUID.class),
-					rs.getString("current_situation"), rs.getObject("support_evaluation_id", UUID.class),
-					decode(rs.getString("screening_context"), SCREENING_LIST),
-					decode(rs.getString("user_goals"), STRING_LIST), rs.getLong("snapshot_version"),
-					rs.getTimestamp("created_at").toInstant(), grant.accessStartAt(), grant.accessEndAt(),
-					"CONSULTATION_BRIEF"))).optional()
+		return records.findLiveSnapshot(grant)
 				.filter(snapshot -> supportEvaluations.screeningContext(snapshot.userId(),
 						snapshot.view().supportEvaluationId()).size() == 2)
 				.map(SnapshotRow::view).orElse(null);
@@ -384,82 +282,15 @@ public class ConsultationBriefService {
 		return rows;
 	}
 
-	private BriefRow briefForUpdate(UUID appointmentId) {
-		return jdbc.sql("""
-				select id,appointment_id,user_id,status,current_situation,support_evaluation_id,user_goals::text,
-				 version,updated_at from consultation_brief where appointment_id=:appointmentId for update
-				""").param("appointmentId", appointmentId).query((rs, row) -> new BriefRow(
-					rs.getObject("id", UUID.class), rs.getObject("appointment_id", UUID.class), rs.getString("status"),
-					rs.getString("current_situation"), rs.getObject("support_evaluation_id", UUID.class),
-					decode(rs.getString("user_goals"), STRING_LIST), rs.getLong("version"),
-					rs.getTimestamp("updated_at").toInstant())).optional().orElse(null);
-	}
-
 	private BriefRow requiredBriefForUpdate(UUID appointmentId, UUID userId) {
-		var brief = briefForUpdate(appointmentId);
-		if (brief == null || !briefUser(brief.id()).equals(userId) || brief.status().equals("DELETED")) throw notFound();
+		var brief = records.findByAppointmentForUpdate(appointmentId);
+		if (brief == null || !records.findUserId(brief.id()).equals(userId) || brief.status().equals("DELETED")) throw notFound();
 		return brief;
-	}
-
-	private UUID briefUser(UUID briefId) {
-		return jdbc.sql("select user_id from consultation_brief where id=:id").param("id", briefId)
-				.query(UUID.class).single();
-	}
-
-	private GrantRow activeGrant(UUID briefId) {
-		return jdbc.sql("""
-				select id,snapshot_id,status,access_start_at,access_end_at from consultation_brief_grant
-				where brief_id=:briefId and status='ACTIVE' for update
-				""").param("briefId", briefId).query(this::grant).optional().orElse(null);
-	}
-
-	private GrantRow latestGrant(UUID briefId) {
-		return jdbc.sql("""
-				select id,snapshot_id,status,access_start_at,access_end_at from consultation_brief_grant
-				where brief_id=:briefId order by approved_at desc,id desc limit 1
-				""").param("briefId", briefId).query(this::grant).optional().orElse(null);
-	}
-
-	private GrantRow grantForAppointmentForUpdate(UUID appointmentId, UUID specialistId) {
-		return jdbc.sql("""
-				select id,snapshot_id,status,access_start_at,access_end_at from consultation_brief_grant
-				where appointment_id=:appointmentId and specialist_id=:specialistId
-				order by approved_at desc,id desc limit 1 for update
-				""").param("appointmentId", appointmentId).param("specialistId", specialistId)
-				.query(this::grant).optional().orElse(null);
-	}
-
-	private boolean matchesApprovedAppointment(UUID grantId, AppointmentContext context) {
-		return jdbc.sql("""
-				select exists (
-				 select 1 from consultation_brief_grant g
-				 join consultation_brief b on b.id=g.brief_id
-				 where g.id=:grantId and g.appointment_id=:appointmentId
-				   and g.user_id=:userId and g.specialist_id=:specialistId
-				   and b.appointment_start_at=:startAt and b.appointment_end_at=:endAt
-				)
-				""").param("grantId", grantId).param("appointmentId", context.appointmentId())
-				.param("userId", context.userAccountId()).param("specialistId", context.specialistAccountId())
-				.param("startAt", Timestamp.from(context.scheduledStartAt()))
-				.param("endAt", Timestamp.from(context.scheduledEndAt())).query(Boolean.class).single();
-	}
-
-	private GrantRow grant(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
-		return new GrantRow(rs.getObject("id", UUID.class), rs.getObject("snapshot_id", UUID.class),
-				rs.getString("status"), rs.getTimestamp("access_start_at").toInstant(),
-				rs.getTimestamp("access_end_at").toInstant());
 	}
 
 	private void audit(UUID appointmentId, UUID grantId, UUID actorId, String actorType, String action,
 			String outcome, String reason, UUID correlationId, Instant now) {
-		jdbc.sql("""
-				insert into consultation_brief_audit (
-				 id,appointment_id,grant_id,actor_id,actor_type,action,outcome,reason_code,correlation_id,occurred_at
-				) values (:id,:appointmentId,:grantId,:actorId,:actorType,:action,:outcome,:reason,:correlationId,:now)
-				""").param("id", UUID.randomUUID()).param("appointmentId", appointmentId).param("grantId", grantId)
-				.param("actorId", actorId).param("actorType", actorType).param("action", action)
-				.param("outcome", outcome).param("reason", reason).param("correlationId", correlationId)
-				.param("now", Timestamp.from(now)).update();
+		records.insertAudit(appointmentId, grantId, actorId, actorType, action, outcome, reason, correlationId, now);
 	}
 
 	private void requireOwnerConfirmed(AppointmentContext context, UUID userId) {
@@ -489,16 +320,6 @@ public class ConsultationBriefService {
 		return new ReadDecision(null, new ApiException(status, code, message));
 	}
 
-	private String encode(Object value) {
-		try { return json.writeValueAsString(value); }
-		catch (JsonProcessingException exception) { throw new IllegalStateException("Could not encode consultation brief", exception); }
-	}
-
-	private <T> T decode(String value, TypeReference<T> type) {
-		try { return json.readValue(value, type); }
-		catch (JsonProcessingException exception) { throw new IllegalStateException("Stored consultation brief is invalid", exception); }
-	}
-
 	public record SaveDraftCommand(String currentSituation, UUID supportEvaluationId, List<String> userGoals) { }
 	public record ScreeningContext(String instrument, String domain, String screeningLevel,
 			String questionnaireVersion, String scoringVersion, Instant evaluatedAt, String policyVersion) { }
@@ -516,9 +337,5 @@ public class ConsultationBriefService {
 	public record AiDraftSource(UUID briefId, UUID appointmentId, long briefVersion, String currentSituation,
 			UUID supportEvaluationId, List<ScreeningContext> screeningContext, List<String> userGoals) { }
 
-	private record BriefRow(UUID id, UUID appointmentId, String status, String currentSituation,
-			UUID supportEvaluationId, List<String> userGoals, long version, Instant updatedAt) { }
-	private record GrantRow(UUID id, UUID snapshotId, String status, Instant accessStartAt, Instant accessEndAt) { }
 	private record ReadDecision(SpecialistBriefView view, ApiException error) { }
-	private record SnapshotRow(UUID userId, SpecialistBriefView view) { }
 }
