@@ -33,17 +33,12 @@ and exact amendment revision/review provenance are append-only; normal amendment
 never modify appointments/credits/availability. See
 [ADR 0033](../adr/0033-reviewed-specialist-profile-amendment.md).
 
-MB-812 adds a default-off staging-only funded-demo earning policy and provenance
-FK. Two downward whole-VND roundings derive 70% of collected price per frozen
-plan credit (PLUS 875, PREMIUM 700/session). Only exact verified real PAYOS
-funding can redeem through staging PAYOS; baseline/FAKE/legacy remain excluded.
-The configured demo minimum/hold may be 2000/PT10M; production/default retains
-100000/P7D lower bounds and existing 300000/210000 economics. Migration,
-canonical model, data dictionary and contract change together. Web must sync
-dynamic minimum/exact hold seconds before screen-based MB-788 QA; mobile has
-no affected surface. [Operator values](../../consultation-service/README.md#mb-812-funded-staging-demo-payout)
-and [story traceability](../requirements-traceability/stories/mb-812.md) retain
-the provider-minimum open item and evidence boundaries.
+MB-812 added a staging-only funded-demo earning policy (`staging-demo-paid-v1`)
+with a short minimum/hold exception. MB-1546 removed it with the staging
+environment: new earnings always use `specialist-earning-v1` with the 100000/P7D
+lower bounds. The migration, columns and CHECK constraints remain as applied
+history ([operator note](../../consultation-service/README.md#mb-812-funded-staging-demo-payout),
+[story traceability](../requirements-traceability/stories/mb-812.md)).
 
 ## Implementation design
 

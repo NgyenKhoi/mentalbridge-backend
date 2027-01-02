@@ -151,13 +151,8 @@ class ConsultationOpenApiContractTests {
 		assertThat(properties.path("settlementHoldDays").path("minimum").asInt()).isZero();
 		assertThat(properties.path("minimumWithdrawalVnd").has("const")).isFalse();
 		assertThat(properties.path("minimumWithdrawalVnd").path("minimum").asInt()).isOne();
-		assertThat(properties.path("settlementHoldSeconds").path("type").asText()).isEqualTo("integer");
-		assertThat(earnings.path("required").toString()).doesNotContain("settlementHoldSeconds");
-		assertThat(properties.path("earningPolicyVersion").path("enum").toString())
-				.contains("specialist-earning-v1", "staging-demo-paid-v1");
-		var demo = earnings.path("examples").get(0);
-		assertThat(demo.path("minimumWithdrawalVnd").asInt()).isEqualTo(2_000);
-		assertThat(demo.path("settlementHoldSeconds").asInt()).isEqualTo(600);
+		assertThat(properties.has("settlementHoldSeconds")).isFalse();
+		assertThat(properties.path("earningPolicyVersion").path("const").asText()).isEqualTo("specialist-earning-v1");
 		for (var schema : Set.of("SpecialistPayout", "AdminPayout")) {
 			assertThat(schemas.path(schema).path("properties").path("amountVnd").path("minimum").asInt())
 					.as(schema).isOne();
