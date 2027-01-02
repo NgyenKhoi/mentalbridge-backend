@@ -42,7 +42,7 @@ public class SupportPlanService {
 	public static final String SELECTION_POLICY_VERSION = "mb-support-plan-selection-v1";
 	private static final String RATIONALE = "MentalBridge đã ghép các lựa chọn hỗ trợ sức khỏe tổng quát theo từng miền sàng lọc, chính sách Care và phiên bản tài nguyên đã được duyệt. Đây không phải chẩn đoán hay kế hoạch điều trị.";
 	private static final String STANDARD_SAFETY = "Nếu tình trạng của bạn thay đổi hoặc bạn cảm thấy không an toàn, hãy chủ động tìm hỗ trợ trực tiếp phù hợp tại khu vực bạn đã chọn.";
-	private static final String DISCLAIMER = "SupportPlan này hỗ trợ sức khỏe tổng quát và tự quản lý; không phải chẩn đoán, đơn thuốc hoặc kế hoạch điều trị, và không thay thế hỗ trợ an toàn hay hỗ trợ chuyên môn.";
+	private static final String DISCLAIMER = "Kế hoạch hỗ trợ này hỗ trợ sức khỏe tổng quát và tự quản lý; không phải chẩn đoán, đơn thuốc hoặc kế hoạch điều trị, và không thay thế hỗ trợ an toàn hay hỗ trợ chuyên môn.";
 	private static final String LEGACY_RATIONALE = "MentalBridge Ä‘Ã£ ghÃ©p cÃ¡c lá»±a chá»n há»— trá»£ sá»©c khá»e tá»•ng quÃ¡t theo tá»«ng miá»n sÃ ng lá»c, chÃ­nh sÃ¡ch Care vÃ  phiÃªn báº£n tÃ i nguyÃªn Ä‘Ã£ Ä‘Æ°á»£c duyá»‡t. ÄÃ¢y khÃ´ng pháº£i cháº©n Ä‘oÃ¡n hay káº¿ hoáº¡ch Ä‘iá»u trá»‹.";
 	private static final String LEGACY_STANDARD_SAFETY = "Náº¿u tÃ¬nh tráº¡ng cá»§a báº¡n thay Ä‘á»•i hoáº·c báº¡n cáº£m tháº¥y khÃ´ng an toÃ n, hÃ£y chá»§ Ä‘á»™ng tÃ¬m há»— trá»£ trá»±c tiáº¿p phÃ¹ há»£p táº¡i khu vá»±c báº¡n Ä‘Ã£ chá»n.";
 
