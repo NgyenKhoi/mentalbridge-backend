@@ -22,7 +22,7 @@ class DemoVideoPolicyTests {
 	void defaultDisabledDoesNotReadOrGrantDemoOrPaidAccounts() {
 		var properties = new LiveKitProperties();
 		var jdbc = mock(JdbcClient.class);
-		var policy = new DemoVideoPolicy(properties, new MockEnvironment(), jdbc, Clock.systemUTC());
+		var policy = new DemoVideoPolicy(properties, new MockEnvironment(), new DemoVideoAccessRepository(jdbc), Clock.systemUTC());
 		policy.validateEnvironment();
 		assertThat(policy.allowsSource(EntitlementSource.DEMO)).isFalse();
 		assertThat(policy.allowsSource(EntitlementSource.PAID)).isFalse();
@@ -38,7 +38,7 @@ class DemoVideoPolicyTests {
 		properties.setDemoImmediateAccessEnabled(true);
 		var environment = new MockEnvironment();
 		environment.setActiveProfiles(profile);
-		var policy = new DemoVideoPolicy(properties, environment, mock(JdbcClient.class), Clock.systemUTC());
+		var policy = new DemoVideoPolicy(properties, environment, new DemoVideoAccessRepository(mock(JdbcClient.class)), Clock.systemUTC());
 		policy.validateEnvironment();
 		assertThat(policy.allowsSource(EntitlementSource.DEMO)).isTrue();
 		assertThat(policy.allowsSource(EntitlementSource.PAID)).isFalse();
@@ -52,7 +52,7 @@ class DemoVideoPolicyTests {
 		properties.setDemoImmediateAccessEnabled(true);
 		var environment = new MockEnvironment();
 		environment.setActiveProfiles(profile);
-		var policy = new DemoVideoPolicy(properties, environment, mock(JdbcClient.class), Clock.systemUTC());
+		var policy = new DemoVideoPolicy(properties, environment, new DemoVideoAccessRepository(mock(JdbcClient.class)), Clock.systemUTC());
 		assertThatThrownBy(policy::validateEnvironment).isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("staging/production is prohibited");
 		assertThat(policy.allowsSource(EntitlementSource.DEMO)).isFalse();
@@ -64,7 +64,7 @@ class DemoVideoPolicyTests {
 		properties.setDemoImmediateAccessEnabled(true);
 		var environment = new MockEnvironment();
 		environment.setActiveProfiles("dev", "prod");
-		var policy = new DemoVideoPolicy(properties, environment, mock(JdbcClient.class), Clock.systemUTC());
+		var policy = new DemoVideoPolicy(properties, environment, new DemoVideoAccessRepository(mock(JdbcClient.class)), Clock.systemUTC());
 		assertThatThrownBy(policy::validateEnvironment).isInstanceOf(IllegalStateException.class);
 	}
 }

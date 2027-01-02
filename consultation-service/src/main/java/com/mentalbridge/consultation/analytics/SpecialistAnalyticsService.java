@@ -6,17 +6,12 @@ import static com.mentalbridge.consultation.analytics.SpecialistAnalyticsRespons
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,11 +33,11 @@ public class SpecialistAnalyticsService {
 	private static final Duration MAXIMUM_PERIOD = Duration.ofDays(366);
 	private static final Duration CLOCK_SKEW_TOLERANCE = Duration.ofSeconds(30);
 
-	private final JdbcClient jdbc;
+	private final SpecialistAnalyticsRepository repository;
 	private final Clock clock;
 
-	public SpecialistAnalyticsService(JdbcClient jdbc, Clock clock) {
-		this.jdbc = jdbc;
+	public SpecialistAnalyticsService(SpecialistAnalyticsRepository repository, Clock clock) {
+		this.repository = repository;
 		this.clock = clock;
 	}
 
@@ -50,9 +45,9 @@ public class SpecialistAnalyticsService {
 	public SpecialistAnalyticsResponse analytics(UUID specialistId, Instant requestedFrom, Instant requestedTo) {
 		var now = clock.instant();
 		var period = period(requestedFrom, requestedTo, now);
-		var profile = profile(specialistId);
+		var profile = repository.findProfile(specialistId).orElse(null);
 		var operationalStatus = operationalStatus(profile == null ? null : profile.approvalStatus());
-		if (profile == null || !profile.readable()) {
+		if (profile == null || !readable(profile.approvalStatus())) {
 			return blocked(now, operationalStatus, period, profile == null ? "UTC" : profile.timezone());
 		}
 
@@ -79,29 +74,8 @@ public class SpecialistAnalyticsService {
 		return new QueryPeriod(from, to);
 	}
 
-	private ProfileRow profile(UUID specialistId) {
-		return jdbc.sql("""
-				select timezone, approval_status from specialist_profile where account_id=:specialistId
-				""").param("specialistId", specialistId)
-				.query((row, ignored) -> new ProfileRow(row.getString("timezone"), row.getString("approval_status")))
-				.optional().orElse(null);
-	}
-
 	private AvailabilityMetrics availability(UUID specialistId, QueryPeriod period, Instant now) {
-		var row = jdbc.sql("""
-				select count(*) as published_count,
-				       count(*) filter (where exists (
-				         select 1 from appointment a
-				         join appointment_status_history h on h.appointment_id=a.id
-				         where a.availability_slot_id=s.id and h.to_status='CONFIRMED'
-				       )) as utilized_count
-				from availability_slot s
-				where s.specialist_account_id=:specialistId
-				  and s.start_at >= :from and s.start_at < :to
-				""").param("specialistId", specialistId).param("from", database(period.from()))
-				.param("to", database(period.to()))
-				.query((result, ignored) -> new AvailabilityRow(result.getLong("published_count"),
-						result.getLong("utilized_count"))).single();
+		var row = repository.availability(specialistId, period.from(), period.to());
 		var unused = row.published() - row.utilized();
 		var rate = row.published() == 0 ? null : BigDecimal.valueOf(row.utilized())
 				.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(row.published()), 2, RoundingMode.HALF_UP);
@@ -109,29 +83,8 @@ public class SpecialistAnalyticsService {
 	}
 
 	private AppointmentMetrics appointments(UUID specialistId, QueryPeriod period, Instant now) {
-		var lifecycle = jdbc.sql("""
-				select count(*) filter (where h.to_status='REQUESTED') as requested_count,
-				       count(*) filter (where h.to_status='CONFIRMED') as accepted_count,
-				       count(*) filter (where h.to_status='REJECTED') as rejected_count,
-				       count(*) filter (where h.to_status='EXPIRED') as expired_count,
-				       count(*) filter (where h.to_status='CANCELLED' and h.reason <> 'USER_RESCHEDULED') as cancelled_count,
-				       count(*) filter (where h.to_status='CANCELLED' and h.reason = 'USER_RESCHEDULED') as rescheduled_count,
-				       count(*) filter (where h.to_status='COMPLETED') as completed_count
-				from appointment_status_history h
-				join appointment a on a.id=h.appointment_id
-				where a.specialist_account_id=:specialistId
-				  and h.changed_at >= :from and h.changed_at < :to
-				""").param("specialistId", specialistId).param("from", database(period.from()))
-				.param("to", database(period.to())).query(this::lifecycle).single();
-		var noShows = jdbc.sql("""
-				select count(*) filter (where session_outcome='USER_NO_SHOW') as user_no_show_count,
-				       count(*) filter (where session_outcome='SPECIALIST_NO_SHOW') as specialist_no_show_count,
-				       count(*) filter (where session_outcome='BOTH_NO_SHOW') as both_no_show_count
-				from appointment
-				where specialist_account_id=:specialistId
-				  and session_settled_at >= :from and session_settled_at < :to
-				""").param("specialistId", specialistId).param("from", database(period.from()))
-				.param("to", database(period.to())).query(this::noShows).single();
+		var lifecycle = repository.lifecycle(specialistId, period.from(), period.to());
+		var noShows = repository.noShows(specialistId, period.from(), period.to());
 		var total = lifecycle.total() + noShows.total();
 		return new AppointmentMetrics(SOURCE, now, state(total), lifecycle.requested(), lifecycle.accepted(),
 				lifecycle.rejected(), lifecycle.expired(), lifecycle.cancelled(), lifecycle.rescheduled(),
@@ -139,37 +92,14 @@ public class SpecialistAnalyticsService {
 	}
 
 	private RatingMetrics rating(UUID specialistId, Instant now) {
-		var row = jdbc.sql("""
-				select rating_count, rating_sum from specialist_rating_aggregate
-				where specialist_account_id=:specialistId
-				""").param("specialistId", specialistId)
-				.query((result, ignored) -> new RatingRow(result.getLong("rating_count"), result.getLong("rating_sum")))
-				.optional().orElse(null);
+		var row = repository.findRatingAggregate(specialistId).orElse(null);
 		if (row == null) return new RatingMetrics(SOURCE, now, EMPTY, null, 0L);
 		var average = BigDecimal.valueOf(row.sum()).divide(BigDecimal.valueOf(row.count()), 2, RoundingMode.HALF_UP);
 		return new RatingMetrics(SOURCE, now, AVAILABLE, average, row.count());
 	}
 
 	private FinancialMetrics financials(UUID specialistId, QueryPeriod period, Instant now) {
-		var row = jdbc.sql("""
-				select coalesce((
-				         select sum(specialist_amount_minor)
-				         from specialist_earning
-				         where specialist_account_id=:specialistId
-				           and status <> 'REVERSED'
-				           and earned_at >= :from and earned_at < :to
-				       ), 0) as earned_amount_minor,
-				       coalesce((
-				         select sum(amount_minor)
-				         from specialist_payout
-				         where specialist_account_id=:specialistId
-				           and status='SUCCEEDED'
-				           and completed_at >= :from and completed_at < :to
-				       ), 0) as paid_amount_minor
-				""").param("specialistId", specialistId).param("from", database(period.from()))
-				.param("to", database(period.to()))
-				.query((result, ignored) -> new FinancialRow(result.getLong("earned_amount_minor"),
-						result.getLong("paid_amount_minor"))).single();
+		var row = repository.financials(specialistId, period.from(), period.to());
 		var financialState = row.earned() == 0 && row.paid() == 0 ? EMPTY : AVAILABLE;
 		return new FinancialMetrics(SOURCE, now, financialState, "VND", row.earned(), row.paid());
 	}
@@ -185,17 +115,6 @@ public class SpecialistAnalyticsService {
 				blockedAvailability, blockedAppointments, blockedRating, blockedFinancials);
 	}
 
-	private LifecycleRow lifecycle(ResultSet row, int ignored) throws SQLException {
-		return new LifecycleRow(row.getLong("requested_count"), row.getLong("accepted_count"),
-				row.getLong("rejected_count"), row.getLong("expired_count"), row.getLong("cancelled_count"),
-				row.getLong("rescheduled_count"), row.getLong("completed_count"));
-	}
-
-	private NoShowRow noShows(ResultSet row, int ignored) throws SQLException {
-		return new NoShowRow(row.getLong("user_no_show_count"), row.getLong("specialist_no_show_count"),
-				row.getLong("both_no_show_count"));
-	}
-
 	private OperationalStatus operationalStatus(String approvalStatus) {
 		if (approvalStatus == null) return OperationalStatus.PROFILE_REQUIRED;
 		return switch (approvalStatus) {
@@ -207,12 +126,12 @@ public class SpecialistAnalyticsService {
 		};
 	}
 
-	private DataState state(long count) {
-		return count == 0 ? EMPTY : AVAILABLE;
+	private boolean readable(String approvalStatus) {
+		return approvalStatus.equals("APPROVED") || approvalStatus.equals("SUSPENDED");
 	}
 
-	private OffsetDateTime database(Instant instant) {
-		return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
+	private DataState state(long count) {
+		return count == 0 ? EMPTY : AVAILABLE;
 	}
 
 	private ApiException invalidPeriod(String message) {
@@ -220,17 +139,4 @@ public class SpecialistAnalyticsService {
 	}
 
 	private record QueryPeriod(Instant from, Instant to) { }
-	private record ProfileRow(String timezone, String approvalStatus) {
-		boolean readable() { return approvalStatus.equals("APPROVED") || approvalStatus.equals("SUSPENDED"); }
-	}
-	private record AvailabilityRow(long published, long utilized) { }
-	private record RatingRow(long count, long sum) { }
-	private record LifecycleRow(long requested, long accepted, long rejected, long expired, long cancelled,
-			long rescheduled, long completed) {
-		long total() { return requested + accepted + rejected + expired + cancelled + rescheduled + completed; }
-	}
-	private record NoShowRow(long user, long specialist, long both) {
-		long total() { return user + specialist + both; }
-	}
-	private record FinancialRow(long earned, long paid) { }
 }

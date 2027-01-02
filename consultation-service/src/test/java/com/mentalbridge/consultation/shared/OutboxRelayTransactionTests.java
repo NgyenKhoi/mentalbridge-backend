@@ -38,6 +38,7 @@ import com.mentalbridge.consultation.RecordingTransactionManager;
 import com.mentalbridge.consultation.appointment.AppointmentNotificationProperties;
 import com.mentalbridge.consultation.appointment.AppointmentOutboxRelay;
 import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
+import com.mentalbridge.consultation.specialist.ConsultationAdminAuditOutboxRepository;
 import com.mentalbridge.consultation.specialist.ConsultationAdminAuditRelay;
 
 class OutboxRelayTransactionTests {
@@ -57,6 +58,7 @@ class OutboxRelayTransactionTests {
 			.withBean(RecordingTransactionManager.class, () -> transactions)
 			.withBean(JdbcClient.class, () -> jdbc)
 			.withBean(AppointmentStatusOutbox.class)
+			.withBean(ConsultationAdminAuditOutboxRepository.class)
 			.withBean(KafkaTemplate.class, () -> kafka)
 			.withBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules())
 			.withBean(Clock.class, Clock::systemUTC)
