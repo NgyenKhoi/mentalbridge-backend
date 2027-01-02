@@ -1,14 +1,10 @@
 package com.mentalbridge.consultation.appointment;
 
 import java.time.Clock;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,14 +21,14 @@ public class AppointmentDecisionService {
 	private static final String REJECTED = "SPECIALIST_REJECTED";
 	private static final String EXPIRED = "DECISION_DEADLINE_EXPIRED";
 
-	private final JdbcClient jdbc;
+	private final AppointmentRepository appointments;
 	private final ServiceCreditService credits;
 	private final Clock clock;
 	private final AppointmentTransitions transitions;
 
-	public AppointmentDecisionService(JdbcClient jdbc, ServiceCreditService credits, Clock clock,
+	AppointmentDecisionService(AppointmentRepository appointments, ServiceCreditService credits, Clock clock,
 			AppointmentTransitions transitions) {
-		this.jdbc = jdbc;
+		this.appointments = appointments;
 		this.credits = credits;
 		this.clock = clock;
 		this.transitions = transitions;
@@ -40,22 +36,7 @@ public class AppointmentDecisionService {
 
 	@Transactional(readOnly = true)
 	public AppointmentResponse.ListResponse list(UUID specialistId) {
-		var items = jdbc.sql("""
-				select a.*, p.display_name, case when c.appointment_id=a.id or c.state='REVOKED' then c.state else 'AVAILABLE' end as credit_state,
-				       replacement.id as replaced_by_appointment_id
-				from appointment a
-				join specialist_profile p on p.account_id=a.specialist_account_id
-				join service_credit c on c.id=a.service_credit_id
-				left join appointment replacement on replacement.replaces_appointment_id=a.id
-				where a.specialist_account_id=:specialistId
-				order by case when a.status='REQUESTED' then 0 when a.scheduled_start_at>=:now then 1 else 2 end,
-				         case when a.status='REQUESTED' then a.decision_deadline_at end,
-				         case when a.scheduled_start_at>=:now then a.scheduled_start_at end,
-				         a.scheduled_start_at desc, a.id
-				limit :limit
-				""").param("specialistId", specialistId).param("now", database(clock.instant())).param("limit", LIST_LIMIT)
-				.query(AppointmentRowMapper::map).list();
-		var withHistory = AppointmentHistoryReader.attach(jdbc, items);
+		var withHistory = appointments.listAssigned(specialistId, clock.instant(), LIST_LIMIT);
 		return new AppointmentResponse.ListResponse(withHistory, withHistory.size(), clock.instant());
 	}
 
@@ -73,12 +54,7 @@ public class AppointmentDecisionService {
 
 	@Transactional(readOnly = true)
 	public List<UUID> dueRequestIds(UUID after) {
-		return jdbc.sql("""
-				select id from appointment
-				where status='REQUESTED' and decision_deadline_at<=:now and id>:after
-				order by id limit :limit
-				""").param("now", database(clock.instant())).param("after", after).param("limit", EXPIRY_BATCH_SIZE)
-				.query(UUID.class).list();
+		return appointments.dueRequestIds(clock.instant(), after, EXPIRY_BATCH_SIZE);
 	}
 
 	@Transactional
@@ -139,65 +115,27 @@ public class AppointmentDecisionService {
 		return find(appointmentId, specialistId);
 	}
 
-	private AppointmentHold lock(UUID appointmentId) {
-		return jdbc.sql("""
-				select a.id, a.user_account_id, a.specialist_account_id, a.service_credit_id,
-				       a.status, a.decision_deadline_at, a.version,
-				       c.state as credit_state, c.appointment_id as credit_appointment_id
-				from appointment a join service_credit c on c.id=a.service_credit_id
-				where a.id=:id for update of a, c
-				""").param("id", appointmentId).query((row, ignored) -> new AppointmentHold(
-					row.getObject("id", UUID.class), row.getObject("user_account_id", UUID.class),
-					row.getObject("specialist_account_id", UUID.class), row.getObject("service_credit_id", UUID.class),
-					row.getString("status"), row.getTimestamp("decision_deadline_at").toInstant(), row.getLong("version"),
-					row.getString("credit_state"), row.getObject("credit_appointment_id", UUID.class)))
-				.optional().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
+	private AppointmentRepository.DecisionHold lock(UUID appointmentId) {
+		return appointments.lockForDecision(appointmentId)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
 						"The appointment was not found"));
 	}
 
-	private ExistingCommand command(UUID appointmentId, String key, UUID specialistId) {
-		return jdbc.sql("""
-				select h.to_status, h.reason from appointment_status_history h
-				join appointment a on a.id=h.appointment_id
-				where h.appointment_id=:appointmentId and h.idempotency_key=:key
-				  and h.changed_by=:specialistId and a.specialist_account_id=:specialistId
-				""").param("appointmentId", appointmentId).param("key", key).param("specialistId", specialistId)
-				.query((row, ignored) -> new ExistingCommand(row.getString("to_status"), row.getString("reason")))
-				.optional().orElse(null);
+	private AppointmentRepository.DecisionCommand command(UUID appointmentId, String key, UUID specialistId) {
+		return appointments.findDecisionCommand(appointmentId, key, specialistId).orElse(null);
 	}
 
 	private AppointmentResponse find(UUID appointmentId, UUID specialistId) {
-		var appointment = jdbc.sql("""
-				select a.*, p.display_name, case when c.appointment_id=a.id or c.state='REVOKED' then c.state else 'AVAILABLE' end as credit_state,
-				       replacement.id as replaced_by_appointment_id
-				from appointment a
-				join specialist_profile p on p.account_id=a.specialist_account_id
-				join service_credit c on c.id=a.service_credit_id
-				left join appointment replacement on replacement.replaces_appointment_id=a.id
-				where a.id=:appointmentId and a.specialist_account_id=:specialistId
-				""").param("appointmentId", appointmentId).param("specialistId", specialistId)
-				.query(AppointmentRowMapper::map).single();
-		return AppointmentHistoryReader.attach(jdbc, appointment);
+		return appointments.findAssigned(appointmentId, specialistId);
 	}
 
-	private void assertHeld(AppointmentHold appointment) {
+	private void assertHeld(AppointmentRepository.DecisionHold appointment) {
 		if (!appointment.creditState().equals("HELD") || !appointment.id().equals(appointment.creditAppointmentId())) {
 			throw conflict("APPOINTMENT_CREDIT_CONFLICT", "The appointment credit is not held consistently");
 		}
 	}
 
-	private OffsetDateTime database(Instant instant) {
-		return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
-	}
-
 	private ApiException conflict(String code, String message) {
 		return new ApiException(HttpStatus.CONFLICT, code, message);
-	}
-
-	private record AppointmentHold(UUID id, UUID userId, UUID specialistId, UUID creditId, String status,
-			Instant deadline, long version, String creditState, UUID creditAppointmentId) {
-	}
-
-	private record ExistingCommand(String toStatus, String reason) {
 	}
 }
