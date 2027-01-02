@@ -82,7 +82,7 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		var banks = mock(PayoutBankDirectory.class);
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(payosClock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
-		var destinationProxy = new ProxyFactory(new PayoutDestinationService(jdbc, payosProperties,
+		var destinationProxy = new ProxyFactory(new PayoutDestinationService(new PayoutDestinationRepository(jdbc), payosProperties,
 				new PayoutDestinationCipher(payosProperties), banks, json, payosClock, transactionManager, audit,
 				lookupFinding("PAYOUT SPECIALIST")));
 		destinationProxy.setProxyTargetClass(true);
@@ -95,7 +95,7 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 		var provider = mock(PayoutProvider.class);
 		when(provider.submit(eq("PAYOS"), any(PayoutProvider.Command.class))).thenReturn(new PayoutProvider.Result(
 				"SUCCEEDED", "synthetic-payos-" + UUID.randomUUID(), null, "synthetic-child-" + UUID.randomUUID()));
-		var payosPayouts = new SpecialistPayoutService(jdbc, payosProperties, payosDestinations,
+		var payosPayouts = new SpecialistPayoutService(new SpecialistEarningRepository(jdbc), payosProperties, payosDestinations,
 				payosTransactions, provider, payosClock);
 		var owner = UUID.randomUUID();
 		ordinaryPricingEarning(owner);
