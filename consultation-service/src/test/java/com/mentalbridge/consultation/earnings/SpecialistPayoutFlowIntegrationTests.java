@@ -806,31 +806,6 @@ class SpecialistPayoutFlowIntegrationTests extends ConsultationTestProperties {
 	}
 
 	@Test
-	void stagingMinimumAllows2000Of5000AndThenTheRemaining3000OnTheSameDay() {
-		var f=earningFixture(clock.instant().minusSeconds(8*86400L),5_000);
-		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000880","Synthetic specialist",null));
-		var demoProperties=new PayoutProperties();
-		demoProperties.setMode("FAKE");
-		demoProperties.setEncryptionKey(properties.getEncryptionKey());
-		demoProperties.setStagingDemoEnabled(true);
-		demoProperties.setMinimumWithdrawalVnd(2_000);
-		var environment=new MockEnvironment();environment.setActiveProfiles("staging");demoProperties.setEnvironment(environment);
-		var proxy=new ProxyFactory(new PayoutTransactions(jdbc,demoProperties,clock,audit));
-		proxy.setProxyTargetClass(true);
-		proxy.addAdvice(new TransactionInterceptor(transactionManager,new AnnotationTransactionAttributeSource()));
-		var demo=(PayoutTransactions)proxy.getProxy();
-		var first=demo.prepare(f.specialistId(),d.id(),2_000L,"partial-demo-first-01");
-		assertThat(first.amountVnd()).isEqualTo(2_000);
-		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isEqualTo(3_000);
-		demo.reconcile(first.payoutId(),first.attemptId(),new PayoutProvider.Result("SUCCEEDED","demo-partial-1",null));
-		var second=demo.prepare(f.specialistId(),d.id(),3_000L,"partial-demo-second-01");
-		assertThat(second.amountVnd()).isEqualTo(3_000);
-		demo.reconcile(second.payoutId(),second.attemptId(),new PayoutProvider.Result("SUCCEEDED","demo-partial-2",null));
-		assertThat(payouts.earnings(f.specialistId()).balance().paidVnd()).isEqualTo(5_000);
-		assertThat(payouts.earnings(f.specialistId()).balance().availableVnd()).isZero();
-	}
-
-	@Test
 	void partialPayoutTracksExactItemsAndAllowsSameDayRemainderAfterSuccess() {
 		var f=earningFixture(clock.instant().minusSeconds(8*86400L),210_000);
 		var d=payouts.saveDestination(f.specialistId(),new SavePayoutDestinationRequest("MOMO_WALLET","0900000881","Synthetic specialist",null));

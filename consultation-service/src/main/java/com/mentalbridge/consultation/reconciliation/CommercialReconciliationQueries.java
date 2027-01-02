@@ -140,7 +140,7 @@ public class CommercialReconciliationQueries {
 		return new AdminCommercialDiscrepancyResponse(clock.instant(), total, webhooks, payouts, heldEarnings, disputes);
 	}
 
-	// shortcut: counts wrap the list select so both share one predicate; run EXPLAIN on staging-sized data if this admin report slows.
+	// shortcut: counts wrap the list select so both share one predicate; run EXPLAIN on production-sized data if this admin report slows.
 	private int count(String filteredRows) {
 		return jdbc.sql("select count(*) from (\n" + filteredRows + ") filtered\n").query(Integer.class).single();
 	}

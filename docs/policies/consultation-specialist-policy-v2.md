@@ -403,6 +403,10 @@ projection; broad projections remain masked and sensitive data is never logged.
 
 ### MB-812 funded staging demo exception
 
+Retired in MB-1546: the staging environment no longer exists and the flag and
+writer were removed. The text below is historical; existing `staging-demo-paid-v1`
+rows stay treated as synthetic and block real payout.
+
 `CONSULTATION_PAYOUT_STAGING_DEMO_ENABLED` defaults false and is effective only
 with profile `staging` and neither `prod` nor `production`, including mixed
 profiles. Only new `sandbox-full-price-v1` earnings with exact PAID credit-period

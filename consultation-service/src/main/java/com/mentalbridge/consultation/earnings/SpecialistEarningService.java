@@ -50,10 +50,7 @@ public class SpecialistEarningService {
 				row.getLong("credit_allocation_minor"))).optional();
 		if (source.isEmpty() || !settlementGate.earningEligible(appointmentId)) return;
 		var value = source.orElseThrow();
-		var funding = properties.stagingDemoEnabled()
-				? StagingDemoEarningSource.verifiedFunding(jdbc, value.creditId()) : java.util.Optional.<StagingDemoEarningSource.Funding>empty();
-		var allocation = funding.map(StagingDemoEarningSource.Funding::creditAllocationVnd)
-				.orElse(value.creditAllocationVnd());
+		var allocation = value.creditAllocationVnd();
 		var availableAt = value.earnedAt().plus(properties.getSettlementHold());
 		var now = clock.instant();
 		var specialistAmount = Math.multiplyExact(allocation, SPECIALIST_SHARE_BPS) / 10_000;
@@ -64,12 +61,12 @@ public class SpecialistEarningService {
 				 plan_version, currency, credit_allocation_minor, specialist_share_bps,
 				 specialist_amount_minor, platform_allocation_minor, idempotency_source,
 				 status, earned_at, settlement_available_at, created_at, updated_at,
-				 earning_policy_version, funding_payment_id
+				 earning_policy_version
 				) values (
 				 :id, :appointmentId, :completionFactId, :creditId, :specialistId,
 				 :planVersion, :currency, :allocation, :share,
 				 :specialistAmount, :platformAmount, :source,
-				 'PENDING_SETTLEMENT', :earnedAt, :availableAt, :now, :now, :policy, :fundingPaymentId
+				 'PENDING_SETTLEMENT', :earnedAt, :availableAt, :now, :now, :policy
 				) on conflict (appointment_id) do nothing
 				""").param("id", UUID.randomUUID()).param("appointmentId", value.appointmentId())
 				.param("completionFactId", value.completionFactId()).param("creditId", value.creditId())
@@ -78,8 +75,7 @@ public class SpecialistEarningService {
 				.param("share", SPECIALIST_SHARE_BPS).param("specialistAmount", specialistAmount)
 				.param("platformAmount", platformAmount)
 				.param("source", "completion:" + value.completionFactId())
-				.param("policy", funding.isPresent() ? StagingDemoEarningSource.POLICY_VERSION : POLICY_VERSION)
-				.param("fundingPaymentId", funding.map(StagingDemoEarningSource.Funding::paymentId).orElse(null))
+				.param("policy", POLICY_VERSION)
 				.param("earnedAt", databaseInstant(value.earnedAt())).param("availableAt", databaseInstant(availableAt))
 				.param("now", databaseInstant(now)).update();
 	}
