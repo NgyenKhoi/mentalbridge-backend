@@ -80,6 +80,8 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
     @Autowired BillingProperties properties;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired ServiceCreditLedger creditLedger;
+    @Autowired PayosPaymentRepository payosPayments;
+    @Autowired SubscriptionBillingRepository subscriptionBilling;
     @MockitoSpyBean PayosCheckoutGateway gateway;
     @MockitoSpyBean PaymentSettlementService settlement;
     @MockitoSpyBean Clock clock;
@@ -731,8 +733,8 @@ class PayosPaymentIntegrationTests extends ConsultationTestProperties {
         assertThat(credits.current(plus.userId()).balance().available()).isEqualTo(4);
         verify(gateway, times(0)).cancel(upgrade.orderCode());
 
-        var restartedWebhooks = new PayosPaymentWebhookService(jdbc, clock, gateway, settlement, transactionManager);
-        var restartedBilling = new SubscriptionBillingService(jdbc, clock, properties, collectGateway,
+        var restartedWebhooks = new PayosPaymentWebhookService(payosPayments, clock, gateway, settlement, transactionManager);
+        var restartedBilling = new SubscriptionBillingService(subscriptionBilling, clock, properties, collectGateway,
                 restartedWebhooks, settlement, transactionManager, creditLedger);
         restartedBilling.expirePendingCheckouts();
         verify(gateway, times(0)).cancel(upgrade.orderCode());

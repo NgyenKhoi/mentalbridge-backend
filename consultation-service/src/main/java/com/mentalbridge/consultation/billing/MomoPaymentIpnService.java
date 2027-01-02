@@ -15,7 +15,6 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,15 +31,15 @@ public class MomoPaymentIpnService {
 			"orderInfo", "orderType", "transId", "resultCode", "message", "payType", "responseTime",
 			"extraData", "signature");
 	private final BillingProperties properties;
-	private final JdbcClient jdbc;
+	private final MomoPaymentIpnRepository repository;
 	private final ObjectMapper json;
 	private final Clock clock;
 	private final PaymentSettlementService settlement;
 
-	public MomoPaymentIpnService(BillingProperties properties, JdbcClient jdbc, ObjectMapper json, Clock clock,
-			PaymentSettlementService settlement) {
+	MomoPaymentIpnService(BillingProperties properties, MomoPaymentIpnRepository repository, ObjectMapper json,
+			Clock clock, PaymentSettlementService settlement) {
 		this.properties = properties;
-		this.jdbc = jdbc;
+		this.repository = repository;
 		this.json = json;
 		this.clock = clock;
 		this.settlement = settlement;
@@ -64,22 +63,18 @@ public class MomoPaymentIpnService {
         var receiptId = UUID.randomUUID();
         if (!insertReceipt(receiptId, null, dedup, ipn, payload, now, "RECEIVED", null)) return;
 
-		if (ipn.transId() > 0) jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key,0))")
-                .param("key", "momo-reference:" + ipn.transId()).query(String.class).single();
+		if (ipn.transId() > 0) repository.lockReference(ipn.transId());
         var payment = settlement.lockMomo(ipn.orderId());
         now = clock.instant();
-		var transactionUsable = ipn.resultCode() != 0 || (ipn.transId() > 0 && jdbc.sql("""
-				select count(*) from payment_transaction where momo_trans_id=:transId and id<>:paymentId
-				""").param("transId", ipn.transId()).param("paymentId", payment == null ? UUID.randomUUID() : payment.id())
-				.query(Long.class).single() == 0);
+		var transactionUsable = ipn.resultCode() != 0 || (ipn.transId() > 0 && repository.countOtherPaymentsWithTransId(
+				ipn.transId(), payment == null ? UUID.randomUUID() : payment.id()) == 0);
 		var matched = payment != null && properties.getMomoPartnerCode().equals(ipn.partnerCode())
 				&& payment.requestId().equals(ipn.requestId()) && payment.amount() == ipn.amount() && transactionUsable;
         if (!matched) {
             finishReceipt(receiptId, "VERIFIED_UNMATCHED", mismatch(payment, ipn), now);
             return;
         }
-        jdbc.sql("update momo_payment_ipn set payment_id=:paymentId where id=:id")
-                .param("paymentId", payment.id()).param("id", receiptId).update();
+        repository.correlateReceipt(receiptId, payment.id());
 		if (!"PENDING".equals(payment.status())) {
 			finishReceipt(receiptId, "PROCESSED", "PAYMENT_ALREADY_FINAL", now);
 			return;
@@ -104,8 +99,7 @@ public class MomoPaymentIpnService {
 
     private void succeed(PaymentSettlementService.Payment payment, Ipn ipn, Instant now) {
         updateProviderFacts(payment.id(), ipn, now);
-        jdbc.sql("update payment_transaction set momo_trans_id=:transId where id=:id")
-                .param("transId", ipn.transId()).param("id", payment.id()).update();
+        repository.recordTransId(payment.id(), ipn.transId());
         settlement.succeed(payment, now);
     }
 
@@ -115,13 +109,8 @@ public class MomoPaymentIpnService {
     }
 
 	private void updateProviderFacts(UUID paymentId, Ipn ipn, Instant now) {
-		jdbc.sql("""
-				update payment_transaction set momo_result_code=:resultCode, momo_pay_type=:payType,
-				 momo_response_time_epoch_ms=:responseTime, provider_occurred_at=:occurredAt,
-				 updated_at=:now, version=version+1 where id=:id
-				""").param("resultCode", ipn.resultCode()).param("payType", ipn.payType())
-				.param("responseTime", ipn.responseTime()).param("occurredAt", databaseInstant(ipn.providerTime()))
-				.param("now", databaseInstant(now)).param("id", paymentId).update();
+		repository.updateProviderFacts(paymentId, ipn.resultCode(), ipn.payType(), ipn.responseTime(),
+				databaseInstant(ipn.providerTime()), databaseInstant(now));
 	}
 
 	private boolean insertReceipt(UUID id, UUID paymentId, String dedup, Ipn ipn, JsonNode payload, Instant now,
@@ -129,37 +118,14 @@ public class MomoPaymentIpnService {
 		var optional = json.createObjectNode();
 		copyOptional(payload, optional, "paymentOption");
 		copyOptional(payload, optional, "userFee");
-		return jdbc.sql("""
-				insert into momo_payment_ipn (id, payment_id, contract_version, deduplication_key, partner_code,
-				 order_id, request_id, amount_minor, currency, order_info_sha256, order_type, trans_id,
-				 result_code, result_message, pay_type, response_time_epoch_ms, extra_data_sha256,
-				 provider_occurred_at, safe_optional_details, payload_sha256, signature_key_version,
-				 signature_verified_at, processing_status, failure_code, received_at, processed_at, acknowledged_at)
-				values (:id, :paymentId, :contract, :dedup, :partner, :orderId, :requestId, :amount, 'VND',
-				 :orderInfoHash, :orderType, :transId, :resultCode, :message, :payType, :responseTime,
-				 :extraHash, :occurredAt, cast(:optional as jsonb), :payloadHash, :keyVersion, :now,
-					 :status, :failure, :now, :processedAt, :acknowledgedAt)
-				on conflict (deduplication_key) do nothing
-				""").param("id", id).param("paymentId", paymentId).param("contract", CONTRACT_VERSION)
-				.param("dedup", dedup).param("partner", ipn.partnerCode()).param("orderId", ipn.orderId())
-				.param("requestId", ipn.requestId()).param("amount", ipn.amount())
-				.param("orderInfoHash", sha256(ipn.orderInfo())).param("orderType", ipn.orderType())
-				.param("transId", ipn.transId()).param("resultCode", ipn.resultCode()).param("message", ipn.message())
-				.param("payType", ipn.payType()).param("responseTime", ipn.responseTime())
-				.param("extraHash", sha256(ipn.extraData())).param("occurredAt", databaseInstant(ipn.providerTime()))
-				.param("optional", optional.toString()).param("payloadHash", sha256(bytes(payload)))
-				.param("keyVersion", properties.getMomoSignatureKeyVersion()).param("now", databaseInstant(now))
-				.param("status", status).param("failure", failure)
-				.param("processedAt", "RECEIVED".equals(status) ? null : databaseInstant(now))
-				.param("acknowledgedAt", databaseInstant(now)).update() > 0;
+		return repository.insertReceipt(id, paymentId, CONTRACT_VERSION, dedup, ipn, sha256(ipn.orderInfo()),
+				sha256(ipn.extraData()), databaseInstant(ipn.providerTime()), optional.toString(),
+				sha256(bytes(payload)), properties.getMomoSignatureKeyVersion(), databaseInstant(now), status, failure,
+				"RECEIVED".equals(status) ? null : databaseInstant(now));
 	}
 
 	private void finishReceipt(UUID id, String status, String failure, Instant now) {
-		jdbc.sql("""
-				update momo_payment_ipn set processing_status=:status, failure_code=:failure,
-				 processed_at=:now, acknowledged_at=:now where id=:id
-				""").param("status", status).param("failure", failure).param("now", databaseInstant(now))
-				.param("id", id).update();
+		repository.finishReceipt(id, status, failure, databaseInstant(now));
 	}
 
 	private Ipn parse(JsonNode payload) {
@@ -255,7 +221,7 @@ public class MomoPaymentIpnService {
 	private OffsetDateTime databaseInstant(Instant value) { return OffsetDateTime.ofInstant(value, ZoneOffset.UTC); }
 	private ApiException malformed() { return new ApiException(HttpStatus.BAD_REQUEST, "MOMO_PAYMENT_PAYLOAD_INVALID", "MoMo payment callback is invalid"); }
 
-	private record Ipn(String partnerCode, String orderId, String requestId, long amount, String orderInfo,
+	record Ipn(String partnerCode, String orderId, String requestId, long amount, String orderInfo,
 			String orderType, long transId, int resultCode, String message, String payType, long responseTime,
 			String extraData, String signature, Instant providerTime) { }
 }
