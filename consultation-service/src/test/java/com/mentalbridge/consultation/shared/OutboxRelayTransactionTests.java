@@ -37,6 +37,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentalbridge.consultation.RecordingTransactionManager;
 import com.mentalbridge.consultation.appointment.AppointmentNotificationProperties;
 import com.mentalbridge.consultation.appointment.AppointmentOutboxRelay;
+import com.mentalbridge.consultation.appointment.AppointmentStatusOutbox;
 import com.mentalbridge.consultation.specialist.ConsultationAdminAuditRelay;
 
 class OutboxRelayTransactionTests {
@@ -55,6 +56,7 @@ class OutboxRelayTransactionTests {
 			.withPropertyValues("mentalbridge.consultation.appointment-notifications.relay-enabled=true")
 			.withBean(RecordingTransactionManager.class, () -> transactions)
 			.withBean(JdbcClient.class, () -> jdbc)
+			.withBean(AppointmentStatusOutbox.class)
 			.withBean(KafkaTemplate.class, () -> kafka)
 			.withBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules())
 			.withBean(Clock.class, Clock::systemUTC)
