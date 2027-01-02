@@ -73,7 +73,7 @@ class PayoutDestinationIntegrationTests extends ConsultationTestProperties {
 		when(banks.banks()).thenReturn(new PayoutBankDirectory.BankList(clock.instant(),
 				List.of(new PayoutBankDirectory.Bank("970436", "Synthetic bank", "SYNTHETIC"))));
 		when(lookup.lookup(anyString(), anyString())).thenReturn(PayoutAccountLookup.Result.found("NGUYEN VAN A"));
-		var service = new PayoutDestinationService(jdbc, properties, new PayoutDestinationCipher(properties),
+		var service = new PayoutDestinationService(new PayoutDestinationRepository(jdbc), properties, new PayoutDestinationCipher(properties),
 				banks, json, clock, transactionManager, audit, lookup);
 		var proxy = new ProxyFactory(service);
 		proxy.setProxyTargetClass(true);
